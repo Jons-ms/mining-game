@@ -623,6 +623,25 @@ test('returning to the tab triggers a server heartbeat that decides how much of 
   assert.ok(Math.abs(server.state.blue - 0.75) < 1e-9, '50 s away is credited by the server');
 });
 
+test('after a long break the screen never shows mining the server did not pay (no local credit, no jump back)', async () => {
+  const { api } = createGame();
+  api.setRenderNoop();
+  const server = makeServer(api, (state) => {
+    state.slots[0] = { id: 'blue-rtx4060', name: 'RTX 4060', rate: 0.015, currency: 'blue', cost: 2400 };
+    return state;
+  });
+  api.setDocumentHidden(true);
+  api.triggerVisibilityChange();
+  await new Promise((resolve) => setImmediate(resolve));
+  api.advanceTime(10 * 60_000);
+  api.setDocumentHidden(false);
+  api.triggerVisibilityChange();
+  assert.equal(api.getState().blue, 0, 'right after coming back nothing is added locally for the time away');
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(server.state.blue, 0, 'the server pays nothing for a break over the limit');
+  assert.equal(api.getState().blue, 0, 'and the screen agrees with the server');
+});
+
 test('the Podium shows the hourly server snapshot and is not rebuilt when nothing changed', () => {
   const { api, elements } = createGame();
   api.setPodiumEntries([

@@ -1225,11 +1225,9 @@
       lastVisibleTick = null;
       sendHeartbeat(true); // best effort: the server credits mining up to this moment
     } else {
-      if (hiddenAt !== null) {
-        const hiddenSeconds = Math.max(0, (now - hiddenAt) / 1000);
-        addMining(Math.min(60, hiddenSeconds));
-        hiddenAt = null;
-      }
+      // No local credit for the time the tab was hidden: only the server decides how much of the break counts
+      // (60 s rule, server clock), so the balance never shows unpaid mining that the heartbeat below would take back.
+      hiddenAt = null;
       lastVisibleTick = now;
       updatePrice(now);
       updateBluePrice(now);

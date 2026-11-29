@@ -292,6 +292,7 @@ function buildPodium(players, rates, limit = 10) {
 
 module.exports = {
   SLOT_COUNT, FIELD_PRICE, FIELD_CELL_PRICE, START_CASH, HEARTBEAT_INTERVAL_MS, MAX_GAP_MS, MIN_HEARTBEAT_GAP_MS,
+  ACTION_TYPES: Object.keys(ACTIONS),
   GPU_TYPES, GameError, newState, normalizeState, normalizeGpu, totalRate, settleMining, applyAction, applyHeartbeat,
   buildPodium, capitalOf, round, roundCash, roundCoin
 };
