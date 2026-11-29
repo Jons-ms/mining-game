@@ -231,14 +231,18 @@ test("gameAction sellCurrency: sells at the shared rate the server reads itself;
   await rejects(fns.gameAction(as("u1", { type: "sellCurrency", payload: { currency: "cryp", amount: 1 }, opId: opId() })), "unavailable");
 });
 
-test("heartbeat: pays the real time since the last credit, ignores a too-early repeat and a long break, needs initPlayer first", async () => {
+const withCard = (db, uid) => {
+  const stored = db.read(`players/${uid}`);
+  stored.slots[0] = { id: "starter", name: "Starter GPU", icon: "▰", rate: 0.02, currency: "cryp", cost: 250 };
+  db.put(`players/${uid}`, stored);
+};
+
+test("heartbeat: needs initPlayer first, pays the real time since the last credit, ignores a too-early repeat", async () => {
   const { db, exports: fns } = setup();
   await rejects(fns.heartbeat(as("ghost")), "failed-precondition");
 
   await fns.initPlayer(as("u1"));
-  const stored = db.read("players/u1");
-  stored.slots[0] = { id: "starter", name: "Starter GPU", icon: "▰", rate: 0.02, currency: "cryp", cost: 250 };
-  db.put("players/u1", stored);
+  withCard(db, "u1");
 
   clock = NOW + 60_000;
   const paid = await fns.heartbeat(as("u1"));
@@ -249,10 +253,47 @@ test("heartbeat: pays the real time since the last credit, ignores a too-early r
   clock += 5_000;
   const early = await fns.heartbeat(as("u1"));
   assert.equal(early.state.cryp, 1.2, "a heartbeat 5 s after the last one pays nothing");
+});
 
-  clock += 10 * 60_000;
-  const afterBreak = await fns.heartbeat(as("u1"));
-  assert.equal(afterBreak.state.cryp, 1.2, "a break over the limit is not paid");
+// The owner's rule: at most 60 s of background mining, whatever the length of the absence.
+for (const [awayMs, paidSeconds] of [[20_000, 20], [50_000, 50], [5 * 60_000, 60], [3 * 24 * 3600_000, 60]]) {
+  test(`away ${awayMs / 1000} s: the heartbeat credits ${paidSeconds} s`, async () => {
+    const { db, exports: fns } = setup();
+    await fns.initPlayer(as("u1"));
+    withCard(db, "u1");
+    clock = NOW + awayMs;
+    const response = await fns.heartbeat(as("u1"));
+    assert.equal(response.state.cryp, Math.round(paidSeconds * 0.02 * 1e6) / 1e6);
+    assert.equal(db.read("players/u1").lastMiningAt, clock, "the clock moves to now, so the same time is never paid twice");
+    clock += 30_000;
+    const next = await fns.heartbeat(as("u1"));
+    assert.equal(next.state.cryp, Math.round((paidSeconds + 30) * 0.02 * 1e6) / 1e6, "afterwards only the real time since the last credit");
+  });
+
+  test(`logging in after ${awayMs / 1000} s away credits ${paidSeconds} s and restarts the mining clock`, async () => {
+    const { db, exports: fns } = setup();
+    await fns.initPlayer(as("u1"));
+    withCard(db, "u1");
+    clock = NOW + awayMs;
+    const login = await fns.initPlayer(as("u1"));
+    assert.equal(login.state.cryp, Math.round(paidSeconds * 0.02 * 1e6) / 1e6);
+    assert.equal(db.read("players/u1").lastMiningAt, clock);
+    clock += 60_000;
+    const beat = await fns.heartbeat(as("u1"));
+    assert.equal(beat.state.cryp, Math.round((paidSeconds + 60) * 0.02 * 1e6) / 1e6, "the first heartbeat pays the time online since login in full");
+  });
+}
+
+test("logging in twice in a row (two tabs) pays nothing extra", async () => {
+  const { db, exports: fns } = setup();
+  await fns.initPlayer(as("u1"));
+  withCard(db, "u1");
+  clock = NOW + 5 * 60_000;
+  const first = await fns.initPlayer(as("u1"));
+  clock += 3_000;
+  const second = await fns.initPlayer(as("u1"));
+  assert.equal(first.state.cryp, 1.2);
+  assert.equal(second.state.cryp, 1.2);
 });
 
 test("openBankAccount: the server opens one account per currency with a valid card number the browser accepts", async () => {

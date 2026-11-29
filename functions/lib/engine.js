@@ -14,10 +14,11 @@ const SELL_BACK_RATE = 0.5;
 const MIN_SELL_AMOUNT = 0.000001;
 const SELL_TOLERANCE_DIGITS = { cryp: 3, blue: 6 }; // balances are shown rounded on screen
 const MAX_RECENT_OPS = 30;
-// Mining: the client sends a heartbeat every 60 s. A gap up to MAX_GAP_MS is credited in full
-// (60 s rule + 15 s for network jitter); a longer gap credits nothing (no offline mining).
+// Mining: the client sends a heartbeat every 60 s while the game is open. Background mining is capped at
+// MAX_CREDIT_MS (the owner's rule): if the player was away 20 s, 20 s are credited; 50 s, 50 s; 5 minutes or
+// any longer time, 60 s. The credit never exceeds the real time that passed, so nothing is ever created from nothing.
 const HEARTBEAT_INTERVAL_MS = 60000;
-const MAX_GAP_MS = 75000;
+const MAX_CREDIT_MS = 60000;
 const MIN_HEARTBEAT_GAP_MS = 15000; // faster heartbeats are ignored (protects the free write quota)
 
 const GPU_TYPES = [
@@ -122,9 +123,10 @@ function settleMining(state, nowMs) {
   const gapMs = nowMs - last;
   const result = { ...state, lastMiningAt: nowMs };
   const credited = { cryp: 0, blue: 0 };
-  if (last > 0 && gapMs > 0 && gapMs <= MAX_GAP_MS) {
-    credited.cryp = roundCoin(totalRate(state, "cryp") * gapMs / 1000);
-    credited.blue = roundCoin(totalRate(state, "blue") * gapMs / 1000);
+  if (last > 0 && gapMs > 0) {
+    const creditMs = Math.min(gapMs, MAX_CREDIT_MS);
+    credited.cryp = roundCoin(totalRate(state, "cryp") * creditMs / 1000);
+    credited.blue = roundCoin(totalRate(state, "blue") * creditMs / 1000);
     result.cryp = roundCoin(state.cryp + credited.cryp);
     result.blue = roundCoin(state.blue + credited.blue);
   }
@@ -291,7 +293,7 @@ function buildPodium(players, rates, limit = 10) {
 }
 
 module.exports = {
-  SLOT_COUNT, FIELD_PRICE, FIELD_CELL_PRICE, START_CASH, HEARTBEAT_INTERVAL_MS, MAX_GAP_MS, MIN_HEARTBEAT_GAP_MS,
+  SLOT_COUNT, FIELD_PRICE, FIELD_CELL_PRICE, START_CASH, HEARTBEAT_INTERVAL_MS, MAX_CREDIT_MS, MIN_HEARTBEAT_GAP_MS,
   ACTION_TYPES: Object.keys(ACTIONS),
   GPU_TYPES, GameError, newState, normalizeState, normalizeGpu, totalRate, settleMining, applyAction, applyHeartbeat,
   buildPodium, capitalOf, round, roundCash, roundCoin

@@ -80,13 +80,12 @@ exports.initPlayer = onCall(async (request) => {
       const snapshot = await transaction.get(ref);
       if (snapshot.exists && snapshot.data().serverManaged === true) {
         const existing = engine.normalizeState(snapshot.data(), nowMs);
-        // A new session starts a fresh mining clock, so the first heartbeat pays exactly the time since login
-        // (the time while the game was closed is never paid). One write per login, only after a real break.
-        if (nowMs - existing.lastMiningAt > engine.MAX_GAP_MS) {
-          existing.lastMiningAt = nowMs;
-          transaction.set(ref, storedDoc(existing), { merge: true });
-        }
-        return existing;
+        // Logging in is a return after an absence: the same rule as a heartbeat applies (at most 60 s of background
+        // mining, never more than the real time away), and the mining clock restarts now, so the first heartbeat pays
+        // exactly the time since login. No write when nothing changes (a very recent heartbeat, or no cards installed).
+        const beat = engine.applyHeartbeat(existing, nowMs);
+        if (beat.changed) transaction.set(ref, storedDoc(beat.state), { merge: true });
+        return beat.state;
       }
       let state;
       if (!snapshot.exists) {

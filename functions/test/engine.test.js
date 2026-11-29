@@ -37,19 +37,61 @@ test("new player starts with 490 UAH and no cards", () => {
   assert.equal(E.totalRate(state, "cryp"), 0);
 });
 
-test("mining credits the gap in full when it is within the limit, using the rates of the installed cards", () => {
-  const { state, credited } = E.settleMining(withCards(), T0 + 60000);
+// The owner's rule: background mining is capped at 60 s whatever the length of the absence.
+test("away 20 s: 20 s are credited, using the rates of the installed cards", () => {
+  const { state, credited } = E.settleMining(withCards(), T0 + 20_000);
+  assert.equal(credited.cryp, 3);        // 0.15 x 20
+  assert.equal(credited.blue, 0.3);      // 0.015 x 20
+  assert.equal(state.cryp, 3);
+  assert.equal(state.blue, 0.3);
+  assert.equal(state.lastMiningAt, T0 + 20_000);
+});
+
+test("away 50 s: 50 s are credited", () => {
+  const { state, credited } = E.settleMining(withCards(), T0 + 50_000);
+  assert.equal(credited.cryp, 7.5);      // 0.15 x 50
+  assert.equal(credited.blue, 0.75);     // 0.015 x 50
+  assert.equal(state.cryp, 7.5);
+  assert.equal(state.lastMiningAt, T0 + 50_000);
+});
+
+test("away exactly 60 s: 60 s are credited (the normal heartbeat interval)", () => {
+  const { state, credited } = E.settleMining(withCards(), T0 + 60_000);
   assert.equal(credited.cryp, 9);        // 0.15 x 60
   assert.equal(credited.blue, 0.9);      // 0.015 x 60
   assert.equal(state.cryp, 9);
-  assert.equal(state.lastMiningAt, T0 + 60000);
 });
 
-test("a break longer than the limit credits nothing, and the clock still moves forward", () => {
-  const { state, credited } = E.settleMining(withCards(), T0 + E.MAX_GAP_MS + 1);
-  assert.equal(credited.cryp, 0);
-  assert.equal(state.cryp, 0);
-  assert.equal(state.lastMiningAt, T0 + E.MAX_GAP_MS + 1);
+test("away 5 minutes: at most 60 s are credited, and the clock still moves to now", () => {
+  const { state, credited } = E.settleMining(withCards(), T0 + 5 * 60_000);
+  assert.equal(credited.cryp, 9);
+  assert.equal(credited.blue, 0.9);
+  assert.equal(state.cryp, 9);
+  assert.equal(state.blue, 0.9);
+  assert.equal(state.lastMiningAt, T0 + 5 * 60_000);
+});
+
+test("away for days: still only 60 s; the cap is MAX_CREDIT_MS = 60 s", () => {
+  assert.equal(E.MAX_CREDIT_MS, 60_000);
+  const { credited } = E.settleMining(withCards(), T0 + 3 * 24 * 3600_000);
+  assert.equal(credited.cryp, 9);
+});
+
+test("a clock that did not move forward credits nothing and never goes negative", () => {
+  const same = E.settleMining(withCards(), T0);
+  assert.equal(same.credited.cryp, 0);
+  const back = E.settleMining(withCards(), T0 - 10_000);
+  assert.equal(back.credited.cryp, 0);
+  assert.equal(back.state.cryp, 0);
+});
+
+test("a heartbeat after a long absence pays 60 s once; the next one pays only the time since", () => {
+  const first = E.applyHeartbeat(withCards(), T0 + 10 * 60_000);
+  assert.equal(first.changed, true);
+  assert.equal(first.credited.cryp, 9);
+  const second = E.applyHeartbeat(first.state, T0 + 10 * 60_000 + 30_000);
+  assert.equal(second.credited.cryp, 4.5); // 0.15 x 30 s, not another 60 s
+  assert.equal(second.state.cryp, 13.5);
 });
 
 test("two devices sending heartbeats can never be paid twice for the same seconds", () => {

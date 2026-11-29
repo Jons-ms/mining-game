@@ -588,7 +588,7 @@ test('one shared sell form: the toggle picks the currency and each currency sell
   assert.equal(api.getState().cash, 23);
 });
 
-test('mining is credited by the server heartbeat, never twice, and a long break credits nothing', async () => {
+test('mining is credited by the server heartbeat, never twice, and a long break credits at most 60 s', async () => {
   const { api } = createGame();
   api.setRenderNoop();
   const server = makeServer(api, (state) => {
@@ -603,27 +603,31 @@ test('mining is credited by the server heartbeat, never twice, and a long break 
 
   api.advanceTime(10 * 60_000);
   await api.sendHeartbeat();
-  assert.ok(Math.abs(server.state.blue - 0.9) < 1e-9, 'a break over the limit is not paid');
+  assert.ok(Math.abs(server.state.blue - 1.8) < 1e-9, 'a 10 minute break pays only 60 s (the background cap)');
 });
 
-test('returning to the tab triggers a server heartbeat that decides how much of the break counts', async () => {
-  const { api } = createGame();
-  api.setRenderNoop();
-  const server = makeServer(api, (state) => {
-    state.slots[0] = { id: 'blue-rtx4060', name: 'RTX 4060', rate: 0.015, currency: 'blue', cost: 2400 };
-    return state;
-  });
-  api.setDocumentHidden(true);
-  api.triggerVisibilityChange();
-  await new Promise((resolve) => setImmediate(resolve));
-  api.advanceTime(50_000);
-  api.setDocumentHidden(false);
-  api.triggerVisibilityChange();
-  await new Promise((resolve) => setImmediate(resolve));
-  assert.ok(Math.abs(server.state.blue - 0.75) < 1e-9, '50 s away is credited by the server');
+test('returning to the tab: 20 s away pays 20 s, 50 s away pays 50 s, 5 minutes away pays 60 s (server decides)', async () => {
+  for (const [awaySeconds, paidSeconds] of [[20, 20], [50, 50], [300, 60]]) {
+    const { api } = createGame();
+    api.setRenderNoop();
+    const server = makeServer(api, (state) => {
+      state.slots[0] = { id: 'blue-rtx4060', name: 'RTX 4060', rate: 0.015, currency: 'blue', cost: 2400 };
+      return state;
+    });
+    api.setDocumentHidden(true);
+    api.triggerVisibilityChange();
+    await new Promise((resolve) => setImmediate(resolve));
+    api.advanceTime(awaySeconds * 1000);
+    api.setDocumentHidden(false);
+    api.triggerVisibilityChange();
+    await new Promise((resolve) => setImmediate(resolve));
+    const expected = 0.015 * paidSeconds;
+    assert.ok(Math.abs(server.state.blue - expected) < 1e-9, `${awaySeconds} s away: the server credits ${paidSeconds} s`);
+    assert.ok(Math.abs(api.getState().blue - expected) < 1e-9, 'and the screen shows exactly what the server paid');
+  }
 });
 
-test('after a long break the screen never shows mining the server did not pay (no local credit, no jump back)', async () => {
+test('after a long break the screen shows no mining of its own: only what the server paid, with no jump back', async () => {
   const { api } = createGame();
   api.setRenderNoop();
   const server = makeServer(api, (state) => {
@@ -638,8 +642,8 @@ test('after a long break the screen never shows mining the server did not pay (n
   api.triggerVisibilityChange();
   assert.equal(api.getState().blue, 0, 'right after coming back nothing is added locally for the time away');
   await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(server.state.blue, 0, 'the server pays nothing for a break over the limit');
-  assert.equal(api.getState().blue, 0, 'and the screen agrees with the server');
+  assert.ok(Math.abs(server.state.blue - 0.9) < 1e-9, 'the server pays the 60 s cap');
+  assert.ok(Math.abs(api.getState().blue - 0.9) < 1e-9, 'and the screen then agrees with the server');
 });
 
 test('the Podium shows the hourly server snapshot and is not rebuilt when nothing changed', () => {
