@@ -171,7 +171,29 @@ jobs:
             deploy-functions)
               # 1) DEPLOY_ONLY must equal the Cloud Functions the code really exports, so nothing is silently skipped or added.
               #    The script loads functions/index.js and compares the exports the Firebase SDK marked as functions.
-              node scripts/check-deploy-functions.js "$DEPLOY_ONLY" || { echo "::error::DEPLOY_ONLY does not match the functions in functions/index.js"; exit 1; }
+              #    On failure the annotation names the real cause: a real difference between the lists, another problem the
+              #    check reported, or a crash of the check itself (for example while loading functions/index.js).
+              if CHECK_OUTPUT="$(node scripts/check-deploy-functions.js "$DEPLOY_ONLY" 2>&1)"; then
+                printf '%s\n' "$CHECK_OUTPUT"
+              else
+                CHECK_STATUS=$?
+                printf '%s\n' "$CHECK_OUTPUT"
+                # The script prints one "ERROR: ..." line per problem it found. No such line means it did not finish.
+                PROBLEMS="$(printf '%s\n' "$CHECK_OUTPUT" | sed -n 's/^ERROR: //p' | paste -sd ';' -)"
+                if printf '%s\n' "$CHECK_OUTPUT" | grep -Eq '^ERROR: (exported by the code but missing from DEPLOY_ONLY|listed in DEPLOY_ONLY but not exported)'; then
+                  REASON="DEPLOY_ONLY does not match the functions in functions/index.js: $PROBLEMS"
+                elif [ -n "$PROBLEMS" ]; then
+                  REASON="The function list check failed: $PROBLEMS"
+                else
+                  CAUSE="$(printf '%s\n' "$CHECK_OUTPUT" | grep -m1 -E '^[A-Za-z]*Error( \[[A-Za-z0-9_]+\])?:' || true)"
+                  REASON="The function list check could not run (exit code $CHECK_STATUS): ${CAUSE:-see the output above}. The lists were not compared."
+                fi
+                # Escape for the GitHub annotation command ("%" first).
+                REASON="${REASON//'%'/%25}"
+                REASON="${REASON//$'\r'/%0D}"
+                echo "::error::$REASON"
+                exit 1
+              fi
               # 2) Read-only look at what already exists in production (public log: function names only).
               echo "Functions that already exist in $PROJECT_ID:"
               firebase functions:list --project "$PROJECT_ID" --non-interactive
