@@ -91,22 +91,22 @@ Eventarc для `firebase-deployer`: документація описує ке�
 ### 1.5 Розклад `hourlyPodium` у Cloud Scheduler
 Функція `hourlyPodium` раз на годину перебудовує Подіум (документ `podium/current`). Вона не викликається грою: її запускає завдання Cloud Scheduler `firebase-schedule-hourlyPodium-europe-west1`, яке надсилає HTTP-запит на сервіс Cloud Run `hourlypodium` з підписаним токеном (OIDC). У цьому проєкті завдання налаштоване вручну, має статус **Enabled**, і перший запуск пройшов успішно.
 
-**Що зробить наступний `deploy-functions`: оновить це саме завдання, а не створить друге.** Firebase CLI 15.37.0 шукає завдання за повним іменем `projects/cryp-togame/locations/europe-west1/jobs/firebase-schedule-hourlyPodium-europe-west1`. Якщо воно є, CLI порівнює розклад, часовий пояс, `attemptDeadline` і налаштування повторів та за будь-якої відмінності перезаписує завдання значеннями з коду. **Ручні значення не зберігаються:**
+**Розклад задається в коді.** Кожен `deploy-functions` оновлює це саме завдання значеннями з `functions/index.js` того коміту, який ви розгортаєте. Правки розкладу в консолі після розгортання не зберігаються. Firebase CLI 15.37.0 шукає завдання за повним іменем `projects/cryp-togame/locations/europe-west1/jobs/firebase-schedule-hourlyPodium-europe-west1`, тому друге не створює.
 
-| Параметр | Налаштовано вручну | Після `deploy-functions` (з коду) |
-|---|---|---|
-| Назва і регіон | `firebase-schedule-hourlyPodium-europe-west1`, `europe-west1` | без змін |
-| Розклад | `0 * * * *` (на початку кожної години) | **`every 60 minutes`** |
-| Часовий пояс | `Europe/Kyiv` | `Europe/Kyiv` |
-| Повтори після збою (`retryCount`) | як задано в завданні | `1` |
-| Ціль | HTTP `POST` на URL сервісу `hourlypodium` | HTTP `POST` на URL, який повертає Cloud Functions для цієї функції |
-| Токен OIDC | акаунт `PROJECT_NUMBER-compute@developer.gserviceaccount.com`, audience = URL | той самий акаунт; audience CLI не задає, тож Cloud Scheduler бере URL цілі |
+Потрібні значення (щогодини рівно о `:00`, без повторів) задає [PR #15](https://github.com/Jons-ms/mining-game/pull/15) у гілці `server-migration`: `schedule: "0 * * * *"`, `timeZone: "Europe/Kyiv"`, `retryCount: 0`. **Перед розгортанням переконайтеся, що PR #15 злитий і `commit_sha` містить цю зміну.** Старіший коміт виставить `every 60 minutes` і `1` повтор.
 
-Частота лишається раз на годину, але запуск більше не прив'язаний до `:00`. Щоб зберегти саме `0 * * * *`, треба змінити розклад у `functions/index.js` (окрема зміна коду) або повертати його вручну після кожного розгортання. Стан завдання (Enabled / Paused) CLI не змінює.
+| Параметр | Після розгортання коміту зі зміною з PR #15 |
+|---|---|
+| Назва і регіон | `firebase-schedule-hourlyPodium-europe-west1`, `europe-west1` |
+| Розклад | `0 * * * *` |
+| Часовий пояс | `Europe/Kyiv` |
+| Повтори після збою (`retryCount`) | `0`: якщо запуск не вдався, Подіум оновиться наступної години. `0` має бути заданий у коді явно, інакше CLI лишає попереднє значення |
+| Ціль | HTTP `POST` на URL, який повертає Cloud Functions для цієї функції |
+| Токен OIDC | акаунт `PROJECT_NUMBER-compute@developer.gserviceaccount.com`; audience CLI не задає, тож Cloud Scheduler бере URL цілі |
 
-Друге завдання з'явиться лише тоді, коли ручне має **іншу** назву чи регіон: CLI його не знайде і створить своє.
+Стан завдання (Enabled / Paused) CLI не змінює. Друге завдання з'явиться лише тоді, коли наявне має **іншу** назву чи регіон: CLI його не знайде і створить своє.
 
-> Як перевірено: за кодом тегу `v15.37.0` (`gcp/cloudscheduler.ts`: `jobFromEndpoint`, `createOrReplaceJob`; `fabricator.ts`: `upsertScheduleV2`) і виконанням цих двох функцій проти імітації Cloud Scheduler. На справжньому проєкті після ручного налаштування це ще не перевірялося. За журналами, запуски `deploy-functions` 27.11 (№8 і №9) успішно завершили створення та оновлення `hourlyPodium`, а ці операції включають крок розкладу.
+> Як перевірено: за кодом Firebase CLI `v15.37.0` (`gcp/cloudscheduler.ts`: `jobFromEndpoint`, `createOrReplaceJob`; `fabricator.ts`: `upsertScheduleV2`) і виконанням `jobFromEndpoint` та `createOrReplaceJob` проти імітації Cloud Scheduler; поведінку `retryCount` у SDK з'ясовано з коду `firebase-functions` `v6.6.0`. На справжньому проєкті ці значення ще не перевірялися.
 
 **Дозвіл на виклик** (потрібен, інакше завдання отримає `403`): сервісний акаунт завдання має мати роль **Cloud Run Invoker** (`roles/run.invoker`) **лише на сервісі `hourlypodium`**, а не на всьому проєкті і без «Allow unauthenticated». У консолі: [Cloud Run](https://console.cloud.google.com/run?project=cryp-togame) → `hourlypodium` → вкладка **Security** (у новому інтерфейсі **Permissions**) → **Grant access** → акаунт завдання, роль **Cloud Run Invoker**. Під час розгортання CLI і сам виставляє цю роль: на сервісі `hourlypodium` список учасників `roles/run.invoker` замінюється на стандартний compute-акаунт (інші учасники саме цієї ролі на цьому сервісі будуть прибрані). Видати роль вручну командою (Cloud Shell під вашим акаунтом власника):
 
@@ -125,11 +125,11 @@ gcloud scheduler jobs list --project=cryp-togame --location=europe-west1
 gcloud scheduler jobs describe firebase-schedule-hourlyPodium-europe-west1 --project=cryp-togame --location=europe-west1
 gcloud scheduler jobs run firebase-schedule-hourlyPodium-europe-west1 --project=cryp-togame --location=europe-west1
 ```
-Очікувано: у політиці сервісу є ваш акаунт завдання з роллю `roles/run.invoker`; у `describe` стан `ENABLED`, метод `POST`, URL сервісу, `oidcToken` з compute-акаунтом і розклад (до наступного розгортання `0 * * * *`, після нього `every 60 minutes`); після запуску в [Firestore](https://console.firebase.google.com/project/cryp-togame/firestore) оновлюється поле `updatedAt` у `podium/current`, а в журналі сервісу немає відповіді `403`.
+Очікувано: у політиці сервісу є ваш акаунт завдання з роллю `roles/run.invoker`; у `describe` стан `ENABLED`, метод `POST`, URL сервісу, `oidcToken` з compute-акаунтом розклад `0 * * * *` і часовий пояс `Europe/Kyiv`; після запуску в [Firestore](https://console.firebase.google.com/project/cryp-togame/firestore) оновлюється поле `updatedAt` у `podium/current`, а в журналі сервісу немає відповіді `403`.
 
 Якщо не хочете користуватися Cloud Shell, те саме видно в консолі: [Cloud Scheduler](https://console.cloud.google.com/cloudscheduler?project=cryp-togame) (завдання, його стан і кнопка **Force run**) та Cloud Run → `hourlypodium` → **Security**.
 
-**Перед наступним `deploy-functions`** виконайте `scheduler jobs list` і переконайтеся, що завдання одне і називається саме `firebase-schedule-hourlyPodium-europe-west1`. **Після розгортання** повторіть: завдання має лишитися одне, увімкнене, з параметрами з правої колонки таблиці вище. Якщо бачите два, залиште `firebase-schedule-hourlyPodium-europe-west1` (ним керує CLI), а інше видаліть.
+**Перед наступним `deploy-functions`** виконайте `scheduler jobs list` і переконайтеся, що завдання одне і називається саме `firebase-schedule-hourlyPodium-europe-west1`. **Після розгортання** повторіть: завдання має лишитися одне, увімкнене, з параметрами з таблиці вище. Натисніть **Force run** і перевірте, що `podium/current` оновився. Якщо бачите два, залиште `firebase-schedule-hourlyPodium-europe-west1` (ним керує CLI), а інше видаліть.
 
 ## 2. Налаштування GitHub (одноразово, ≈ 5 хвилин)
 
