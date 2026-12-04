@@ -102,6 +102,8 @@ function createGame() {
     return randomSeed;
   };
   const window = {
+    // Same globals index.html provides: market-history.js loads before market-chart.js and game.js.
+    CrypMarketHistory: require('../market-history.js'),
     CrypChart: require('../market-chart.js'),
     crypFirebase: null,
     firebase: { firestore: { FieldValue: { serverTimestamp: () => ({ serverTimestamp: true }) } } },
@@ -357,6 +359,15 @@ test('every rate tick (5 s step) and every 5 min step also writes shared history
   assert.equal(fineNow[`t${slot + 1}`], next.price, 'the next 5 s rate change is stored as its own chart point');
   assert.equal(Object.keys(fineNow).filter((key) => /^t\d+$/.test(key)).length, 2);
   assert.equal(Object.keys(coarseNow).filter((key) => /^t\d+$/.test(key)).length, 1, 'the 5-minute history is not written again');
+});
+
+test('the page loads market-history.js before the chart and game.js, so rate ticks reach the history recorder', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  const scripts = [...html.matchAll(/<script\s+src="([^"?]+)/g)].map((match) => match[1]);
+  const history = scripts.indexOf('market-history.js');
+  assert.ok(history >= 0, 'market-history.js is loaded by the page');
+  assert.ok(history < scripts.indexOf('market-chart.js'), 'before market-chart.js');
+  assert.ok(history < scripts.indexOf('game.js'), 'before game.js');
 });
 
 test('Firestore rules protect the shared rate history (range, write-once points, bounded slots)', () => {
