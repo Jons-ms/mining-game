@@ -11,6 +11,9 @@ name: Deploy Firebase
 # The code that runs is pinned to ONE commit: the input commit_sha, a full 40-character SHA. A branch name is not
 # accepted, so the code cannot change between the owner's review and the run. The guard job refuses a SHA that is not
 # part of the history of server-migration or main in THIS repository (GitHub also serves commits from forks by SHA).
+# For deploy-functions, deploy-rules and migrate-* it also refuses a commit that is not MIN_CODE_SHA or a descendant of
+# it, so old rules, functions or migration code cannot be published by accident. The only exception is a deliberate
+# rules rollback (deploy-rules with rules_rollback = rollback, commit from main).
 #
 # Nothing here can delete functions or data: deploys name the functions explicitly and never use --force
 # (without --force the Firebase CLI refuses to delete functions in non-interactive mode).
@@ -37,6 +40,11 @@ on:
         description: "Full 40-character SHA of the reviewed commit (must be in server-migration or main)"
         type: string
         required: true
+      rules_rollback:
+        description: "Leave empty. Only to publish OLD rules with deploy-rules: type rollback"
+        type: string
+        required: false
+        default: ""
 
 # No permissions by default; each job asks only for what it needs.
 permissions: {}
@@ -69,6 +77,9 @@ jobs:
           ACTOR: ${{ github.actor }}
           OWNER: ${{ github.repository_owner }}
           REPO: ${{ github.repository }}
+          ROLLBACK: ${{ inputs.rules_rollback }}
+          # Oldest code the production-changing steps accept (merge of PR #15 into server-migration).
+          MIN_CODE_SHA: 69a4ff98e4418ed4947538d44573c119bda3965f
         run: |
           fail() { echo "::error::$1"; exit 1; }
           [ "$RUN_REF" = "refs/heads/main" ] || fail "Run this workflow from the main branch (got $RUN_REF)."
@@ -82,6 +93,21 @@ jobs:
           elif git merge-base --is-ancestor "$CODE_SHA" origin/main 2>/dev/null; then WHERE="main"
           else fail "This commit is not part of the history of server-migration or main."; fi
 
+          # Being in the history is not enough: it also contains old rules, functions and migration code.
+          if [ -n "$ROLLBACK" ]; then
+            [ "$ROLLBACK" = "rollback" ] || fail "rules_rollback must be empty or exactly 'rollback'."
+            [ "$STEP" = "deploy-rules" ] || fail "rules_rollback is only for the deploy-rules step. Leave it empty."
+            git merge-base --is-ancestor "$CODE_SHA" origin/main 2>/dev/null || fail "A rules rollback needs a commit from the history of main."
+            if git merge-base --is-ancestor "$MIN_CODE_SHA" "$CODE_SHA" 2>/dev/null; then fail "This commit is not older than $MIN_CODE_SHA, so it is not a rollback. Leave rules_rollback empty."; fi
+            git cat-file -e "${CODE_SHA}:firestore.rules" 2>/dev/null && git cat-file -e "${CODE_SHA}:firebase.json" 2>/dev/null || fail "This commit has no firestore.rules and firebase.json."
+            WHERE="main"
+          else
+            case "$STEP" in
+              deploy-functions|deploy-rules|migrate-dry-run|migrate-apply)
+                git merge-base --is-ancestor "$MIN_CODE_SHA" "$CODE_SHA" 2>/dev/null || fail "This commit is too old for $STEP: it must be $MIN_CODE_SHA or a descendant of it." ;;
+            esac
+          fi
+
           {
             echo "### Waiting for your approval in the production environment"
             echo ""
@@ -89,6 +115,9 @@ jobs:
             echo "- Commit: \`$CODE_SHA\` (in history of \`$WHERE\`)"
             echo "- Subject: $(git log -1 --format=%s "$CODE_SHA" | cut -c1-150)"
             echo "- Committed: $(git log -1 --format=%cI "$CODE_SHA")"
+            if [ -n "$ROLLBACK" ]; then
+              echo "- **RULES ROLLBACK: this publishes OLD Firestore rules.**"
+            fi
             if [ "$WHERE" = "server-migration" ] && [ "$(git rev-parse origin/server-migration)" != "$CODE_SHA" ]; then
               echo "- Note: this is NOT the newest commit of server-migration (newest: \`$(git rev-parse origin/server-migration)\`)."
             fi
