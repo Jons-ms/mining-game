@@ -1,0 +1,350 @@
+"use strict";
+
+/*
+ * Contract tests for the REAL Cloud Function handlers in functions/index.js (the engine tests cover only the pure
+ * rules). The Firebase SDK is replaced by small in-memory stand-ins, so these run without any SDK, network or
+ * credentials. They check what the browser relies on: function names, region, request fields, response shape, error
+ * codes, and the documents the browser reads (players, bankAccounts, podium/current).
+ */
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const Module = require("node:module");
+const path = require("node:path");
+const { afterEach, mock, test } = require("node:test");
+const engine = require("../lib/engine.js");
+const CrypBank = require("../../bank.js");
+
+const ROOT = path.join(__dirname, "..", "..");
+const read = (file) => fs.readFileSync(path.join(ROOT, file), "utf8");
+const clone = (value) => JSON.parse(JSON.stringify(value));
+
+// ---- in-memory stand-ins for Firestore and the Firebase SDK ----
+function makeFirestore() {
+  const docs = new Map();
+  const snapshot = (docPath) => ({
+    exists: docs.has(docPath),
+    id: docPath.split("/")[1],
+    data: () => clone(docs.get(docPath))
+  });
+  const apply = (writes) => {
+    for (const { docPath, data, merge } of writes) {
+      docs.set(docPath, merge ? { ...(docs.get(docPath) || {}), ...clone(data) } : clone(data));
+    }
+  };
+  const ref = (docPath) => ({
+    path: docPath,
+    get: async () => snapshot(docPath),
+    set: async (data, options) => apply([{ docPath, data, merge: Boolean(options && options.merge) }])
+  });
+  return {
+    docs,
+    collection: (name) => ({
+      doc: (id) => ref(`${name}/${id}`),
+      where: (field, operator, value) => ({
+        get: async () => {
+          assert.equal(operator, "==");
+          const list = [...docs.keys()].filter((key) => key.startsWith(name + "/") && docs.get(key)[field] === value).map(snapshot);
+          return { docs: list, size: list.length };
+        }
+      })
+    }),
+    runTransaction: async (callback) => {
+      const writes = [];
+      const transaction = {
+        get: async (target) => snapshot(target.path),
+        set: (target, data, options) => writes.push({ docPath: target.path, data, merge: Boolean(options && options.merge) })
+      };
+      const result = await callback(transaction);
+      apply(writes);
+      return result;
+    },
+    put: (docPath, data) => docs.set(docPath, clone(data)),
+    read: (docPath) => (docs.has(docPath) ? clone(docs.get(docPath)) : undefined)
+  };
+}
+
+function loadFunctions(db) {
+  const calls = { initializeApp: 0, globalOptions: null };
+  class HttpsError extends Error {
+    constructor(code, message) { super(message); this.code = code; }
+  }
+  const mark = (fn) => Object.assign(fn, { __endpoint: { platform: "gcfv2" } });
+  const stubs = {
+    "firebase-functions/v2/https": { HttpsError, onCall: (handler) => mark((request) => handler(request)) },
+    "firebase-functions/v2/scheduler": { onSchedule: (options, handler) => Object.assign(mark(() => handler({})), { __options: options }) },
+    "firebase-functions/v2": { setGlobalOptions: (options) => { calls.globalOptions = options; } },
+    "firebase-admin/app": { getApps: () => (calls.initializeApp ? [{}] : []), initializeApp: () => { calls.initializeApp += 1; } },
+    "firebase-admin/firestore": { getFirestore: () => db, FieldValue: { serverTimestamp: () => ({ __serverTimestamp: true }) } }
+  };
+  const originalLoad = Module._load;
+  Module._load = function patched(request, ...rest) {
+    return Object.prototype.hasOwnProperty.call(stubs, request) ? stubs[request] : originalLoad.call(this, request, ...rest);
+  };
+  const entry = require.resolve("../index.js");
+  delete require.cache[entry];
+  try {
+    return { exports: require(entry), calls };
+  } finally {
+    Module._load = originalLoad;
+    delete require.cache[entry];
+  }
+}
+
+const NOW = Date.UTC(2026, 10, 29, 12, 0, 0);
+let clock = NOW;
+const setup = (rates = { cryp: 2, blue: 10 }) => {
+  clock = NOW;
+  mock.method(Date, "now", () => clock);
+  const db = makeFirestore();
+  if (rates) {
+    db.put("market/exchangeRate", { price: rates.cryp });
+    db.put("market/blueExchangeRate", { price: rates.blue });
+  }
+  return { db, ...loadFunctions(db) };
+};
+afterEach(() => mock.restoreAll());
+
+const as = (uid, data = {}) => ({ auth: { uid }, data });
+const opId = (() => { let n = 0; return () => "test-op-" + String(++n).padStart(6, "0"); })();
+const rejects = async (promise, code) => {
+  await assert.rejects(promise, (error) => { assert.equal(error.code, code, error.message); return true; });
+};
+
+test("loading index.js does not start the Admin SDK; it starts on the first request", async () => {
+  const { exports: fns, calls } = setup();
+  assert.equal(calls.initializeApp, 0);
+  await fns.initPlayer(as("u1"));
+  assert.equal(calls.initializeApp, 1);
+  await fns.heartbeat(as("u1"));
+  assert.equal(calls.initializeApp, 1, "initialised once, not on every call");
+});
+
+test("exports exactly the five deployable functions the workflow publishes, in the region the browser uses", () => {
+  const { exports: fns, calls } = setup();
+  const deployable = Object.keys(fns).filter((name) => fns[name].__endpoint).sort();
+  assert.deepEqual(deployable, ["gameAction", "heartbeat", "hourlyPodium", "initPlayer", "openBankAccount"]);
+  const region = /app\.functions\("([a-z0-9-]+)"\)/.exec(read("firebase-config.js"))[1];
+  assert.equal(calls.globalOptions.region, region, "functions region == region in firebase-config.js");
+});
+
+test("every function the browser calls exists, and every action type it sends is known to the server", () => {
+  const { exports: fns } = setup();
+  const source = read("game.js") + "\n" + read("bank.js");
+  const called = [...new Set([...source.matchAll(/httpsCallable\("([A-Za-z]+)"\)/g)].map((match) => match[1]))].sort();
+  assert.deepEqual(called, ["gameAction", "heartbeat", "initPlayer", "openBankAccount"]);
+  for (const name of called) assert.equal(typeof fns[name], "function", name);
+  const sent = [...new Set([...read("game.js").matchAll(/serverAction\("([A-Za-z]+)"/g)].map((match) => match[1]))].sort();
+  assert.deepEqual(sent, [...engine.ACTION_TYPES].sort(), "the browser uses every server action and nothing else");
+});
+
+test("every function refuses a caller who is not signed in", async () => {
+  const { exports: fns } = setup();
+  for (const name of ["initPlayer", "gameAction", "heartbeat", "openBankAccount"]) {
+    await rejects(fns[name]({ data: {} }), "unauthenticated");
+  }
+});
+
+test("initPlayer: a new player gets the start state; the response has the shape the browser reads", async () => {
+  const { db, exports: fns } = setup();
+  const response = await fns.initPlayer(as("u1"));
+  assert.deepEqual(Object.keys(response).sort(), ["serverNow", "state"]);
+  assert.equal(response.serverNow, NOW);
+  assert.equal(response.state.cash, 490);
+  assert.equal(response.state.cryp, 0);
+  assert.equal(response.state.slots.length, 16);
+  assert.ok(!("recentOps" in response.state), "internal bookkeeping is not sent to the browser");
+  assert.deepEqual(clone(response), response, "the response is plain JSON");
+  const stored = db.read("players/u1");
+  assert.equal(stored.serverManaged, true);
+  assert.equal(stored.schema, 2);
+  assert.deepEqual(stored.updatedAt, { __serverTimestamp: true });
+  const again = await fns.initPlayer(as("u1"));
+  assert.equal(again.state.cash, 490, "a second login returns the same player, it does not reset it");
+});
+
+test("initPlayer: an existing pre-migration document is normalised in place with no mining credit for the past", async () => {
+  const { db, exports: fns } = setup();
+  db.put("players/old", { playerName: "Стара", cash: 1234.5, cryp: 7, blue: 1, slots: [{ id: "starter", name: "Starter GPU", rate: 0.02, currency: "cryp", cost: 250 }], lastMiningAt: NOW - 3600_000 });
+  const response = await fns.initPlayer(as("old"));
+  assert.equal(response.state.cash, 1234.5);
+  assert.equal(response.state.cryp, 7);
+  assert.equal(response.state.playerName, "Стара");
+  assert.equal(response.state.slots[0].id, "starter");
+  assert.equal(response.state.lastMiningAt, NOW);
+  assert.equal(db.read("players/old").serverManaged, true);
+});
+
+test("gameAction: buy, install, sell; a repeated operation id changes nothing; errors carry the codes the browser handles", async () => {
+  const { db, exports: fns } = setup();
+  await fns.initPlayer(as("u1"));
+
+  const buyId = opId();
+  const bought = await fns.gameAction(as("u1", { type: "buyGpu", payload: { gpuId: "starter" }, opId: buyId }));
+  assert.equal(bought.duplicate, false);
+  assert.equal(bought.state.cash, 240);
+  assert.equal(bought.state.inventory.length, 1);
+  assert.match(bought.state.inventory[0].inventoryId, /\S/);
+  assert.ok(!("recentOps" in bought.state));
+
+  const replay = await fns.gameAction(as("u1", { type: "buyGpu", payload: { gpuId: "starter" }, opId: buyId }));
+  assert.equal(replay.duplicate, true);
+  assert.equal(replay.state.cash, 240, "a retried request is not charged twice");
+
+  const installed = await fns.gameAction(as("u1", { type: "installGpu", payload: { field: 0, index: 3, inventoryId: bought.state.inventory[0].inventoryId }, opId: opId() }));
+  assert.equal(installed.state.slots[3].id, "starter");
+  assert.equal(installed.state.inventory.length, 0);
+
+  const sold = await fns.gameAction(as("u1", { type: "sellGpu", payload: { field: 0, index: 3 }, opId: opId() }));
+  assert.equal(sold.state.cash, 365, "50% of 250 UAH comes back");
+  assert.equal(db.read("players/u1").cash, 365);
+
+  const named = await fns.gameAction(as("u1", { type: "setPlayerName", payload: { name: "  Олена  " }, opId: opId() }));
+  assert.equal(named.state.playerName, "Олена");
+
+  await rejects(fns.gameAction(as("u1", { type: "buyGpu", payload: { gpuId: "blue-rtx4070" }, opId: opId() })), "failed-precondition");
+  await rejects(fns.gameAction(as("u1", { type: "teleport", payload: {}, opId: opId() })), "invalid-argument");
+  await rejects(fns.gameAction(as("u1", { type: "buyGpu", payload: { gpuId: "starter" }, opId: "x" })), "invalid-argument");
+  await rejects(fns.gameAction(as("nobody", { type: "buyGpu", payload: { gpuId: "starter" }, opId: opId() })), "failed-precondition");
+  assert.equal(db.read("players/u1").cash, 365, "refused actions change nothing");
+});
+
+test("gameAction sellCurrency: sells at the shared rate the server reads itself; 'all' sells the server balance", async () => {
+  const { db, exports: fns } = setup({ cryp: 2, blue: 10 });
+  await fns.initPlayer(as("u1"));
+  db.put("players/u1", { ...db.read("players/u1"), cryp: 10, blue: 3 });
+
+  const first = await fns.gameAction(as("u1", { type: "sellCurrency", payload: { currency: "cryp", amount: 4 }, opId: opId() }));
+  assert.equal(first.state.cryp, 6);
+  assert.equal(first.state.cash, 498);
+
+  const rest = await fns.gameAction(as("u1", { type: "sellCurrency", payload: { currency: "cryp", all: true }, opId: opId() }));
+  assert.equal(rest.state.cryp, 0);
+  assert.equal(rest.state.cash, 510);
+
+  const blue = await fns.gameAction(as("u1", { type: "sellCurrency", payload: { currency: "blue", all: true }, opId: opId() }));
+  assert.equal(blue.state.blue, 0);
+  assert.equal(blue.state.cash, 540);
+
+  await rejects(fns.gameAction(as("u1", { type: "sellCurrency", payload: { currency: "cryp", amount: 1 }, opId: opId() })), "failed-precondition");
+  db.docs.delete("market/exchangeRate");
+  db.put("players/u1", { ...db.read("players/u1"), cryp: 5 });
+  await rejects(fns.gameAction(as("u1", { type: "sellCurrency", payload: { currency: "cryp", amount: 1 }, opId: opId() })), "unavailable");
+});
+
+const withCard = (db, uid) => {
+  const stored = db.read(`players/${uid}`);
+  stored.slots[0] = { id: "starter", name: "Starter GPU", icon: "▰", rate: 0.02, currency: "cryp", cost: 250 };
+  db.put(`players/${uid}`, stored);
+};
+
+test("heartbeat: needs initPlayer first, pays the real time since the last credit, ignores a too-early repeat", async () => {
+  const { db, exports: fns } = setup();
+  await rejects(fns.heartbeat(as("ghost")), "failed-precondition");
+
+  await fns.initPlayer(as("u1"));
+  withCard(db, "u1");
+
+  clock = NOW + 60_000;
+  const paid = await fns.heartbeat(as("u1"));
+  assert.deepEqual(Object.keys(paid).sort(), ["serverNow", "state"]);
+  assert.equal(paid.state.cryp, 1.2, "60 s x 0.02 CRYP/s");
+  assert.equal(paid.serverNow, clock);
+
+  clock += 5_000;
+  const early = await fns.heartbeat(as("u1"));
+  assert.equal(early.state.cryp, 1.2, "a heartbeat 5 s after the last one pays nothing");
+});
+
+// The owner's rule: at most 60 s of background mining, whatever the length of the absence.
+for (const [awayMs, paidSeconds] of [[20_000, 20], [50_000, 50], [5 * 60_000, 60], [3 * 24 * 3600_000, 60]]) {
+  test(`away ${awayMs / 1000} s: the heartbeat credits ${paidSeconds} s`, async () => {
+    const { db, exports: fns } = setup();
+    await fns.initPlayer(as("u1"));
+    withCard(db, "u1");
+    clock = NOW + awayMs;
+    const response = await fns.heartbeat(as("u1"));
+    assert.equal(response.state.cryp, Math.round(paidSeconds * 0.02 * 1e6) / 1e6);
+    assert.equal(db.read("players/u1").lastMiningAt, clock, "the clock moves to now, so the same time is never paid twice");
+    clock += 30_000;
+    const next = await fns.heartbeat(as("u1"));
+    assert.equal(next.state.cryp, Math.round((paidSeconds + 30) * 0.02 * 1e6) / 1e6, "afterwards only the real time since the last credit");
+  });
+
+  test(`logging in after ${awayMs / 1000} s away credits ${paidSeconds} s and restarts the mining clock`, async () => {
+    const { db, exports: fns } = setup();
+    await fns.initPlayer(as("u1"));
+    withCard(db, "u1");
+    clock = NOW + awayMs;
+    const login = await fns.initPlayer(as("u1"));
+    assert.equal(login.state.cryp, Math.round(paidSeconds * 0.02 * 1e6) / 1e6);
+    assert.equal(db.read("players/u1").lastMiningAt, clock);
+    clock += 60_000;
+    const beat = await fns.heartbeat(as("u1"));
+    assert.equal(beat.state.cryp, Math.round((paidSeconds + 60) * 0.02 * 1e6) / 1e6, "the first heartbeat pays the time online since login in full");
+  });
+}
+
+test("logging in twice in a row (two tabs) pays nothing extra", async () => {
+  const { db, exports: fns } = setup();
+  await fns.initPlayer(as("u1"));
+  withCard(db, "u1");
+  clock = NOW + 5 * 60_000;
+  const first = await fns.initPlayer(as("u1"));
+  clock += 3_000;
+  const second = await fns.initPlayer(as("u1"));
+  assert.equal(first.state.cryp, 1.2);
+  assert.equal(second.state.cryp, 1.2);
+});
+
+test("openBankAccount: the server opens one account per currency with a valid card number the browser accepts", async () => {
+  const { db, exports: fns } = setup();
+  const ids = CrypBank.CURRENCIES.map((currency) => currency.id).sort();
+  assert.deepEqual(ids, ["blue", "cryp", "uah"], "the browser and the server know the same currencies");
+
+  const prefixes = { uah: "9001", cryp: "9002", blue: "9003" };
+  for (const currency of ids) {
+    const opened = await fns.openBankAccount(as("u1", { currency }));
+    assert.deepEqual(Object.keys(opened).sort(), ["cardNumber", "created", "currency"]);
+    assert.equal(opened.created, true);
+    assert.equal(opened.currency, currency);
+    assert.ok(CrypBank.isValidCardNumber(opened.cardNumber), "the browser's own check accepts the server's number");
+    assert.ok(opened.cardNumber.startsWith(prefixes[currency]));
+
+    const account = db.read(`bankAccounts/${CrypBank.accountDocId("u1", currency)}`);
+    assert.equal(account.uid, "u1");
+    assert.equal(account.currency, currency);
+    assert.equal(account.cardNumber, opened.cardNumber, "the document the browser reads holds the same number");
+    assert.deepEqual(db.read(`cardNumbers/${opened.cardNumber}`).uid, "u1");
+
+    const again = await fns.openBankAccount(as("u1", { currency }));
+    assert.equal(again.created, false);
+    assert.equal(again.cardNumber, opened.cardNumber, "opening twice creates nothing new");
+  }
+  await rejects(fns.openBankAccount(as("u1", { currency: "euro" })), "invalid-argument");
+  await rejects(fns.openBankAccount(as("u1", {})), "invalid-argument");
+  assert.equal(db.read("players/u1"), undefined, "opening an account never touches a game state");
+});
+
+test("hourlyPodium is scheduled every hour at :00 Kyiv time, without retries", () => {
+  const { exports: fns } = setup();
+  assert.deepEqual(fns.hourlyPodium.__options, { schedule: "0 * * * *", timeZone: "Europe/Kyiv", retryCount: 0 });
+});
+
+test("hourlyPodium writes podium/current in the format the browser's Podium reads, without any UID", async () => {
+  const { db, exports: fns } = setup({ cryp: 2, blue: 10 });
+  const state = (name, cash, cryp, blue) => ({ ...engine.newState(NOW), playerName: name, cash, cryp, blue, serverManaged: true, schema: 2 });
+  db.put("players/uid-aaa", state("Анна", 1000, 10, 1)); // 1000 + 20 + 10 = 1030
+  db.put("players/uid-bbb", state("Богдан", 5000, 0, 0)); // 5000
+  db.put("players/uid-ccc", state("Ціна", 100, 100, 0)); // 300
+  db.put("players/legacy", { cash: 99999, playerName: "Не мігрований" }); // not serverManaged: not ranked
+
+  await fns.hourlyPodium();
+  const podium = db.read("podium/current");
+  assert.deepEqual(podium.entries.map((entry) => [entry.rank, entry.nickname, entry.cashBalance, entry.totalCapital]), [
+    [1, "Богдан", 5000, 5000], [2, "Анна", 1000, 1030], [3, "Ціна", 100, 300]
+  ]);
+  for (const entry of podium.entries) assert.deepEqual(Object.keys(entry).sort(), ["cashBalance", "nickname", "rank", "totalCapital"]);
+  assert.ok(!/uid-|legacy/.test(JSON.stringify(podium)), "no Firebase UIDs in the public ranking");
+  assert.equal(podium.playerCount, 3);
+  assert.deepEqual(podium.updatedAt, { __serverTimestamp: true });
+});
