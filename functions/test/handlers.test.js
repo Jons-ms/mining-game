@@ -71,7 +71,7 @@ function loadFunctions(db) {
   const mark = (fn) => Object.assign(fn, { __endpoint: { platform: "gcfv2" } });
   const stubs = {
     "firebase-functions/v2/https": { HttpsError, onCall: (handler) => mark((request) => handler(request)) },
-    "firebase-functions/v2/scheduler": { onSchedule: (options, handler) => mark(() => handler({})) },
+    "firebase-functions/v2/scheduler": { onSchedule: (options, handler) => Object.assign(mark(() => handler({})), { __options: options }) },
     "firebase-functions/v2": { setGlobalOptions: (options) => { calls.globalOptions = options; } },
     "firebase-admin/app": { getApps: () => (calls.initializeApp ? [{}] : []), initializeApp: () => { calls.initializeApp += 1; } },
     "firebase-admin/firestore": { getFirestore: () => db, FieldValue: { serverTimestamp: () => ({ __serverTimestamp: true }) } }
@@ -323,6 +323,11 @@ test("openBankAccount: the server opens one account per currency with a valid ca
   await rejects(fns.openBankAccount(as("u1", { currency: "euro" })), "invalid-argument");
   await rejects(fns.openBankAccount(as("u1", {})), "invalid-argument");
   assert.equal(db.read("players/u1"), undefined, "opening an account never touches a game state");
+});
+
+test("hourlyPodium is scheduled every hour at :00 Kyiv time, without retries", () => {
+  const { exports: fns } = setup();
+  assert.deepEqual(fns.hourlyPodium.__options, { schedule: "0 * * * *", timeZone: "Europe/Kyiv", retryCount: 0 });
 });
 
 test("hourlyPodium writes podium/current in the format the browser's Podium reads, without any UID", async () => {

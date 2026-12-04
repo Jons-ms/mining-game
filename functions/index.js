@@ -182,6 +182,9 @@ exports.openBankAccount = onCall(async (request) => {
 const buildPodiumSnapshot = () => podium.buildPodiumSnapshot(getDb(), FieldValue);
 exports.buildPodiumSnapshot = buildPodiumSnapshot;
 
-exports.hourlyPodium = onSchedule({ schedule: "every 60 minutes", timeZone: "Europe/Kyiv", retryCount: 1 }, async () => {
+// Crontab form: every hour at :00. The Firebase CLI writes these values into the Cloud Scheduler job on every deploy,
+// so the schedule must be set here, not in the console. retryCount must stay an explicit 0: if it is omitted, the CLI
+// leaves the value already stored in the job unchanged.
+exports.hourlyPodium = onSchedule({ schedule: "0 * * * *", timeZone: "Europe/Kyiv", retryCount: 0 }, async () => {
   await buildPodiumSnapshot();
 });
