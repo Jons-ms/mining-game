@@ -25,14 +25,22 @@
       ? window.firebase.app()
       : window.firebase.initializeApp(firebaseConfig);
 
-    window.crypFirebase = {
-      ready: true,
-      app,
-      auth: window.firebase.auth(),
-      db: window.firebase.firestore(),
-      // Cloud Functions run the game logic; the region must match functions/index.js.
-      functions: window.firebase.functions ? app.functions("europe-west1") : null
-    };
+    const auth = window.firebase.auth();
+    const db = window.firebase.firestore();
+    // Cloud Functions run the game logic; the region must match functions/index.js.
+    const functions = window.firebase.functions ? app.functions("europe-west1") : null;
+
+    // Локальна розробка: на localhost гра підключається до Firebase Emulator Suite
+    // (firebase.emu.json: auth 9099, firestore 8080, functions 5001). На проді не діє.
+    const host = window.location.hostname;
+    if (host === "localhost" || host === "127.0.0.1") {
+      auth.useEmulator(`http://${host}:9099`, { disableWarnings: true });
+      db.useEmulator(host, 8080);
+      if (functions) functions.useEmulator(host, 5001);
+      console.info("Firebase: використовується локальний емулятор.");
+    }
+
+    window.crypFirebase = { ready: true, app, auth, db, functions };
     console.info("Firebase ініціалізовано для CRYP Mining Game.");
   } catch (error) {
     console.error("Не вдалося ініціалізувати Firebase:", error);
