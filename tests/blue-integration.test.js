@@ -67,7 +67,7 @@ function makeDatabase(seed = {}) {
   return { database, documents };
 }
 
-function createGame() {
+function createGame({ firebase = null } = {}) {
   const gamePath = path.join(__dirname, '..', 'game.js');
   const source = fs.readFileSync(gamePath, 'utf8');
   const elements = new Map();
@@ -75,6 +75,7 @@ function createGame() {
   const pendingTimers = new Map();
   const documentListeners = new Map();
   let nextTimerId = 1;
+  const intervals = new Map();
   let currentTime = 1_700_000_000_000;
   class TestDate extends Date {
     static now() { return currentTime; }
@@ -105,7 +106,7 @@ function createGame() {
     // Same globals index.html provides: market-history.js loads before market-chart.js and game.js.
     CrypMarketHistory: require('../market-history.js'),
     CrypChart: require('../market-chart.js'),
-    crypFirebase: null,
+    crypFirebase: firebase,
     firebase: { firestore: { FieldValue: { serverTimestamp: () => ({ serverTimestamp: true }) } } },
     setInterval: () => 1,
     addEventListener() {},
@@ -187,8 +188,8 @@ function createGame() {
     console: { log() {}, warn() {}, error() {} },
     setTimeout: schedule,
     clearTimeout: cancel,
-    setInterval: () => 1,
-    clearInterval() {},
+    setInterval: (callback, delay) => { const id = nextTimerId++; intervals.set(id, { callback, delay }); return id; },
+    clearInterval: (id) => { intervals.delete(id); },
     Date: TestDate,
     Intl,
     Math: deterministicMath
@@ -207,6 +208,7 @@ function createGame() {
     for (const callback of documentListeners.get('visibilitychange') || []) callback();
   };
   window.__blueTest.advanceTime = (milliseconds) => { currentTime += milliseconds; };
+  window.__blueTest.activeIntervals = () => [...intervals.values()];
   return { api: window.__blueTest, elements };
 }
 
@@ -674,4 +676,55 @@ test('the Podium shows the hourly server snapshot and is not rebuilt when nothin
   api.setPodiumEntries([{ rank: 1, nickname: 'Miner', cashBalance: 100, totalCapital: 150 }]);
   api.renderPodium();
   assert.notEqual(elements.get('podiumRows').children[0], first);
+});
+
+test('signing out while initPlayer is pending keeps the game closed and starts no heartbeat for the old player', async () => {
+  let authCallback = null;
+  let resolveInit = null;
+  const calls = [];
+  const functions = {
+    httpsCallable: (name) => (data) => {
+      calls.push(name);
+      if (name === 'initPlayer') return new Promise((resolve) => { resolveInit = resolve; });
+      return Promise.resolve({ data: {} });
+    }
+  };
+  const { database } = makeDatabase();
+  const firebase = {
+    ready: true,
+    db: database,
+    functions,
+    auth: {
+      onAuthStateChanged: (callback) => { authCallback = callback; },
+      signOut: async () => {}
+    }
+  };
+  const { api, elements } = createGame({ firebase });
+  const gameApp = elements.get('gameApp');
+  const authScreen = elements.get('authScreen');
+  const heartbeats = () => api.activeIntervals().filter(({ delay }) => delay === 60000);
+  assert.equal(typeof authCallback, 'function', 'game.js registers the auth listener');
+  gameApp.hidden = true;
+  const heartbeatsBefore = heartbeats().length;
+
+  const userA = { uid: 'synthetic-user-a', displayName: 'Player A' };
+  const pendingA = authCallback(userA);
+  assert.deepEqual(calls, ['initPlayer'], 'A is waiting for initPlayer');
+
+  await authCallback(null);               // signed out while A's initPlayer is still pending
+  assert.equal(gameApp.hidden, true);
+  assert.equal(authScreen.hidden, false);
+
+  const serverStateA = engine.newState(api.gameNow());
+  serverStateA.playerName = 'Player A';
+  serverStateA.cash = 777;
+  resolveInit({ data: { state: serverStateA, serverNow: api.gameNow() } });
+  await pendingA;
+  await new Promise((resolve) => setImmediate(resolve));
+
+  assert.equal(gameApp.hidden, true, 'the game UI stays hidden after the stale initPlayer resolves');
+  assert.equal(authScreen.hidden, false, 'the sign-in screen stays open');
+  assert.equal(heartbeats().length, heartbeatsBefore, 'no heartbeat was started for the signed-out player');
+  assert.notEqual(api.getState().cash, 777, "A's server state is not applied after sign-out");
+  assert.deepEqual(calls, ['initPlayer'], 'no further server calls (heartbeat, setPlayerName) for the stale callback');
 });

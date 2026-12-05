@@ -3,6 +3,9 @@
 
   let SAVE_KEY = null;
   let currentUserUID = null;
+  // Bumped on every auth state change, so an older onAuthStateChanged callback that is still awaiting
+  // (initPlayer, shared rates) can tell it is stale and must not open the game or start timers.
+  let authStateVersion = 0;
   const SLOT_COUNT = 16;
   const FIELD_PRICE = 5000;
   const FIELD_CELL_PRICE = 10000;
@@ -1440,6 +1443,8 @@
     }
 
     auth.onAuthStateChanged(async (user) => {
+      const version = ++authStateVersion;
+      const isStale = () => version !== authStateVersion || !user || currentUserUID !== user.uid;
 
       stopMarketSync();
       stopBlueMarketSync();
@@ -1469,12 +1474,18 @@
         if (!functions) throw new Error("Cloud Functions недоступні");
         // The server creates the player (490 UAH) or returns the saved one. The browser sends nothing about progress.
         const init = await functions.httpsCallable("initPlayer")({});
+        // Signed out or switched account while initPlayer was pending: this callback has started nothing yet,
+        // so it just stops here without applying the old player's state.
+        if (isStale()) return;
         applyServerState(init.data);
         serverReady = true;
         startHeartbeat();
 
         // Independent shared rates start in parallel; a Blue failure never blocks CRYP or the game.
         await Promise.all([startMarketSync(db, user.uid), startBlueMarketSync(db, user.uid)]);
+        // The newer callback has already stopped the heartbeat and syncs it found running when it began
+        // (and the rate syncs check the UID themselves); a stale callback must not start or show anything more.
+        if (isStale()) return;
         startPodiumSync(db, user.uid);
         // CRYP BANK reads its own accounts and asks the server (openBankAccount) to open one; it never changes balances.
         if (window.CrypBank && db) window.CrypBank.start(db, user.uid, functions);
@@ -1491,6 +1502,7 @@
         syncChartVisibility();
         els.saveStatus.textContent = "Прогрес зберігається на сервері";
       } catch (error) {
+        if (isStale()) return;
         console.error("Не вдалося відкрити гру після входу:", error);
 
         authScreen.hidden = false;
