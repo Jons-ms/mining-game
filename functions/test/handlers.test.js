@@ -12,6 +12,7 @@ const Module = require("node:module");
 const path = require("node:path");
 const { afterEach, mock, test } = require("node:test");
 const engine = require("../lib/engine.js");
+const { errorCode } = require("../lib/errors.js");
 const CrypBank = require("../../bank.js");
 
 const ROOT = path.join(__dirname, "..", "..");
@@ -347,4 +348,25 @@ test("hourlyPodium writes podium/current in the format the browser's Podium read
   assert.ok(!/uid-|legacy/.test(JSON.stringify(podium)), "no Firebase UIDs in the public ranking");
   assert.equal(podium.playerCount, 3);
   assert.deepEqual(podium.updatedAt, { __serverTimestamp: true });
+});
+
+test("an unexpected Firestore error reaches the browser as internal with its code only, never its message", async () => {
+  const { db, exports: fns } = setup();
+  db.runTransaction = async () => {
+    const error = new Error("7 PERMISSION_DENIED: Missing or insufficient permissions. players/secret-uid");
+    error.code = 7;
+    throw error;
+  };
+  mock.method(console, "error", () => {});
+  for (const handler of [fns.initPlayer, fns.heartbeat]) {
+    await assert.rejects(handler(as("u1")), (error) => {
+      assert.equal(error.code, "internal");
+      assert.equal(error.message, "Серверна помилка (PERMISSION_DENIED). Спробуй ще раз.");
+      assert.ok(!/secret-uid|Missing/.test(error.message));
+      return true;
+    });
+  }
+  assert.equal(errorCode({ code: "app/invalid-credential" }), "app/invalid-credential");
+  assert.equal(errorCode(new TypeError("x")), "TypeError");
+  assert.equal(errorCode({ code: "has spaces and <html>" }), "");
 });

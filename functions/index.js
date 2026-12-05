@@ -17,6 +17,7 @@ const { getFirestore, FieldValue } = require("firebase-admin/firestore");
 const engine = require("./lib/engine.js");
 const bank = require("./lib/bank.js");
 const podium = require("./lib/podium.js");
+const { errorCode } = require("./lib/errors.js");
 
 // The Admin SDK is started on first use, never while this file is loaded. Loading must not touch credentials:
 // the deploy workflow (scripts/check-deploy-functions.js) and the Firebase CLI load this file while
@@ -44,8 +45,12 @@ function wrap(error) {
   if (error instanceof engine.GameError) return new HttpsError(error.code, error.message);
   if (error instanceof HttpsError) return error;
   console.error(error);
-  return new HttpsError("internal", "Серверна помилка. Спробуй ще раз.");
+  // The error code alone (for example "7" or "PERMISSION_DENIED") is shown to the player, so a screenshot is enough to
+  // tell an access problem from a bug. Never the message: it may contain document paths.
+  const code = errorCode(error);
+  return new HttpsError("internal", "Серверна помилка" + (code ? ` (${code})` : "") + ". Спробуй ще раз.");
 }
+
 
 // What the browser may see: the game state without internal bookkeeping.
 function publicState(state) {
