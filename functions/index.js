@@ -6,8 +6,8 @@
  *
  * Free-quota design: one read + one write per call; no realtime listeners on the player document;
  * ignored/no-op heartbeats cost no write; the Podium is one scheduled job per hour and one document.
- * Rates still come from the client-driven documents market/exchangeRate and market/blueExchangeRate
- * (their move to the server is a separate, postponed stage).
+ * The shared rates (market/exchangeRate, market/blueExchangeRate) and their chart history (marketHistory) are written
+ * only here, by `marketTick` (lib/market.js); the browser can read them but never write them.
  */
 const { onCall, HttpsError } = require("firebase-functions/v2/https");
 const { onSchedule } = require("firebase-functions/v2/scheduler");
@@ -17,6 +17,7 @@ const { getFirestore, FieldValue } = require("firebase-admin/firestore");
 const engine = require("./lib/engine.js");
 const bank = require("./lib/bank.js");
 const podium = require("./lib/podium.js");
+const market = require("./lib/market.js");
 const { errorCode } = require("./lib/errors.js");
 
 // The Admin SDK is started on first use, never while this file is loaded. Loading must not touch credentials:
@@ -181,6 +182,40 @@ exports.openBankAccount = onCall(async (request) => {
       if (result) return { currency, cardNumber: result.cardNumber, created: result.created };
     }
     throw new HttpsError("resource-exhausted", "Не вдалося підібрати номер картки. Спробуй ще раз.");
+  } catch (error) {
+    throw wrap(error);
+  }
+});
+
+// Shared rates: a player's client asks for the next market step about every 5 s while it is open (the rate moves only
+// while somebody plays, as before). The server decides everything: whether a step is due (its own clock, at most one
+// step per 5 s whoever calls and however often), the random move and the chart history points. A call that is too
+// early only reads the two rate documents and writes nothing, so many open clients cannot move the rate faster.
+exports.marketTick = onCall(async (request) => {
+  requireUid(request);
+  try {
+    const refs = Object.fromEntries(market.CURRENCIES.map((currency) =>
+      [currency, getDb().collection("market").doc(market.RATES[currency].docId)]));
+    const result = await getDb().runTransaction(async (transaction) => {
+      const snapshots = await Promise.all(market.CURRENCIES.map((currency) => transaction.get(refs[currency])));
+      const stored = {};
+      market.CURRENCIES.forEach((currency, index) => {
+        if (snapshots[index].exists) stored[currency] = snapshots[index].data();
+      });
+      const step = market.tickMarket(stored, Date.now(), Math.random);
+      for (const [currency, rate] of Object.entries(step.rateWrites)) {
+        transaction.set(refs[currency], { ...rate, updatedAt: FieldValue.serverTimestamp() });
+      }
+      for (const write of step.historyWrites) {
+        transaction.set(getDb().collection(market.HISTORY_COLLECTION).doc(write.id), write.data, { merge: true });
+      }
+      return { rates: step.rates, advanced: Object.keys(step.rateWrites) };
+    });
+    const rates = {};
+    for (const currency of market.CURRENCIES) {
+      rates[currency] = { price: result.rates[currency].price, lastPriceAt: result.rates[currency].lastPriceAt };
+    }
+    return { rates, advanced: result.advanced, serverNow: Date.now() };
   } catch (error) {
     throw wrap(error);
   }

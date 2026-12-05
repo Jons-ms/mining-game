@@ -143,9 +143,10 @@ function createGame({ firebase = null } = {}) {
       normalizedMarketState,
       normalizedBlueMarketState,
       clampBluePrice,
-      nextBluePriceState,
+      startMarketSync,
       startBlueMarketSync,
-      updateBluePrice,
+      requestMarketTick,
+      getServerClockOffset: () => serverClockOffset,
       money,
       setTargetSlotIndex: (value) => { targetSlotIndex = value; },
       setActionSlotIndex: (value) => { actionSlotIndex = value; },
@@ -161,8 +162,8 @@ function createGame({ firebase = null } = {}) {
         blueMarketState = { ...INITIAL_BLUE_MARKET_STATE, price, lastPriceAt };
         blueMarketReady = ready;
       },
-      setCrypMarket: (price, ready = true) => {
-        marketState = { ...INITIAL_MARKET_STATE, price };
+      setCrypMarket: (price, ready = true, lastPriceAt = Date.now()) => {
+        marketState = { ...INITIAL_MARKET_STATE, price, lastPriceAt };
         marketReady = ready;
       },
       getBlueMarket: () => ({ ...blueMarketState, ready: blueMarketReady }),
@@ -231,33 +232,136 @@ test('legacy saves gain Blue=0 without losing CRYP progress or farm contents', (
   assert.equal(legacy.extraSlots.length, 16);
 });
 
-test('Blue rate uses its own Firestore document, starts at 4.25, and stays in range', async () => {
+// The rates are written only by the server (functions/lib/market.js, tested in functions/test). The browser reads them.
+function readOnly(database) {
+  const writes = [];
+  database.runTransaction = () => { writes.push('transaction'); return Promise.reject(new Error('the browser must not write rates')); };
+  const collection = database.collection.bind(database);
+  database.collection = (name) => {
+    const handle = collection(name);
+    const doc = handle.doc.bind(handle);
+    handle.doc = (id) => {
+      const ref = doc(id);
+      ref.serverSet = ref.set; // what marketTick does on the server
+      ref.set = async () => { writes.push(`${name}/${id}`); throw new Error('the browser must not write ' + name); };
+      return ref;
+    };
+    return handle;
+  };
+  return writes;
+}
+
+test('both rates come from their own server-written documents; the browser only reads them', async () => {
   const { api } = createGame();
   const { api: otherDevice } = createGame();
-  const originalCrypRate = { price: 3, lastPriceAt: 123 };
-  const { database, documents } = makeDatabase({ 'market/exchangeRate': originalCrypRate });
+  const now = api.gameNow();
+  const { database, documents } = makeDatabase({
+    'market/exchangeRate': { price: 3, trendDirection: 1, trendTicksLeft: 2, lastPriceAt: now - 1000 },
+    'market/blueExchangeRate': { price: 4.25, trendDirection: 0, trendTicksLeft: 0, lastPriceAt: now - 1000 }
+  });
+  const writes = readOnly(database);
   api.setUID('synthetic-test-user');
   api.setDatabase(database);
   otherDevice.setUID('synthetic-other-device');
 
+  await api.startMarketSync(database, 'synthetic-test-user');
   await api.startBlueMarketSync(database, 'synthetic-test-user');
   await otherDevice.startBlueMarketSync(database, 'synthetic-other-device');
-  assert.equal(documents['market/blueExchangeRate'].price, 4.25);
+  assert.equal(api.getBlueMarket().price, 4.25);
   assert.equal(api.getBlueMarket().ready, true);
-  assert.equal(otherDevice.getBlueMarket().price, 4.25);
-  assert.deepEqual(documents['market/exchangeRate'], originalCrypRate);
 
-  const nextTick = api.getBlueMarket().lastPriceAt + 5000;
-  api.updateBluePrice(nextTick);
-  await new Promise((resolve) => setImmediate(resolve));
-  const price = documents['market/blueExchangeRate'].price;
-  assert.ok(price >= 4.25 && price <= 13.75);
-  assert.notEqual(price, 4.25, 'the first tick moves Blue independently from its initial value');
-  assert.equal(otherDevice.getBlueMarket().price, price, 'other signed-in clients receive the same Firestore rate');
-  assert.deepEqual(documents['market/exchangeRate'], originalCrypRate);
+  // The server moves Blue: every signed-in client receives the same rate.
+  await database.collection('market').doc('blueExchangeRate').serverSet({ price: 4.4, trendDirection: 1, trendTicksLeft: 3, lastPriceAt: now });
+  assert.equal(api.getBlueMarket().price, 4.4);
+  assert.equal(otherDevice.getBlueMarket().price, 4.4);
+  assert.equal(documents['market/exchangeRate'].price, 3, 'CRYP is untouched by a Blue step');
+  assert.deepEqual(writes, [], 'no rate or history write from the browser');
+
+  // A missing document is not created by the browser (the server creates it on the next marketTick).
+  const empty = makeDatabase();
+  const emptyWrites = readOnly(empty.database);
+  await api.startBlueMarketSync(empty.database, 'synthetic-test-user');
+  assert.equal(api.getBlueMarket().ready, false);
+  assert.deepEqual(emptyWrites, []);
   assert.equal(api.clampBluePrice(1), 4.25);
   assert.equal(api.clampBluePrice(99), 13.75);
   assert.equal(api.money(4.25), '4,25 ₴');
+});
+
+function marketServer(api) {
+  const server = { calls: 0, pending: [], fail: null };
+  const functions = {
+    httpsCallable: (name) => async () => {
+      assert.equal(name, 'marketTick');
+      server.calls += 1;
+      if (server.fail) throw server.fail;
+      return new Promise((resolve) => server.pending.push(resolve));
+    }
+  };
+  api.setServer(functions);
+  server.answer = (serverNow) => { server.pending.splice(0).forEach((resolve) => resolve({ data: { rates: {}, advanced: [], serverNow } })); };
+  return server;
+}
+const settle = () => new Promise((resolve) => setImmediate(resolve));
+
+test('the client asks the server for a rate step only when it is due by SERVER time, one call at a time', async () => {
+  const { api } = createGame();
+  const server = marketServer(api);
+  const OFFSET = 10 * 60 * 1000;               // this device's clock is 10 minutes behind the server
+  const serverNow = () => api.gameNow() + OFFSET;
+  const ask = async (ms = 0) => { api.advanceTime(ms); api.requestMarketTick(api.gameNow()); await settle(); };
+  api.applyServerState({ serverNow: serverNow() }); // every server response carries serverNow
+  assert.equal(api.getServerClockOffset(), OFFSET);
+  api.setCrypMarket(2, true, serverNow() - 1000);
+  api.setBlueMarket(5, true, serverNow() - 1000);
+
+  await ask();
+  await ask(2999);
+  assert.equal(server.calls, 0, 'not due yet: 4 s of server time since the last step');
+
+  await ask(2500);                               // 6.5 s > 5 s + the client's random delay (< 1.5 s)
+  await ask(100);
+  assert.equal(server.calls, 1, 'due: one call, and no second call while it is in flight');
+  server.answer(serverNow());
+  await settle();
+
+  // The server's step arrives through the document subscriptions; the client asks again no sooner than 2 s later.
+  await ask(500);
+  assert.equal(server.calls, 1);
+  api.setCrypMarket(2.1, true, serverNow());
+  api.setBlueMarket(5.1, true, serverNow());
+  await ask(3500);
+  assert.equal(server.calls, 1, 'the new step is only 3.5 s old');
+  await ask(3500);
+  assert.equal(server.calls, 2, '7 s later the next step is due');
+});
+
+test('a failing marketTick is retried every 15 s and the player is told after three failures', async () => {
+  const { api, elements } = createGame();
+  const server = marketServer(api);
+  server.fail = Object.assign(new Error('offline'), { code: 'functions/unavailable' });
+  const device = api.gameNow();
+  api.setCrypMarket(2, false);                  // no rate document yet: ask straight away
+  api.setBlueMarket(5, false);
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    api.advanceTime(attempt ? 15000 : 0);
+    api.requestMarketTick(api.gameNow());
+    await settle();
+    api.requestMarketTick(api.gameNow() + 14000);
+    await settle();
+  }
+  assert.equal(server.calls, 3, 'one call per 15 s after a failure');
+  assert.match(elements.get('marketStatus').textContent, /Курс не оновлюється/);
+  assert.match(elements.get('blueMarketStatus').textContent, /Курс не оновлюється/);
+  assert.ok(api.gameNow() >= device);
+});
+
+test('game.js no longer contains a rate algorithm or any Firestore write', () => {
+  const source = fs.readFileSync(path.join(__dirname, '..', 'game.js'), 'utf8');
+  assert.match(source, /httpsCallable\("marketTick"\)/);
+  for (const pattern of [/runTransaction/, /nextPriceState/, /nextBluePriceState/, /\.set\(/, /FieldValue/, /recordTick/]) {
+    assert.doesNotMatch(source, pattern);
+  }
 });
 
 test('shop and farm distinguish Blue cards visually and by currency label', () => {
@@ -311,101 +415,24 @@ test('farm slot labels use Ukrainian wording', () => {
   assert.doesNotMatch(label, /майнить/);
 });
 
-test('Firestore rules validate both shared rates, including the server-time check', () => {
+test('Firestore rules: rates and their history are read-only for the browser; players and Podium too', () => {
   const rules = fs.readFileSync(path.join(__dirname, '..', 'firestore.rules'), 'utf8');
-  assert.match(rules, /match \/market\/exchangeRate[\s\S]*?validRateData\(0\.25, 7\)/);
-  assert.match(rules, /match \/market\/blueExchangeRate[\s\S]*?validRateData\(4\.25, 13\.75\)/);
-  assert.match(rules, /request\.time\.toMillis\(\) - 60000/);
-  assert.match(rules, /request\.time\.toMillis\(\) \+ 60000/);
+  assert.match(rules, /match \/market\/\{docId\}\s*\{\s*allow read: if request\.auth != null;\s*allow write: if false;/);
+  assert.match(rules, /match \/marketHistory\/\{docId\}\s*\{\s*allow read: if request\.auth != null;\s*allow write: if false;/);
+  assert.doesNotMatch(rules, /validRateData|allow (create|update)/, 'no browser write rule is left anywhere');
   // Server-owned data: players may read their own save but never write it; the Podium snapshot is read-only.
   assert.match(rules, /match \/players\/\{playerId\}\s*\{\s*(?:\/\/[^\n]*\n\s*)*allow read: if request\.auth != null && request\.auth\.uid == playerId;\s*allow write: if false;/);
   assert.match(rules, /match \/podium\/\{docId\}\s*\{\s*allow read: if request\.auth != null;\s*allow write: if false;/);
   assert.doesNotMatch(rules, /podiumPlayers/);
 });
 
-test('every rate tick (5 s step) and every 5 min step also writes shared history points, without touching the rate logic', async () => {
-  const { api } = createGame();
-  const { database, documents } = makeDatabase();
-  api.setUID('synthetic-test-user');
-  api.setDatabase(database);
-  await api.startBlueMarketSync(database, 'synthetic-test-user');
-
-  const start = api.getBlueMarket().lastPriceAt;
-  // Align to the first second of a 5-minute step so both the 5 s and the 5 min boundary are crossed.
-  const aligned = Math.ceil((start + 5000) / 300000) * 300000;
-  api.advanceTime(aligned - api.gameNow());
-  api.setBlueMarket(documents['market/blueExchangeRate'].price, true, aligned - 5000);
-  documents['market/blueExchangeRate'].lastPriceAt = aligned - 5000;
-  api.updateBluePrice(aligned);
-  await new Promise((resolve) => setImmediate(resolve));
-
-  const price = documents['market/blueExchangeRate'].price;
-  const historyDocs = Object.keys(documents).filter((key) => key.startsWith('marketHistory/'));
-  assert.equal(historyDocs.length, 2, 'one fine and one coarse history document');
-  const fine = documents[`marketHistory/h-blue-${Math.floor(aligned / 3600000)}`];
-  const coarse = documents[`marketHistory/d-blue-${Math.floor(aligned / 86400000)}`];
-  assert.equal(fine.cur, 'blue');
-  assert.equal(fine[`t${Math.floor((aligned % 3600000) / 5000)}`], price);
-  assert.equal(coarse[`t${Math.floor((aligned % 86400000) / 300000)}`], price);
-
-  // The next tick, 5 s later, is a new 5 s step: the fine chart gets another point, the 5-minute one does not.
-  api.advanceTime(5000);
-  api.updateBluePrice(aligned + 5000);
-  await new Promise((resolve) => setImmediate(resolve));
-  const next = documents['market/blueExchangeRate'];
-  assert.notEqual(next.lastPriceAt, aligned, 'the rate itself still advances every 5 seconds');
-  assert.equal(Object.keys(documents).filter((key) => key.startsWith('marketHistory/')).length, 2);
-  const slot = Math.floor((aligned % 3600000) / 5000);
-  const fineNow = documents[`marketHistory/h-blue-${Math.floor(aligned / 3600000)}`];
-  const coarseNow = documents[`marketHistory/d-blue-${Math.floor(aligned / 86400000)}`];
-  assert.equal(fineNow[`t${slot + 1}`], next.price, 'the next 5 s rate change is stored as its own chart point');
-  assert.equal(Object.keys(fineNow).filter((key) => /^t\d+$/.test(key)).length, 2);
-  assert.equal(Object.keys(coarseNow).filter((key) => /^t\d+$/.test(key)).length, 1, 'the 5-minute history is not written again');
-});
-
-test('the page loads market-history.js before the chart and game.js, so rate ticks reach the history recorder', () => {
+test('the page loads market-history.js before the chart and game.js, so the chart can read the history format', () => {
   const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
   const scripts = [...html.matchAll(/<script\s+src="([^"?]+)/g)].map((match) => match[1]);
   const history = scripts.indexOf('market-history.js');
   assert.ok(history >= 0, 'market-history.js is loaded by the page');
   assert.ok(history < scripts.indexOf('market-chart.js'), 'before market-chart.js');
   assert.ok(history < scripts.indexOf('game.js'), 'before game.js');
-});
-
-test('Firestore rules protect the shared rate history (range, write-once points, bounded slots)', () => {
-  const rules = fs.readFileSync(path.join(__dirname, '..', 'firestore.rules'), 'utf8');
-  assert.match(rules, /match \/marketHistory\/\{docId\}/);
-  assert.match(rules, /allow delete: if false/);
-  assert.match(rules, /cur == 'cryp' && price >= 0\.25 && price <= 7/);
-  assert.match(rules, /cur == 'blue' && price >= 4\.25 && price <= 13\.75/);
-  assert.match(rules, /affectedKeys\(\)\.size\(\) == 1/);
-  assert.match(rules, /\[1-6\]\[0-9\]\[0-9\]\|7\[01\]\[0-9\]/);
-  assert.match(rules, /28\[0-7\]/);
-});
-
-test('the first tick after a break stores the rate held through it next to the new point, without touching the rate logic', async () => {
-  const { api } = createGame();
-  const { database, documents } = makeDatabase();
-  api.setUID('synthetic-test-user');
-  api.setDatabase(database);
-  await api.startBlueMarketSync(database, 'synthetic-test-user');
-
-  const hour = 3600000;
-  const now = api.gameNow();
-  const previousAt = now - 3 * hour - 12000;
-  const heldPrice = documents['market/blueExchangeRate'].price;
-  documents['market/blueExchangeRate'].lastPriceAt = previousAt;
-  api.setBlueMarket(heldPrice, true, previousAt);
-  api.updateBluePrice(now);
-  await new Promise((resolve) => setImmediate(resolve));
-
-  const boundary = (Math.floor(previousAt / 5000) + 1) * 5000;
-  const anchorDoc = documents[`marketHistory/h-blue-${Math.floor(boundary / hour)}`];
-  assert.ok(anchorDoc, 'the break anchor is stored in the shared history');
-  assert.equal(anchorDoc[`t${Math.floor((boundary % hour) / 5000)}`], Number(heldPrice.toFixed(4)));
-  const fresh = documents[`marketHistory/h-blue-${Math.floor(now / hour)}`];
-  assert.equal(fresh[`t${Math.floor((now % hour) / 5000)}`], documents['market/blueExchangeRate'].price, 'and the new point is stored too');
-  assert.ok(documents['market/blueExchangeRate'].price >= 4.25 && documents['market/blueExchangeRate'].price <= 13.75);
 });
 
 test('after sign-out and a new sign-in the chart is re-armed on the open Exchange page', () => {

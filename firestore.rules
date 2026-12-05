@@ -2,28 +2,6 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Validates a shared exchange-rate document: exact fields, price inside the approved range,
-    // sane trend values, and a lastPriceAt that matches the server clock. The time check stops a device
-    // with a wrong clock from writing a far-future timestamp that would freeze the rate for everyone.
-    function validRateData(minPrice, maxPrice) {
-      let data = request.resource.data;
-      return request.auth != null
-        && data.keys().hasAll(['price', 'trendDirection', 'trendTicksLeft', 'lastPriceAt', 'updatedAt'])
-        && data.keys().hasOnly(['price', 'trendDirection', 'trendTicksLeft', 'lastPriceAt', 'updatedAt'])
-        && data.price is number
-        && data.price >= minPrice
-        && data.price <= maxPrice
-        && data.trendDirection is int
-        && data.trendDirection in [-1, 0, 1]
-        && data.trendTicksLeft is int
-        && data.trendTicksLeft >= 0
-        && data.trendTicksLeft <= 10
-        && data.lastPriceAt is int
-        && data.lastPriceAt >= request.time.toMillis() - 60000
-        && data.lastPriceAt <= request.time.toMillis() + 60000
-        && data.updatedAt is timestamp;
-    }
-
     // Each signed-in player can read only their own save. Nobody can write it from the browser:
     // balances, cards and mining are changed only by the Cloud Functions (Admin SDK bypasses these rules).
     match /players/{playerId} {
@@ -37,70 +15,16 @@ service cloud.firestore {
       allow write: if false;
     }
 
-    // CRYP shared rate: 0.25-7 UAH, starts at 1 UAH.
-    match /market/exchangeRate {
+    // Shared CRYP and Blue rates (market/exchangeRate, market/blueExchangeRate) and their chart history (marketHistory):
+    // written only by the Cloud Function marketTick (Admin SDK), which picks every step on the server clock.
+    // Players read them; the browser can no longer set, speed up or rewrite a rate or a chart point.
+    match /market/{docId} {
       allow read: if request.auth != null;
-      allow create: if validRateData(0.25, 7)
-        && request.resource.data.price == 1
-        && request.resource.data.trendDirection == 0
-        && request.resource.data.trendTicksLeft == 0;
-      allow update: if validRateData(0.25, 7);
-    }
-
-    // Blue has an independent shared rate document: 4.25-13.75 UAH, starts at 4.25 UAH.
-    match /market/blueExchangeRate {
-      allow read: if request.auth != null;
-      allow create: if validRateData(4.25, 13.75)
-        && request.resource.data.price == 4.25
-        && request.resource.data.trendDirection == 0
-        && request.resource.data.trendTicksLeft == 0;
-      allow update: if validRateData(4.25, 13.75);
-    }
-
-    // Shared rate history for the Exchange chart. Docs "h-<cur>-<hour>" hold 5 s points (t0..t719) for one UTC hour,
-    // docs "d-<cur>-<day>" hold 5 min points (t0..t287) for one UTC day. Every point is a write-once field "t<slot>".
-    function historyInterval(docId) {
-      return docId.matches('h-.*') ? 3600000 : 86400000;
-    }
-    function historyKeyOk(docId, key) {
-      return docId.matches('h-.*')
-        ? key.matches('t([0-9]|[1-9][0-9]|[1-6][0-9][0-9]|7[01][0-9])')
-        : key.matches('t([0-9]|[1-9][0-9]|1[0-9][0-9]|2[0-7][0-9]|28[0-7])');
-    }
-    function historyPriceOk(cur, price) {
-      return price is number
-        && ((cur == 'cryp' && price >= 0.25 && price <= 7)
-          || (cur == 'blue' && price >= 4.25 && price <= 13.75));
-    }
-    function historyPointKeys(data) {
-      return data.keys().toSet().difference(['cur', 'start', 'expireAt'].toSet());
-    }
-    function validHistoryMeta(docId, data) {
-      return data.keys().hasAll(['cur', 'start', 'expireAt'])
-        && data.cur in ['cryp', 'blue']
-        && data.start is int
-        && data.start % historyInterval(docId) == 0
-        && docId.matches('[hd]-.*')
-        && docId == (docId.matches('h-.*') ? 'h-' : 'd-') + data.cur + '-' + string(math.floor(data.start / historyInterval(docId)))
-        && data.start <= request.time.toMillis() + 60000
-        && data.start >= request.time.toMillis() - 90000000
-        && data.expireAt is timestamp;
+      allow write: if false;
     }
     match /marketHistory/{docId} {
       allow read: if request.auth != null;
-      // A new doc carries its metadata and exactly one point.
-      allow create: if request.auth != null
-        && validHistoryMeta(docId, request.resource.data)
-        && historyPointKeys(request.resource.data).size() == 1
-        && historyKeyOk(docId, historyPointKeys(request.resource.data).toList()[0])
-        && historyPriceOk(request.resource.data.cur, request.resource.data[historyPointKeys(request.resource.data).toList()[0]]);
-      // An update adds exactly one new point and never rewrites existing ones or the metadata.
-      allow update: if request.auth != null
-        && request.resource.data.diff(resource.data).affectedKeys().size() == 1
-        && !(request.resource.data.diff(resource.data).affectedKeys().toList()[0] in resource.data)
-        && historyKeyOk(docId, request.resource.data.diff(resource.data).affectedKeys().toList()[0])
-        && historyPriceOk(resource.data.cur, request.resource.data[request.resource.data.diff(resource.data).affectedKeys().toList()[0]]);
-      allow delete: if false;
+      allow write: if false;
     }
 
     // CRYP BANK. Accounts and card numbers are created only by the Cloud Function openBankAccount (Admin SDK):
