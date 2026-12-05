@@ -64,8 +64,10 @@ function makeFirestore() {
   };
 }
 
-function loadFunctions(db) {
+function loadFunctions(db, preexistingApps = []) {
   const calls = { initializeApp: 0, globalOptions: null };
+  // Like the real Admin SDK: apps have names, and getFirestore() needs the DEFAULT app.
+  const apps = preexistingApps.map((name) => ({ name }));
   class HttpsError extends Error {
     constructor(code, message) { super(message); this.code = code; }
   }
@@ -74,8 +76,21 @@ function loadFunctions(db) {
     "firebase-functions/v2/https": { HttpsError, onCall: (handler) => mark((request) => handler(request)) },
     "firebase-functions/v2/scheduler": { onSchedule: (options, handler) => Object.assign(mark(() => handler({})), { __options: options }) },
     "firebase-functions/v2": { setGlobalOptions: (options) => { calls.globalOptions = options; } },
-    "firebase-admin/app": { getApps: () => (calls.initializeApp ? [{}] : []), initializeApp: () => { calls.initializeApp += 1; } },
-    "firebase-admin/firestore": { getFirestore: () => db, FieldValue: { serverTimestamp: () => ({ __serverTimestamp: true }) } }
+    "firebase-admin/app": {
+      getApps: () => apps.slice(),
+      initializeApp: () => {
+        if (apps.some((app) => app.name === "[DEFAULT]")) throw Object.assign(new Error("duplicate app"), { code: "app/duplicate-app" });
+        calls.initializeApp += 1;
+        apps.push({ name: "[DEFAULT]" });
+      }
+    },
+    "firebase-admin/firestore": {
+      getFirestore: () => {
+        if (!apps.some((app) => app.name === "[DEFAULT]")) throw Object.assign(new Error("The default Firebase app does not exist."), { code: "app/no-app" });
+        return db;
+      },
+      FieldValue: { serverTimestamp: () => ({ __serverTimestamp: true }) }
+    }
   };
   const originalLoad = Module._load;
   Module._load = function patched(request, ...rest) {
@@ -93,7 +108,7 @@ function loadFunctions(db) {
 
 const NOW = Date.UTC(2026, 10, 29, 12, 0, 0);
 let clock = NOW;
-const setup = (rates = { cryp: 2, blue: 10 }) => {
+const setup = (rates = { cryp: 2, blue: 10 }, preexistingApps = []) => {
   clock = NOW;
   mock.method(Date, "now", () => clock);
   const db = makeFirestore();
@@ -101,7 +116,7 @@ const setup = (rates = { cryp: 2, blue: 10 }) => {
     db.put("market/exchangeRate", { price: rates.cryp });
     db.put("market/blueExchangeRate", { price: rates.blue });
   }
-  return { db, ...loadFunctions(db) };
+  return { db, ...loadFunctions(db, preexistingApps) };
 };
 afterEach(() => mock.restoreAll());
 
@@ -118,6 +133,17 @@ test("loading index.js does not start the Admin SDK; it starts on the first requ
   assert.equal(calls.initializeApp, 1);
   await fns.heartbeat(as("u1"));
   assert.equal(calls.initializeApp, 1, "initialised once, not on every call");
+});
+
+test("a callable works when firebase-functions already created its own named app (the production login bug)", async () => {
+  // In production firebase-functions verifies the caller's ID token with a named app before the handler runs.
+  const { db, exports: fns, calls } = setup(undefined, ["__FIREBASE_FUNCTIONS_SDK__"]);
+  const response = await fns.initPlayer(as("u1"));
+  assert.equal(response.state.cash, 490, "a new player is created");
+  assert.equal(db.read("players/u1").serverManaged, true);
+  assert.equal(calls.initializeApp, 1, "the DEFAULT app is started even though another app exists");
+  await fns.heartbeat(as("u1"));
+  assert.equal(calls.initializeApp, 1);
 });
 
 test("exports exactly the five deployable functions the workflow publishes, in the region the browser uses", () => {
