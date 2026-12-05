@@ -32,7 +32,7 @@
 
 `migrate-dry-run` і `migrate-apply` більше не потрібні: усі гравці мігровані, а повторний запуск нічого не змінить (скрипт ідемпотентний). Нові гравці створюються функцією `initPlayer` уже в новому форматі.
 
-> **Увага: ручного схвалення зараз немає.** У середовищі `production` поле **Required reviewers** порожнє, тому завдання з доступом до Google стартує одразу після перевірок. Щоб кожен запуск справді чекав на ваше схвалення, додайте `Jons-ms` як Required reviewer (розділ 2).
+> **Ручного схвалення немає, і це свідоме рішення власника.** У середовищі `production` поле **Required reviewers** навмисно порожнє, щоб деплой міг виконуватися автономно. Завдання з доступом до Google стартує одразу після перевірок `guard` (гілка `main`, акаунт власника, поле confirm, повний SHA і мінімальний коміт). Тому звіряйте крок і SHA **до** натискання **Run workflow**. Не вмикайте Required reviewers без окремого рішення власника.
 
 > Ролі нижче звірені з документацією Google (посилання в кінці), а для розкладу ще й з кодом Firebase CLI 15.37.0. Якщо запуск покаже `permission denied`, надішліть мені текст помилки: я назву одну конкретну роль, яку додати (не Editor і не Firebase Admin).
 
@@ -171,7 +171,7 @@ gcloud scheduler jobs run firebase-schedule-hourlyPodium-europe-west1 --project=
    - **Deployment branches and tags** → *Selected branches and tags* → має бути `main`.
    - **Save protection rules**.
 
-   **Поточний стан:** Required reviewers порожнє, тож **ручного схвалення зараз немає**. Це видно і в журналах 27.11: у перевірених запусках (№3, 4, 7, 8, 9) немає жодного запису про схвалення, а завдання `run` стартувало за кілька секунд після `guard`. Саме по собі `environment: production` у workflow нічого не зупиняє. Напис `Waiting for your approval…` у Summary завдання `guard` друкується завжди і не означає, що запуск чекає. Поки reviewer не доданий, запуск захищають лише перевірки: гілка `main`, ваш акаунт, поле confirm і SHA коміту.
+   **Поточний стан:** Required reviewers порожнє **свідомо** (рішення власника: автономний деплій), тож **ручного схвалення немає**. Пункт про Required reviewers вище виконуйте лише тоді, коли власник вирішить увімкнути схвалення. Це видно і в журналах 27.11: у перевірених запусках (№3, 4, 7, 8, 9) немає жодного запису про схвалення, а завдання `run` стартувало за кілька секунд після `guard`. Саме по собі `environment: production` у workflow нічого не зупиняє. Напис `Waiting for your approval…` у Summary завдання `guard` друкується завжди і не означає, що запуск чекає. Поки reviewer не доданий, запуск захищають лише перевірки: гілка `main`, ваш акаунт, поле confirm і SHA коміту.
 
    **Як переконатися, що схвалення працює:** після наступного запуску вручну `run` має стати в стан **Waiting**, а вгорі з'явитися кнопка **Review deployments**. Якщо `run` почав виконуватися одразу, захист не налаштований. Перевіряйте на кроці, який нічого не змінює (`migrate-dry-run`).
 2. [Settings → Secrets and variables → Actions → вкладка Variables](https://github.com/Jons-ms/mining-game/settings/variables/actions) → **New repository variable** (це не секрети, лише адреси). Додайте три:
@@ -261,10 +261,10 @@ gcloud scheduler jobs run firebase-schedule-hourlyPodium-europe-west1 --project=
 ## 7. Після завершення
 Міграцію завершено (див. «Стан» на початку), тож тепер:
 
-- **`firebase-migrator` можна видалити** разом із його роллю Cloud Datastore User і правом Workload Identity User для нього. Він потрібен лише крокам `migrate-dry-run` і `migrate-apply`, а вони більше не потрібні. Змінну `GCP_MIGRATOR_SA` у GitHub тоді теж можна видалити: без неї ці два кроки просто не пройдуть вхід у Google.
-- **`firebase-deployer`, пул `github`, змінні `GCP_WIF_PROVIDER` і `GCP_DEPLOYER_SA` та середовище `production` залиште.** Без них не працюватимуть `deploy-functions`, `deploy-rules` і `backup`, тобто ви не зможете оновлювати функції й правила. Видаляйте їх лише тоді, коли оновлювати сервер більше не плануєте.
+- **Сервісні акаунти й змінні залишаються.** Власник вирішив не видаляти `firebase-migrator`, `firebase-deployer`, пул `github`, змінні `GCP_WIF_PROVIDER`, `GCP_DEPLOYER_SA`, `GCP_MIGRATOR_SA` і середовище `production`. `firebase-migrator` потрібен лише крокам `migrate-dry-run` і `migrate-apply`; вони більше не потрібні, але лишаються доступними на випадок повторної перевірки даних.
+- Без `firebase-deployer`, пулу `github`, змінних `GCP_WIF_PROVIDER` і `GCP_DEPLOYER_SA` та середовища `production` не працюватимуть `deploy-functions`, `deploy-rules` і `backup`, тобто оновлювати функції й правила стане неможливо.
 - **Не видаляйте** роль Cloud Run Invoker для акаунта розкладу на сервісі `hourlypodium` і саме завдання Cloud Scheduler (див. 1.5): без них Подіум перестане оновлюватися.
-- **Увімкніть ручне схвалення** (розділ 2, Required reviewers), якщо ще не зробили: середовище `production` лишається, а з ним і доступ до Google.
+- **Ручне схвалення (Required reviewers) свідомо вимкнене** для автономного деплою (див. примітку на початку). Розділ 2 описує, як його ввімкнути, якщо власник колись вирішить інакше.
 - Резервну копію з кроку `backup` у бакеті `cryp-togame-firestore-backups` варто зберігати, доки не переконаєтеся, що з даними гравців усе гаразд.
 
 ## Джерела
