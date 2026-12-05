@@ -208,10 +208,8 @@
   let marketRef = null;
   let marketUnsubscribe = null;
   let marketReady = false;
-  let marketUpdateInProgress = false;
   const BLUE_MIN_PRICE = 4.25;
   const BLUE_MAX_PRICE = 13.75;
-  const BLUE_PRICE_UPDATE_INTERVAL = 5000;
   const INITIAL_BLUE_MARKET_STATE = {
     price: BLUE_MIN_PRICE,
     trendDirection: 0,
@@ -222,21 +220,12 @@
   let blueMarketRef = null;
   let blueMarketUnsubscribe = null;
   let blueMarketReady = false;
-  let blueMarketUpdateInProgress = false;
-  // Market history writes are independent from the page-scoped chart reader.
+  // The chart only reads the shared history: the server (marketTick) writes every point.
   const getMarketDb = () => (window.crypFirebase && window.crypFirebase.db) || null;
-  let marketChart = null;
-  const marketHistoryRecorder = window.CrypMarketHistory
-    ? window.CrypMarketHistory.createHistoryRecorder({
-      getDb: getMarketDb,
-      onChange: () => { if (marketChart) marketChart.render(); }
-    })
-    : null;
-  marketChart = window.CrypChart
+  const marketChart = window.CrypChart
     ? window.CrypChart.create({
       document,
       getDb: getMarketDb,
-      historyRecorder: marketHistoryRecorder,
       documentId: () => {
         const fieldPath = window.firebase && window.firebase.firestore && window.firebase.firestore.FieldPath;
         return fieldPath ? fieldPath.documentId() : null;
@@ -248,11 +237,8 @@
   function syncChartVisibility() {
     if (marketChart) marketChart.setVisible(currentPageName === "exchange");
   }
-  function recordHistoryTick(currency, tickResult) {
-    try { if (marketHistoryRecorder && tickResult) marketHistoryRecorder.recordTick(currency, tickResult); } catch (error) { console.warn("Історія курсу:", error); }
-  }
   // Cloud writes are expensive (Firestore daily quota), so periodic saves are throttled and skipped when nothing changed.
-  // A shared rate timestamp further in the future than this is treated as poisoned by a wrong device clock.
+  // A shared rate timestamp further in the future than this is treated as poisoned (kept from the client-rate era).
   const MAX_CLOCK_SKEW_MS = 60000;
   let podiumUnsubscribe = null;
   let podiumEntries = [];
@@ -320,6 +306,7 @@
 
   // Replaces the local view with the server's state. Local mining counters are only an animation between syncs.
   function applyServerState(data) {
+    noteServerTime(data);
     if (!data || !data.state || !Array.isArray(data.state.slots)) return;
     state = normalizeSavedState(data.state);
     stateEpoch += 1;
@@ -406,12 +393,26 @@
     state.blue += totalRate("blue") * seconds;
   }
 
-  // Shared Firestore market: one transaction advances the exchange rate for every player.
-  // Оновлюємо курс раз на 5 секунд, але змінюємо його невеликими кроками.
+  // Shared rates live on the server. market/exchangeRate (CRYP) and market/blueExchangeRate (Blue) are written only by
+  // the Cloud Function marketTick, which also writes the chart history; the browser subscribes to both documents and
+  // only asks the server for the next step when one is due. The server decides with its own clock whether a step
+  // happens (at most one per 5 s, whoever asks), so a player can no longer set or speed up a rate.
   const PRICE_UPDATE_INTERVAL = 5000;
   const PRICE_BASELINE = 1;
-  const MIN_TREND_TICKS = 1;
-  const MAX_TREND_TICKS = 4;
+  // A small random delay per client: the first client asks, the others usually see the new rate before their turn.
+  const MARKET_TICK_JITTER_MS = 1500;
+  const MARKET_TICK_MIN_GAP_MS = 2000; // never ask more often than this, even when the documents do not answer
+  const MARKET_TICK_RETRY_MS = 15000; // after a failed call
+  let serverClockOffset = 0; // server time - device time, from the serverNow of every server response
+  let marketTickInFlight = false;
+  let marketTickBlockedUntil = 0;
+  let marketTickFailures = 0;
+  let marketTickJitter = Math.random() * MARKET_TICK_JITTER_MS;
+
+  function noteServerTime(data) {
+    const serverNow = Number(data && data.serverNow);
+    if (Number.isFinite(serverNow) && serverNow > 0) serverClockOffset = serverNow - Date.now();
+  }
 
   function clampPrice(value) {
     const parsed = Number(value);
@@ -419,52 +420,11 @@
     return Math.max(MIN_PRICE, Math.min(MAX_PRICE, parsed));
   }
 
-  function nextPriceState(previous) {
-    const currentPrice = clampPrice(previous.price);
-    let direction = Number(previous.trendDirection);
-    let ticksLeft = Number(previous.trendTicksLeft);
-
-    // Give the market visible multi-step waves rather than tiny random reversals.
-    // Lower prices favor recovery; near the ceiling, a decline becomes more likely.
-    const upwardChance = currentPrice < 0.75 ? 0.78
-      : currentPrice < 1.5 ? 0.72
-      : currentPrice < 2.5 ? 0.66
-      : currentPrice < 4 ? 0.60
-      : currentPrice < 5.25 ? 0.53
-      : currentPrice < 6.25 ? 0.43
-      : 0.30;
-
-    // Force the market to turn away from its limits instead of sticking there.
-    if (currentPrice >= MAX_PRICE) {
-      direction = -1;
-      ticksLeft = 1;
-    } else if (currentPrice <= MIN_PRICE) {
-      direction = 1;
-      ticksLeft = 1;
-    }
-
-    // A trend lasts 4–10 updates (20–50 seconds). When it ends, pick a fresh
-    // direction; this creates climbs, pullbacks, recoveries and eventual downturns.
-    if ((direction !== -1 && direction !== 1) || !Number.isFinite(ticksLeft) || ticksLeft <= 0) {
-      direction = Math.random() < upwardChance ? 1 : -1;
-      ticksLeft = 4 + Math.floor(Math.random() * 7); // 4–10 ticks
-    }
-
-    // Smooth but noticeable movement every 5 seconds.
-    const change = 0.025 + Math.random() * 0.02; // 2.5–4.5%
-    const factor = direction === 1 ? 1 + change : 1 - change;
-    const price = clampPrice(currentPrice * factor);
-
-    ticksLeft -= 1;
-    if (price >= MAX_PRICE || price <= MIN_PRICE) ticksLeft = 0;
-    return { price: Number(price.toFixed(4)), trendDirection: direction, trendTicksLeft: ticksLeft };
-  }
-
-  // A device with a wrong clock could write a timestamp far in the future and freeze the shared rate for everyone.
-  // Such values are treated as stale so any correctly clocked client can move the rate again.
+  // Server timestamps are compared with the estimated server time, so a wrong device clock changes nothing.
   function sanitizeLastPriceAt(value) {
-    if (!Number.isFinite(value) || value <= 0) return Date.now();
-    return value > Date.now() + MAX_CLOCK_SKEW_MS ? 0 : value;
+    const serverNow = Date.now() + serverClockOffset;
+    if (!Number.isFinite(value) || value <= 0) return serverNow;
+    return value > serverNow + MAX_CLOCK_SKEW_MS ? 0 : value;
   }
 
   function normalizedMarketState(data) {
@@ -484,32 +444,20 @@
     marketUnsubscribe = null;
     marketRef = null;
     marketReady = false;
-    marketUpdateInProgress = false;
     marketState = { ...INITIAL_MARKET_STATE };
   }
 
+  // Read-only subscription. A missing document is created by the server on the next marketTick.
   async function startMarketSync(db, expectedUID) {
     stopMarketSync();
     if (!db) {
       if (els.marketStatus) els.marketStatus.textContent = "Спільний курс недоступний: Firestore не підключився.";
       return false;
     }
+    if (expectedUID !== currentUserUID) return false;
 
     const ref = db.collection("market").doc("exchangeRate");
-    const initialMarket = { ...INITIAL_MARKET_STATE, lastPriceAt: Date.now() };
     try {
-      await db.runTransaction(async (transaction) => {
-        const snapshot = await transaction.get(ref);
-        if (!snapshot.exists) {
-          transaction.set(ref, {
-            ...initialMarket,
-            updatedAt: window.firebase.firestore.FieldValue.serverTimestamp()
-          });
-        }
-      });
-
-      if (expectedUID !== currentUserUID) return false;
-
       marketRef = ref;
       marketUnsubscribe = ref.onSnapshot((snapshot) => {
         if (!snapshot.exists) return;
@@ -521,95 +469,20 @@
       }, (error) => {
         marketReady = false;
         console.error("Не вдалося синхронізувати спільний курс:", error);
-        if (els.marketStatus) els.marketStatus.textContent = "Спільний курс недоступний — перевір правила Firestore.";
+        if (els.marketStatus) els.marketStatus.textContent = "Спільний курс недоступний — перевір підключення.";
       });
       return true;
     } catch (error) {
       console.error("Не вдалося підключити спільний курс:", error);
-      if (els.marketStatus) els.marketStatus.textContent = "Спільний курс недоступний — перевір правила Firestore.";
+      if (els.marketStatus) els.marketStatus.textContent = "Спільний курс недоступний — перевір підключення.";
       return false;
     }
-  }
-
-  function updatePrice(now = Date.now()) {
-    if (!marketReady || !marketRef || marketUpdateInProgress) return;
-    if (now - marketState.lastPriceAt < PRICE_UPDATE_INTERVAL) return;
-
-    const ref = marketRef;
-    const uid = currentUserUID;
-    marketUpdateInProgress = true;
-    let tickResult = null;
-    window.crypFirebase.db.runTransaction(async (transaction) => {
-      tickResult = null;
-      const snapshot = await transaction.get(ref);
-      if (!snapshot.exists) {
-        transaction.set(ref, {
-          ...INITIAL_MARKET_STATE,
-          lastPriceAt: now,
-          updatedAt: window.firebase.firestore.FieldValue.serverTimestamp()
-        });
-        return;
-      }
-
-      const previous = normalizedMarketState(snapshot.data());
-      if (now - previous.lastPriceAt < PRICE_UPDATE_INTERVAL) return;
-
-      // Apply exactly one price movement per update. Never replay missed ticks at once:
-      // that caused large instant jumps after a tab/device was inactive.
-      const next = { ...previous, ...nextPriceState(previous) };
-
-      transaction.set(ref, {
-        price: next.price,
-        trendDirection: next.trendDirection,
-        trendTicksLeft: next.trendTicksLeft,
-        lastPriceAt: now,
-        updatedAt: window.firebase.firestore.FieldValue.serverTimestamp()
-      });
-      tickResult = { previousAt: previous.lastPriceAt, previousPrice: previous.price, now, price: next.price };
-    }).then(() => {
-      recordHistoryTick("cryp", tickResult);
-    }).catch((error) => {
-      console.error("Не вдалося оновити спільний курс:", error);
-      if (uid === currentUserUID && els.marketStatus) {
-        els.marketStatus.textContent = "Не вдалося оновити спільний курс — перевір правила Firestore.";
-      }
-    }).finally(() => {
-      marketUpdateInProgress = false;
-    });
   }
 
   function clampBluePrice(value) {
     const parsed = Number(value);
     if (!Number.isFinite(parsed)) return BLUE_MIN_PRICE;
     return Math.max(BLUE_MIN_PRICE, Math.min(BLUE_MAX_PRICE, parsed));
-  }
-
-  function nextBluePriceState(previous) {
-    const currentPrice = clampBluePrice(previous.price);
-    const position = (currentPrice - BLUE_MIN_PRICE) / (BLUE_MAX_PRICE - BLUE_MIN_PRICE);
-    let direction = Number(previous.trendDirection);
-    let ticksLeft = Number(previous.trendTicksLeft);
-    const upwardChance = Math.max(0.18, Math.min(0.82, 0.62 - position * 0.24));
-
-    if (currentPrice >= BLUE_MAX_PRICE) {
-      direction = -1;
-      ticksLeft = 1;
-    } else if (currentPrice <= BLUE_MIN_PRICE) {
-      direction = 1;
-      ticksLeft = 1;
-    }
-
-    if ((direction !== -1 && direction !== 1) || !Number.isFinite(ticksLeft) || ticksLeft <= 0) {
-      direction = Math.random() < upwardChance ? 1 : -1;
-      ticksLeft = 4 + Math.floor(Math.random() * 7);
-    }
-
-    const change = 0.0125 + Math.random() * 0.0175;
-    const factor = direction === 1 ? 1 + change : 1 - change;
-    const price = clampBluePrice(currentPrice * factor);
-    ticksLeft -= 1;
-    if (price >= BLUE_MAX_PRICE || price <= BLUE_MIN_PRICE) ticksLeft = 0;
-    return { price: Number(price.toFixed(4)), trendDirection: direction, trendTicksLeft: ticksLeft };
   }
 
   function normalizedBlueMarketState(data) {
@@ -629,7 +502,6 @@
     blueMarketUnsubscribe = null;
     blueMarketRef = null;
     blueMarketReady = false;
-    blueMarketUpdateInProgress = false;
     blueMarketState = { ...INITIAL_BLUE_MARKET_STATE };
   }
 
@@ -639,22 +511,10 @@
       if (els.blueMarketStatus) els.blueMarketStatus.textContent = "Спільний курс Blue недоступний: Firestore не підключився.";
       return false;
     }
+    if (expectedUID !== currentUserUID) return false;
 
     const ref = db.collection("market").doc("blueExchangeRate");
-    const initialMarket = { ...INITIAL_BLUE_MARKET_STATE, lastPriceAt: Date.now() };
     try {
-      await db.runTransaction(async (transaction) => {
-        const snapshot = await transaction.get(ref);
-        if (!snapshot.exists) {
-          transaction.set(ref, {
-            ...initialMarket,
-            updatedAt: window.firebase.firestore.FieldValue.serverTimestamp()
-          });
-        }
-      });
-
-      if (expectedUID !== currentUserUID) return false;
-
       blueMarketRef = ref;
       blueMarketUnsubscribe = ref.onSnapshot((snapshot) => {
         if (!snapshot.exists) return;
@@ -666,58 +526,56 @@
       }, (error) => {
         blueMarketReady = false;
         console.error("Не вдалося синхронізувати спільний курс Blue:", error);
-        if (els.blueMarketStatus) els.blueMarketStatus.textContent = "Курс Blue недоступний — перевір правила Firestore.";
+        if (els.blueMarketStatus) els.blueMarketStatus.textContent = "Курс Blue недоступний — перевір підключення.";
       });
       return true;
     } catch (error) {
       console.error("Не вдалося підключити спільний курс Blue:", error);
-      if (els.blueMarketStatus) els.blueMarketStatus.textContent = "Курс Blue недоступний — перевір правила Firestore.";
+      if (els.blueMarketStatus) els.blueMarketStatus.textContent = "Курс Blue недоступний — перевір підключення.";
       return false;
     }
   }
 
-  function updateBluePrice(now = Date.now()) {
-    if (!blueMarketReady || !blueMarketRef || blueMarketUpdateInProgress) return;
-    if (now - blueMarketState.lastPriceAt < BLUE_PRICE_UPDATE_INTERVAL) return;
+  // True when the next server step is due by the estimated server time (or a rate document has not arrived yet).
+  function marketTickDue(now) {
+    if (!serverReady || !currentUserUID || marketTickInFlight || now < marketTickBlockedUntil) return false;
+    if (!marketReady || !blueMarketReady) return true;
+    const oldest = Math.min(marketState.lastPriceAt, blueMarketState.lastPriceAt);
+    return now + serverClockOffset - oldest >= PRICE_UPDATE_INTERVAL + marketTickJitter;
+  }
 
-    const ref = blueMarketRef;
+  // Asks the server for the next market step. The new rates arrive through the two document subscriptions.
+  function requestMarketTick(now = Date.now()) {
+    if (!marketTickDue(now)) return;
+    const functions = functionsClient();
+    if (!functions) return;
     const uid = currentUserUID;
-    blueMarketUpdateInProgress = true;
-    let tickResult = null;
-    window.crypFirebase.db.runTransaction(async (transaction) => {
-      tickResult = null;
-      const snapshot = await transaction.get(ref);
-      if (!snapshot.exists) {
-        transaction.set(ref, {
-          ...INITIAL_BLUE_MARKET_STATE,
-          lastPriceAt: now,
-          updatedAt: window.firebase.firestore.FieldValue.serverTimestamp()
-        });
-        return;
-      }
-
-      const previous = normalizedBlueMarketState(snapshot.data());
-      if (now - previous.lastPriceAt < BLUE_PRICE_UPDATE_INTERVAL) return;
-
-      const next = { ...previous, ...nextBluePriceState(previous) };
-      transaction.set(ref, {
-        price: next.price,
-        trendDirection: next.trendDirection,
-        trendTicksLeft: next.trendTicksLeft,
-        lastPriceAt: now,
-        updatedAt: window.firebase.firestore.FieldValue.serverTimestamp()
-      });
-      tickResult = { previousAt: previous.lastPriceAt, previousPrice: previous.price, now, price: next.price };
-    }).then(() => {
-      recordHistoryTick("blue", tickResult);
+    marketTickInFlight = true;
+    marketTickBlockedUntil = now + MARKET_TICK_MIN_GAP_MS;
+    Promise.resolve().then(() => functions.httpsCallable("marketTick")({})).then((response) => {
+      if (uid !== currentUserUID) return;
+      noteServerTime(response && response.data);
+      marketTickFailures = 0;
+      marketTickJitter = Math.random() * MARKET_TICK_JITTER_MS;
     }).catch((error) => {
-      console.error("Не вдалося оновити спільний курс Blue:", error);
-      if (uid === currentUserUID && els.blueMarketStatus) {
-        els.blueMarketStatus.textContent = "Не вдалося оновити курс Blue — перевір правила Firestore.";
+      if (uid !== currentUserUID) return;
+      marketTickFailures += 1;
+      marketTickBlockedUntil = Date.now() + MARKET_TICK_RETRY_MS;
+      if (marketTickFailures === 1) console.warn("Сервер не оновив курс:", error);
+      if (marketTickFailures >= 3) {
+        const message = "Курс не оновлюється: немає зв'язку із сервером.";
+        if (els.marketStatus) els.marketStatus.textContent = message;
+        if (els.blueMarketStatus) els.blueMarketStatus.textContent = message;
       }
     }).finally(() => {
-      blueMarketUpdateInProgress = false;
+      marketTickInFlight = false;
     });
+  }
+
+  function resetMarketTick() {
+    marketTickInFlight = false;
+    marketTickBlockedUntil = 0;
+    marketTickFailures = 0;
   }
 
   function renderStats() {
@@ -1215,8 +1073,7 @@
     } else {
       lastVisibleTick = null;
     }
-    updatePrice(now);
-    updateBluePrice(now);
+    requestMarketTick(now);
     if (marketChart) marketChart.tick(now);
     renderStats();
   }
@@ -1232,8 +1089,7 @@
       // (60 s rule, server clock), so the balance never shows unpaid mining that the heartbeat below would take back.
       hiddenAt = null;
       lastVisibleTick = now;
-      updatePrice(now);
-      updateBluePrice(now);
+      requestMarketTick(now);
       render();
       sendHeartbeat(); // the server decides how much of the break counts (60 s rule, server clock)
     }
@@ -1449,7 +1305,7 @@
       stopMarketSync();
       stopBlueMarketSync();
       if (marketChart) marketChart.stop();
-      if (marketHistoryRecorder) marketHistoryRecorder.reset();
+      resetMarketTick();
       stopPodiumSync();
       if (window.CrypBank) window.CrypBank.stop();
       stopHeartbeat();

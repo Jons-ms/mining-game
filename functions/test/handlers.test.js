@@ -146,10 +146,10 @@ test("a callable works when firebase-functions already created its own named app
   assert.equal(calls.initializeApp, 1);
 });
 
-test("exports exactly the five deployable functions the workflow publishes, in the region the browser uses", () => {
+test("exports exactly the six deployable functions the workflow publishes, in the region the browser uses", () => {
   const { exports: fns, calls } = setup();
   const deployable = Object.keys(fns).filter((name) => fns[name].__endpoint).sort();
-  assert.deepEqual(deployable, ["gameAction", "heartbeat", "hourlyPodium", "initPlayer", "openBankAccount"]);
+  assert.deepEqual(deployable, ["gameAction", "heartbeat", "hourlyPodium", "initPlayer", "marketTick", "openBankAccount"]);
   const region = /app\.functions\("([a-z0-9-]+)"\)/.exec(read("firebase-config.js"))[1];
   assert.equal(calls.globalOptions.region, region, "functions region == region in firebase-config.js");
 });
@@ -158,7 +158,7 @@ test("every function the browser calls exists, and every action type it sends is
   const { exports: fns } = setup();
   const source = read("game.js") + "\n" + read("bank.js");
   const called = [...new Set([...source.matchAll(/httpsCallable\("([A-Za-z]+)"\)/g)].map((match) => match[1]))].sort();
-  assert.deepEqual(called, ["gameAction", "heartbeat", "initPlayer", "openBankAccount"]);
+  assert.deepEqual(called, ["gameAction", "heartbeat", "initPlayer", "marketTick", "openBankAccount"]);
   for (const name of called) assert.equal(typeof fns[name], "function", name);
   const sent = [...new Set([...read("game.js").matchAll(/serverAction\("([A-Za-z]+)"/g)].map((match) => match[1]))].sort();
   assert.deepEqual(sent, [...engine.ACTION_TYPES].sort(), "the browser uses every server action and nothing else");
@@ -166,7 +166,7 @@ test("every function the browser calls exists, and every action type it sends is
 
 test("every function refuses a caller who is not signed in", async () => {
   const { exports: fns } = setup();
-  for (const name of ["initPlayer", "gameAction", "heartbeat", "openBankAccount"]) {
+  for (const name of ["initPlayer", "gameAction", "heartbeat", "openBankAccount", "marketTick"]) {
     await rejects(fns[name]({ data: {} }), "unauthenticated");
   }
 });
@@ -350,6 +350,79 @@ test("openBankAccount: the server opens one account per currency with a valid ca
   await rejects(fns.openBankAccount(as("u1", { currency: "euro" })), "invalid-argument");
   await rejects(fns.openBankAccount(as("u1", {})), "invalid-argument");
   assert.equal(db.read("players/u1"), undefined, "opening an account never touches a game state");
+});
+
+test("marketTick: creates missing rate documents at their start values; an early repeat writes nothing", async () => {
+  const { db, exports: fns } = setup(null);
+  const first = await fns.marketTick(as("u1"));
+  assert.deepEqual(first.rates, { cryp: { price: 1, lastPriceAt: NOW }, blue: { price: 4.25, lastPriceAt: NOW } });
+  assert.deepEqual(first.advanced.sort(), ["blue", "cryp"]);
+  assert.equal(first.serverNow, NOW);
+  assert.deepEqual(db.read("market/exchangeRate"),
+    { price: 1, trendDirection: 0, trendTicksLeft: 0, lastPriceAt: NOW, updatedAt: { __serverTimestamp: true } });
+  assert.equal(db.read("market/blueExchangeRate").price, 4.25);
+  assert.equal([...db.docs.keys()].filter((key) => key.startsWith("marketHistory/")).length, 0, "creating a rate is not a chart point");
+
+  clock = NOW + 4999;
+  const before = clone([...db.docs.entries()]);
+  const early = await fns.marketTick(as("u2"));
+  assert.deepEqual(early.advanced, [], "less than 5 s of server time: no step, whoever calls");
+  assert.deepEqual([...db.docs.entries()], before, "and nothing is written");
+});
+
+test("marketTick: one step per 5 s of server time for both rates, in range, with the chart history the browser reads", async () => {
+  const { db, exports: fns } = setup(null);
+  await fns.marketTick(as("u1"));
+  const CrypMarketHistory = require("../../market-history.js");
+  const seen = { cryp: [], blue: [] };
+  for (let step = 1; step <= 120; step += 1) {
+    clock = NOW + step * 5000;
+    const response = await fns.marketTick(as(step % 2 ? "u1" : "u2"));
+    assert.deepEqual(response.advanced.sort(), ["blue", "cryp"]);
+    // A second player asking in the same moment does not move the rate again.
+    assert.deepEqual((await fns.marketTick(as("u3"))).advanced, []);
+    const cryp = db.read("market/exchangeRate");
+    const blue = db.read("market/blueExchangeRate");
+    assert.ok(cryp.price >= 0.25 && cryp.price <= 7 && blue.price >= 4.25 && blue.price <= 13.75);
+    assert.equal(cryp.lastPriceAt, clock);
+    assert.equal(response.rates.cryp.price, cryp.price);
+    seen.cryp.push(cryp.price);
+    seen.blue.push(blue.price);
+  }
+  assert.ok(new Set(seen.cryp).size > 10 && new Set(seen.blue).size > 10, "both rates move");
+
+  // History: the chart parser reads back every 5 s point of the hour, and one 5-minute point per 5 minutes.
+  const hour = Math.floor(clock / 3600000);
+  const fine = CrypMarketHistory.parseDocument("fine", db.read(`marketHistory/h-cryp-${hour}`));
+  const fineBefore = CrypMarketHistory.parseDocument("fine", db.read(`marketHistory/h-cryp-${hour - 1}`) || {});
+  assert.equal(fine.length + fineBefore.length, 120);
+  assert.equal(fine[fine.length - 1].v, seen.cryp[119]);
+  const coarse = CrypMarketHistory.parseDocument("coarse", db.read(`marketHistory/d-blue-${Math.floor(clock / 86400000)}`));
+  assert.equal(coarse.length, 2, "600 s of play from 12:00:00 crosses two 5-minute boundaries (12:05, 12:10)");
+});
+
+test("marketTick: after a long break the rate moves by one step only and the chart keeps the held rate", async () => {
+  const { db, exports: fns } = setup(null);
+  db.put("market/exchangeRate", { price: 3, trendDirection: 1, trendTicksLeft: 5, lastPriceAt: NOW - 3 * 3600000 - 12000 });
+  db.put("market/blueExchangeRate", { price: 8, trendDirection: -1, trendTicksLeft: 2, lastPriceAt: NOW - 1000 });
+  const response = await fns.marketTick(as("u1"));
+  assert.deepEqual(response.advanced, ["cryp"], "Blue is not due yet");
+  const price = db.read("market/exchangeRate").price;
+  assert.ok(price > 3 && price <= 3 * 1.045 + 1e-9, "one step up (2.5–4.5%), no replay of missed steps");
+  assert.equal(db.read("market/blueExchangeRate").price, 8);
+  const anchorAt = (Math.floor((NOW - 3 * 3600000 - 12000) / 5000) + 1) * 5000;
+  const anchor = db.read(`marketHistory/h-cryp-${Math.floor(anchorAt / 3600000)}`);
+  assert.equal(anchor[`t${Math.floor((anchorAt % 3600000) / 5000)}`], 3, "the held rate is stored at the start of the break");
+});
+
+test("gameAction sells at the rate marketTick wrote (the browser cannot write rates any more)", async () => {
+  const { db, exports: fns } = setup(null);
+  await fns.marketTick(as("u1"));
+  await fns.initPlayer(as("u1"));
+  const player = db.read("players/u1");
+  db.put("players/u1", { ...player, cryp: 10 });
+  const response = await fns.gameAction(as("u1", { type: "sellCurrency", payload: { currency: "cryp", amount: 10 }, opId: opId() }));
+  assert.equal(response.state.cash, 490 + 10 * db.read("market/exchangeRate").price);
 });
 
 test("hourlyPodium is scheduled every hour at :00 Kyiv time, without retries", () => {
