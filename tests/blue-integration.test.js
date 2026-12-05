@@ -755,3 +755,34 @@ test('signing out while initPlayer is pending keeps the game closed and starts n
   assert.notEqual(api.getState().cash, 777, "A's server state is not applied after sign-out");
   assert.deepEqual(calls, ['initPlayer'], 'no further server calls (heartbeat, setPlayerName) for the stale callback');
 });
+
+test('after a normal sign-in the server is connected: actions, heartbeats and rate steps reach the server', async () => {
+  let authCallback = null;
+  const calls = [];
+  const functions = {
+    httpsCallable: (name) => async (data) => {
+      calls.push(name);
+      if (name === 'initPlayer') return { data: { state: engine.newState(0), serverNow: Date.now() } };
+      if (name === 'gameAction') return { data: { state: { ...engine.newState(0), playerName: data.payload.name }, serverNow: Date.now() } };
+      return { data: { serverNow: Date.now() } };
+    }
+  };
+  const { database } = makeDatabase();
+  const firebase = { ready: true, db: database, functions, auth: { onAuthStateChanged: (callback) => { authCallback = callback; }, signOut: async () => {} } };
+  const { api, elements } = createGame({ firebase });
+  await authCallback({ uid: 'synthetic-user', displayName: 'Miner' });
+  await settle();
+
+  assert.equal(elements.get('gameApp').hidden, false, 'the game is open');
+  assert.ok(calls.includes('gameAction'), 'the Google name is saved through the server right after sign-in');
+  assert.equal(api.getState().playerName, 'Miner');
+
+  const before = calls.length;
+  await api.sendHeartbeat();
+  assert.equal(calls[before], 'heartbeat', 'heartbeats are sent');
+
+  // What the 1 s game loop does: ask for the first rate step (the rate documents do not exist yet in this test).
+  api.requestMarketTick(api.gameNow());
+  await settle();
+  assert.ok(calls.includes('marketTick'), 'rate steps are requested');
+});

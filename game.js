@@ -369,14 +369,20 @@
     }
   }
 
+  function clearHeartbeatTimer() {
+    if (heartbeatTimer) clearInterval(heartbeatTimer);
+    heartbeatTimer = null;
+  }
+
+  // Only restarts the timer. It must not touch serverReady: sign-in sets serverReady = true right before calling this,
+  // and resetting it here left every login with a "server not connected" game (no actions, heartbeats or rate steps).
   function startHeartbeat() {
-    stopHeartbeat();
+    clearHeartbeatTimer();
     heartbeatTimer = setInterval(sendHeartbeat, HEARTBEAT_INTERVAL_MS);
   }
 
   function stopHeartbeat() {
-    if (heartbeatTimer) clearInterval(heartbeatTimer);
-    heartbeatTimer = null;
+    clearHeartbeatTimer();
     serverReady = false;
   }
 
