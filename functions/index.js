@@ -27,7 +27,10 @@ const { errorCode } = require("./lib/errors.js");
 let firestoreInstance = null;
 function getDb() {
   if (!firestoreInstance) {
-    if (!getApps().length) initializeApp();
+    // Check for the DEFAULT app, not for "any app": before a callable handler runs, firebase-functions verifies the
+    // caller's ID token with its own named app ("__FIREBASE_FUNCTIONS_SDK__"). Counting that one skipped
+    // initializeApp(), and getFirestore() then failed with app/no-app for every player (login, actions, bank).
+    if (!getApps().some((app) => app.name === "[DEFAULT]")) initializeApp();
     firestoreInstance = getFirestore();
   }
   return firestoreInstance;
