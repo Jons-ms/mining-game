@@ -42,7 +42,7 @@ test("index.js loads with a keyless (external_account) credentials file and stil
       });
       assert.equal(result.status, 0, result.stderr);
       assert.equal(result.stdout.trim(),
-        "buildPodiumSnapshot,gameAction,heartbeat,hourlyPodium,initPlayer,marketTick,openBankAccount");
+        "buildPodiumSnapshot,gameAction,heartbeat,hourlyPodium,initPlayer,marketCatchUp,marketTick,openBankAccount");
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

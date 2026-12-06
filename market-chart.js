@@ -132,25 +132,38 @@
       series[currency] = actualMode === "percent" ? toPercent(raw[currency]) : raw[currency];
     });
 
-    let yMin = Infinity;
-    let yMax = -Infinity;
-    CURRENCIES.forEach((currency) => series[currency].forEach((point) => {
-      yMin = Math.min(yMin, point.v);
-      yMax = Math.max(yMax, point.v);
-    }));
-    if (!Number.isFinite(yMin)) { yMin = 0; yMax = 1; }
-    if (actualMode === "percent") { yMin = Math.min(yMin, 0); yMax = Math.max(yMax, 0); }
-    if (yMax - yMin < 1e-9) { yMin -= 0.5; yMax += 0.5; }
-    const padding = (yMax - yMin) * 0.08;
-    yMin -= padding;
-    yMax += padding;
-    if (actualMode !== "percent") yMin = Math.max(0, yMin);
+    // One value range with padding, from the given series.
+    function rangeOf(list, includeZero) {
+      let lo = Infinity;
+      let hi = -Infinity;
+      list.forEach((points) => points.forEach((point) => {
+        lo = Math.min(lo, point.v);
+        hi = Math.max(hi, point.v);
+      }));
+      if (!Number.isFinite(lo)) { lo = 0; hi = 1; }
+      if (includeZero) { lo = Math.min(lo, 0); hi = Math.max(hi, 0); }
+      if (hi - lo < 1e-9) { lo -= 0.5; hi += 0.5; }
+      const padding = (hi - lo) * 0.08;
+      lo -= padding;
+      hi += padding;
+      if (!includeZero) lo = Math.max(0, lo);
+      return { yMin: lo, yMax: hi };
+    }
+
+    // Percent mode: one shared axis (both lines start at 0%). Price mode: CRYP (0.25–7 ₴) and Blue (4.25–13.75 ₴)
+    // live in different ranges, so each gets its own axis; otherwise CRYP's moves are squashed into a flat line.
+    const shared = rangeOf(CURRENCIES.map((currency) => series[currency]), actualMode === "percent");
+    const axes = {};
+    CURRENCIES.forEach((currency) => {
+      axes[currency] = actualMode === "percent" ? shared : rangeOf([series[currency]], false);
+    });
+    const { yMin, yMax } = shared;
 
     const tMax = nowMs;
     return {
       series, raw, changes,
       tMin: nowMs - selectedPeriod.ms,
-      tMax, yMin, yMax, mode: actualMode, periodKey
+      tMax, yMin, yMax, axes, mode: actualMode, periodKey
     };
   }
 
@@ -452,11 +465,17 @@
 
       const width = Math.max(260, Math.floor(canvas.clientWidth || 320));
       const height = width < 480 ? 240 : 290;
-      const margin = { left: 48, right: 12, top: 14, bottom: 28 };
+      const dual = mode !== "percent";
+      const margin = { left: 48, right: dual ? 46 : 12, top: 14, bottom: 28 };
       const plotWidth = width - margin.left - margin.right;
       const plotHeight = height - margin.top - margin.bottom;
       const x = (time) => margin.left + (time - model.tMin) / Math.max(1, model.tMax - model.tMin) * plotWidth;
-      const y = (value) => margin.top + (1 - (value - model.yMin) / (model.yMax - model.yMin)) * plotHeight;
+      const yFor = (currency) => {
+        const axis = model.axes[currency];
+        return (value) => margin.top + (1 - (value - axis.yMin) / (axis.yMax - axis.yMin)) * plotHeight;
+      };
+      const yScale = { cryp: yFor("cryp"), blue: yFor("blue") };
+      const y = yScale.cryp; // grid lines and left labels: the CRYP axis (the shared axis in percent mode)
 
       const svg = svgElement("svg", {
         viewBox: "0 0 " + width + " " + height,
@@ -466,7 +485,7 @@
         "aria-label": "Графік курсів CRYP і Blue"
       });
 
-      niceTicks(model.yMin, model.yMax, 4).forEach((value) => {
+      niceTicks(model.axes.cryp.yMin, model.axes.cryp.yMax, 4).forEach((value) => {
         const zero = mode === "percent" && Math.abs(value) < 1e-9;
         svg.appendChild(svgElement("line", {
           x1: margin.left, x2: width - margin.right,
@@ -474,9 +493,19 @@
           class: zero ? "chart-grid chart-zero" : "chart-grid"
         }));
         svg.appendChild(svgElement("text", {
-          x: margin.left - 7, y: y(value) + 4, "text-anchor": "end", class: "chart-axis-label"
+          x: margin.left - 7, y: y(value) + 4, "text-anchor": "end",
+          class: dual ? "chart-axis-label chart-axis-cryp" : "chart-axis-label"
         }, mode === "percent" ? formatPercent(value, Math.abs(value) < 10 ? 1 : 0) : value.toFixed(value % 1 === 0 ? 0 : 1).replace(".", ",")));
       });
+
+      if (dual) {
+        niceTicks(model.axes.blue.yMin, model.axes.blue.yMax, 4).forEach((value) => {
+          svg.appendChild(svgElement("text", {
+            x: width - margin.right + 7, y: yScale.blue(value) + 4, "text-anchor": "start",
+            class: "chart-axis-label chart-axis-blue"
+          }, value.toFixed(value % 1 === 0 ? 0 : 1).replace(".", ",")));
+        });
+      }
 
       timeTicks(model.tMin, model.tMax, PERIODS[period].ms).forEach((time) => {
         const tx = x(time);
@@ -491,23 +520,29 @@
       });
       svg.appendChild(svgElement("text", {
         x: margin.left - 7, y: margin.top - 3, "text-anchor": "end", class: "chart-axis-unit"
-      }, mode === "percent" ? "%" : "₴"));
+      }, mode === "percent" ? "%" : "₴ CRYP"));
+      if (dual) {
+        svg.appendChild(svgElement("text", {
+          x: width - margin.right + 7, y: margin.top - 3, "text-anchor": "start", class: "chart-axis-unit chart-axis-blue"
+        }, "Blue"));
+      }
 
       CURRENCIES.forEach((currency) => {
         const points = model.series[currency];
         if (!points.length) return;
+        const yc = yScale[currency];
         const path = points.map((point, index) =>
-          (index ? "L" : "M") + x(point.t).toFixed(1) + " " + y(point.v).toFixed(1)
+          (index ? "L" : "M") + x(point.t).toFixed(1) + " " + yc(point.v).toFixed(1)
         ).join(" ");
         svg.appendChild(svgElement("path", {
           d: path, class: "chart-line chart-line-" + currency, fill: "none"
         }));
         const last = points[points.length - 1];
         svg.appendChild(svgElement("circle", {
-          cx: x(last.t), cy: y(last.v), r: 6, class: "chart-pulse chart-pulse-" + currency
+          cx: x(last.t), cy: yc(last.v), r: 6, class: "chart-pulse chart-pulse-" + currency
         }));
         svg.appendChild(svgElement("circle", {
-          cx: x(last.t), cy: y(last.v), r: 3.5, class: "chart-dot chart-dot-" + currency
+          cx: x(last.t), cy: yc(last.v), r: 3.5, class: "chart-dot chart-dot-" + currency
         }));
       });
 

@@ -7,8 +7,9 @@
  * market-history.js), carried over unchanged: one step every 5 seconds, multi-step trends of 4–10 steps, CRYP 0.25–7 UAH
  * (starts at 1), Blue 4.25–13.75 UAH (starts at 4.25). The rate still moves only while somebody plays: a step happens when
  * a client asks for it (marketTick) and at least 5 s of SERVER time have passed since the previous one. One step per
- * call, never a replay of missed steps, so a long break does not cause a jump. Do not change the numbers without the
- * owner's approval.
+ * call. Besides that, the scheduled function marketCatchUp (advanceMarket below) keeps the market running when nobody
+ * is playing: it replays every missed 5-second step (at most MAX_CATCH_UP_STEPS, 24 h), so the rate and the chart
+ * history have no idle gaps. Do not change the numbers without the owner's approval.
  */
 
 const PRICE_UPDATE_INTERVAL = 5000;
@@ -185,7 +186,56 @@ function tickMarket(stored, nowMs, random = Math.random) {
   return { rates, rateWrites, historyWrites: history };
 }
 
+// Steps replayed by one catch-up call at most (24 h). A longer outage leaves a gap before that window.
+const MAX_CATCH_UP_STEPS = 17280;
+
+/*
+ * Server-side catch-up: advances each rate by every whole 5-second step that has passed since its last step, so the
+ * market (and the chart) keeps moving while nobody is online. Steps sit on the grid lastPriceAt + 5 s × k and the last one
+ * is never later than nowMs. Returns the same shape as tickMarket, except that historyWrites are merged to one
+ * { id, data } per history document (a minute of steps is a handful of writes, not hundreds).
+ */
+function advanceMarket(stored, nowMs, random = Math.random, maxSteps = MAX_CATCH_UP_STEPS) {
+  const rates = {};
+  const rateWrites = {};
+  const merged = new Map();
+  for (const currency of CURRENCIES) {
+    const data = stored && stored[currency];
+    if (!data) {
+      rates[currency] = initialRate(currency, nowMs);
+      rateWrites[currency] = rates[currency];
+      continue;
+    }
+    const previous = normalizeRate(currency, data, nowMs);
+    const due = Math.floor((nowMs - previous.lastPriceAt) / PRICE_UPDATE_INTERVAL);
+    if (due < 1) {
+      rates[currency] = previous;
+      continue;
+    }
+    const steps = Math.min(due, maxSteps);
+    const start = previous.lastPriceAt + (due - steps) * PRICE_UPDATE_INTERVAL;
+    let current = previous;
+    for (let k = 1; k <= steps; k += 1) {
+      const at = start + k * PRICE_UPDATE_INTERVAL;
+      const next = { ...RATES[currency].next(current, random), lastPriceAt: at };
+      historyWrites(currency, {
+        previousAt: k === 1 ? previous.lastPriceAt : at - PRICE_UPDATE_INTERVAL,
+        previousPrice: current.price, now: at, price: next.price
+      }).forEach((write) => {
+        const existing = merged.get(write.id);
+        if (existing) Object.assign(existing, write.data);
+        else merged.set(write.id, { ...write.data });
+      });
+      current = next;
+    }
+    rates[currency] = current;
+    rateWrites[currency] = current;
+  }
+  return { rates, rateWrites, historyWrites: [...merged].map(([id, data]) => ({ id, data })) };
+}
+
 module.exports = {
+  MAX_CATCH_UP_STEPS, advanceMarket,
   PRICE_UPDATE_INTERVAL, RATES, CURRENCIES, HISTORY_COLLECTION, RETENTION_MS, KINDS,
   nextCrypPrice, nextBluePrice, normalizeRate, initialRate, startsNewStep, pointWrite, gapAnchorWrite, historyWrites,
   tickMarket

@@ -146,10 +146,10 @@ test("a callable works when firebase-functions already created its own named app
   assert.equal(calls.initializeApp, 1);
 });
 
-test("exports exactly the six deployable functions the workflow publishes, in the region the browser uses", () => {
+test("exports exactly the seven deployable functions the workflow publishes, in the region the browser uses", () => {
   const { exports: fns, calls } = setup();
   const deployable = Object.keys(fns).filter((name) => fns[name].__endpoint).sort();
-  assert.deepEqual(deployable, ["gameAction", "heartbeat", "hourlyPodium", "initPlayer", "marketTick", "openBankAccount"]);
+  assert.deepEqual(deployable, ["gameAction", "heartbeat", "hourlyPodium", "initPlayer", "marketCatchUp", "marketTick", "openBankAccount"]);
   const region = /app\.functions\("([a-z0-9-]+)"\)/.exec(read("firebase-config.js"))[1];
   assert.equal(calls.globalOptions.region, region, "functions region == region in firebase-config.js");
 });
@@ -423,6 +423,31 @@ test("gameAction sells at the rate marketTick wrote (the browser cannot write ra
   db.put("players/u1", { ...player, cryp: 10 });
   const response = await fns.gameAction(as("u1", { type: "sellCurrency", payload: { currency: "cryp", amount: 10 }, opId: opId() }));
   assert.equal(response.state.cash, 490 + 10 * db.read("market/exchangeRate").price);
+});
+
+test("marketCatchUp is scheduled every minute, without retries", () => {
+  const { exports: fns } = setup();
+  assert.deepEqual(fns.marketCatchUp.__options, { schedule: "* * * * *", timeZone: "Europe/Kyiv", retryCount: 0 });
+});
+
+test("marketCatchUp: while nobody plays, it replays every missed 5 s step and writes the chart history for them", async () => {
+  const { db, exports: fns } = setup(null);
+  await fns.marketTick(as("u1")); // creates the rates at NOW
+  const CrypMarketHistory = require("../../market-history.js");
+  clock = NOW + 3 * 3600000 + 12000; // three hours with no player online
+  await fns.marketCatchUp();
+  const cryp = db.read("market/exchangeRate");
+  assert.equal(cryp.lastPriceAt, NOW + 3 * 3600000 + 10000, "the last whole 5 s step before now");
+  assert.ok(cryp.price >= 0.25 && cryp.price <= 7);
+  let points = 0;
+  for (let hour = Math.floor(NOW / 3600000); hour <= Math.floor(clock / 3600000); hour += 1) {
+    points += CrypMarketHistory.parseDocument("fine", db.read(`marketHistory/h-cryp-${hour}`) || {}).length;
+  }
+  assert.equal(points, 3 * 720 + 2, "a point for every 5 s of the break");
+  // A second run right away has nothing to do and writes nothing.
+  const before = clone([...db.docs.entries()]);
+  await fns.marketCatchUp();
+  assert.deepEqual([...db.docs.entries()], before);
 });
 
 test("hourlyPodium is scheduled every hour at :00 Kyiv time, without retries", () => {

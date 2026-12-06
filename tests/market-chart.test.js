@@ -411,3 +411,18 @@ test('rejected history writes are reported on the Exchange after three in a row 
   assert.doesNotMatch(status(), /не записуються/, 'a successful write clears the message');
   controller.stop();
 });
+
+test('price mode gives CRYP and Blue their own axes, so a small CRYP move is not squashed; percent mode shares one', () => {
+  const now = 10 * HOUR;
+  const maps = { fine: { cryp: new Map(), blue: new Map() }, coarse: { cryp: new Map(), blue: new Map() } };
+  for (let i = 0; i < 20; i += 1) {
+    maps.fine.cryp.set(now - HOUR + i * 60000, 1 + (i % 2) * 0.1);
+    maps.fine.blue.set(now - HOUR + i * 60000, 12);
+  }
+  const live = { cryp: { price: 1.1, at: now - 1000 }, blue: { price: 12, at: now - 1000 } };
+  const price = chart.buildModel(maps, live, '1h', 'price', now);
+  assert.ok(price.axes.cryp.yMax < 2, 'the CRYP axis fits CRYP, not Blue');
+  assert.ok(price.axes.blue.yMin > 8, 'the Blue axis fits Blue');
+  const percent = chart.buildModel(maps, live, '1h', 'percent', now);
+  assert.equal(percent.axes.cryp, percent.axes.blue);
+});

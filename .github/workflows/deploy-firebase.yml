@@ -143,7 +143,7 @@ jobs:
       FUNCTIONS_REGION: europe-west1
       # The ONLY functions this workflow deploys. Must be exactly the Cloud Functions exported by functions/index.js:
       # scripts/check-deploy-functions.js loads the real code and compares (see the deploy-functions step).
-      DEPLOY_ONLY: functions:initPlayer,functions:gameAction,functions:heartbeat,functions:openBankAccount,functions:marketTick,functions:hourlyPodium
+      DEPLOY_ONLY: functions:initPlayer,functions:gameAction,functions:heartbeat,functions:openBankAccount,functions:marketTick,functions:marketCatchUp,functions:hourlyPodium
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

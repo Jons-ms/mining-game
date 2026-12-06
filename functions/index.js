@@ -7,7 +7,7 @@
  * Free-quota design: one read + one write per call; no realtime listeners on the player document;
  * ignored/no-op heartbeats cost no write; the Podium is one scheduled job per hour and one document.
  * The shared rates (market/exchangeRate, market/blueExchangeRate) and their chart history (marketHistory) are written
- * only here, by `marketTick` (lib/market.js); the browser can read them but never write them.
+ * only here, by `marketTick` and the scheduled `marketCatchUp` (lib/market.js); the browser can read them but never write them.
  */
 const { onCall, HttpsError } = require("firebase-functions/v2/https");
 const { onSchedule } = require("firebase-functions/v2/scheduler");
@@ -187,30 +187,35 @@ exports.openBankAccount = onCall(async (request) => {
   }
 });
 
-// Shared rates: a player's client asks for the next market step about every 5 s while it is open (the rate moves only
-// while somebody plays, as before). The server decides everything: whether a step is due (its own clock, at most one
-// step per 5 s whoever calls and however often), the random move and the chart history points. A call that is too
-// early only reads the two rate documents and writes nothing, so many open clients cannot move the rate faster.
+// Shared rates. The server decides everything (its own clock, the random move, the chart history points). Two callers:
+//  - marketTick: a player's client asks for the next step about every 5 s while it is open; at most one step per 5 s
+//    whoever calls, and a call that is too early only reads the two rate documents and writes nothing;
+//  - marketCatchUp (scheduled, below): replays every missed 5-second step, so the market runs while nobody plays.
+// One transaction: read both rate documents, let `step` (tickMarket or advanceMarket) decide, write the result.
+async function runMarketStep(step) {
+  const refs = Object.fromEntries(market.CURRENCIES.map((currency) =>
+    [currency, getDb().collection("market").doc(market.RATES[currency].docId)]));
+  return getDb().runTransaction(async (transaction) => {
+    const snapshots = await Promise.all(market.CURRENCIES.map((currency) => transaction.get(refs[currency])));
+    const stored = {};
+    market.CURRENCIES.forEach((currency, index) => {
+      if (snapshots[index].exists) stored[currency] = snapshots[index].data();
+    });
+    const outcome = step(stored, Date.now(), Math.random);
+    for (const [currency, rate] of Object.entries(outcome.rateWrites)) {
+      transaction.set(refs[currency], { ...rate, updatedAt: FieldValue.serverTimestamp() });
+    }
+    for (const write of outcome.historyWrites) {
+      transaction.set(getDb().collection(market.HISTORY_COLLECTION).doc(write.id), write.data, { merge: true });
+    }
+    return { rates: outcome.rates, advanced: Object.keys(outcome.rateWrites) };
+  });
+}
+
 exports.marketTick = onCall(async (request) => {
   requireUid(request);
   try {
-    const refs = Object.fromEntries(market.CURRENCIES.map((currency) =>
-      [currency, getDb().collection("market").doc(market.RATES[currency].docId)]));
-    const result = await getDb().runTransaction(async (transaction) => {
-      const snapshots = await Promise.all(market.CURRENCIES.map((currency) => transaction.get(refs[currency])));
-      const stored = {};
-      market.CURRENCIES.forEach((currency, index) => {
-        if (snapshots[index].exists) stored[currency] = snapshots[index].data();
-      });
-      const step = market.tickMarket(stored, Date.now(), Math.random);
-      for (const [currency, rate] of Object.entries(step.rateWrites)) {
-        transaction.set(refs[currency], { ...rate, updatedAt: FieldValue.serverTimestamp() });
-      }
-      for (const write of step.historyWrites) {
-        transaction.set(getDb().collection(market.HISTORY_COLLECTION).doc(write.id), write.data, { merge: true });
-      }
-      return { rates: step.rates, advanced: Object.keys(step.rateWrites) };
-    });
+    const result = await runMarketStep(market.tickMarket);
     const rates = {};
     for (const currency of market.CURRENCIES) {
       rates[currency] = { price: result.rates[currency].price, lastPriceAt: result.rates[currency].lastPriceAt };
@@ -219,6 +224,12 @@ exports.marketTick = onCall(async (request) => {
   } catch (error) {
     throw wrap(error);
   }
+});
+
+// The market also runs while nobody is playing: once a minute the server replays every missed 5-second step for both
+// rates and writes the chart history for them, so the rate and the graph have no idle gaps.
+exports.marketCatchUp = onSchedule({ schedule: "* * * * *", timeZone: "Europe/Kyiv", retryCount: 0 }, async () => {
+  await runMarketStep(market.advanceMarket);
 });
 
 // Hourly Podium snapshot (logic in lib/podium.js, shared with the migration script).
