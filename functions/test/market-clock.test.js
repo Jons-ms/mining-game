@@ -22,14 +22,14 @@ function fakeMarket(start) {
   };
 }
 
-test("online: a step every 5 s for about a minute, then the next run takes over", async () => {
+test("online: a step every 10 s for about a minute, then the next run takes over", async () => {
   const start = Date.UTC(2026, 11, 2, 10, 0, 0);
   const fake = fakeMarket(start);
   const result = await clock.runMarketClock(fake.deps({ lastPlayerAt: start - 60000 }));
   assert.equal(result.mode, "live");
-  assert.equal(result.steps, 11);
+  assert.equal(result.steps, 6);
   assert.ok(fake.runs.every((run) => run.step === market.tickMarket));
-  for (let i = 1; i < fake.runs.length; i += 1) assert.equal(fake.runs[i].at - fake.runs[i - 1].at, 5050);
+  for (let i = 1; i < fake.runs.length; i += 1) assert.equal(fake.runs[i].at - fake.runs[i - 1].at, 10050);
   assert.ok(fake.runs[fake.runs.length - 1].at - start < clock.LIVE_BUDGET_MS);
 });
 

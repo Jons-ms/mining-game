@@ -4,7 +4,7 @@
  * sees the real current rate and a complete chart. Run once a minute by the scheduled function marketClock.
  *
  *  - Somebody is in the game (a heartbeat or a login in the last ONLINE_WINDOW_MS): the run keeps stepping the market
- *    every 5 s for about a minute (LIVE_BUDGET_MS), until the next run takes over.
+ *    every 10 s for about a minute (LIVE_BUDGET_MS), until the next run takes over.
  *  - Nobody is: one step when the market has stood still for 4.5 min (so one step per 5 minutes), and none from 01:00 to
  *    07:00 Kyiv time (market.tickIdleMarket), to save Firestore quota.
  *
@@ -14,7 +14,7 @@ const market = require("./market.js");
 
 const ONLINE_WINDOW_MS = 150000; // heartbeats come every 60 s while the game is visible; allow for one late one
 const LIVE_BUDGET_MS = 55000;    // a live run stops starting steps after this, before the next minute's run begins
-const STEP_MARGIN_MS = 50;       // wait a little past the 5 s mark so the step is surely due
+const STEP_MARGIN_MS = 50;       // wait a little past the 10 s mark so the step is surely due
 
 // Overridable by tests (the real run sleeps for real).
 const defaults = {

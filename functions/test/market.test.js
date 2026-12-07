@@ -15,8 +15,9 @@ test("missing rate documents start at 1 UAH (CRYP) and 4.25 UAH (Blue), with no 
   assert.deepEqual(step.historyWrites, []);
 });
 
-test("a rate moves only when 5 s of server time have passed, and by exactly one step", () => {
-  const stored = { cryp: { price: 2, trendDirection: 1, trendTicksLeft: 3, lastPriceAt: 10000 },
+test("a rate moves only when 10 s of server time have passed, and by exactly one step", () => {
+  assert.equal(market.PRICE_UPDATE_INTERVAL, 10000);
+  const stored = { cryp: { price: 2, trendDirection: 1, trendTicksLeft: 3, lastPriceAt: 5000 },
     blue: { price: 6, trendDirection: -1, trendTicksLeft: 3, lastPriceAt: 12000 } };
   const early = market.tickMarket(stored, 14999, sequence(0.5));
   assert.deepEqual(early.rateWrites, {});
@@ -30,7 +31,7 @@ test("a rate moves only when 5 s of server time have passed, and by exactly one 
   assert.equal(due.rates.cryp.lastPriceAt, 15000);
 
   // A break of a whole day still moves the rate by one step only.
-  const later = market.tickMarket(stored, 10000 + 86400000, sequence(0.5));
+  const later = market.tickMarket(stored, 5000 + 86400000, sequence(0.5));
   assert.equal(later.rates.cryp.price, due.rates.cryp.price);
 });
 
@@ -85,9 +86,9 @@ test("a broken or poisoned stored rate is repaired instead of freezing or escapi
   assert.deepEqual(Object.keys(step.rateWrites), ["cryp"], "a far-future timestamp cannot freeze the rate");
 });
 
-test("history: a point per 5 s step and per 5 min step, in the documents and slots the chart reads", () => {
+test("history: a point per 10 s step and per 5 min step, in the documents and slots the chart reads", () => {
   const at = Date.UTC(2026, 11, 5, 10, 0, 0); // exactly on a 5-minute boundary
-  const step = market.tickMarket({ cryp: { price: 2, lastPriceAt: at - 5000 }, blue: { price: 5, lastPriceAt: at } }, at, sequence(0.5));
+  const step = market.tickMarket({ cryp: { price: 2, lastPriceAt: at - 10000 }, blue: { price: 5, lastPriceAt: at } }, at, sequence(0.5));
   const ids = step.historyWrites.map((write) => write.id).sort();
   assert.deepEqual(ids, [`d-cryp-${Math.floor(at / 86400000)}`, `h-cryp-${Math.floor(at / 3600000)}`]);
   const fine = step.historyWrites.find((write) => write.id.startsWith("h-")).data;
@@ -98,10 +99,10 @@ test("history: a point per 5 s step and per 5 min step, in the documents and slo
   const coarse = step.historyWrites.find((write) => write.id.startsWith("d-")).data;
   assert.equal(coarse[`t${(at % 86400000) / 300000}`], step.rates.cryp.price);
 
-  // 5 s later: a new fine point, but the same 5-minute step, so no coarse point.
-  const next = market.tickMarket({ cryp: { ...step.rates.cryp }, blue: { price: 5, lastPriceAt: at + 1000 } }, at + 5000, sequence(0.5));
+  // 10 s later: a new fine point (slot 2 of the 5 s grid the chart reads), but the same 5-minute step, so no coarse point.
+  const next = market.tickMarket({ cryp: { ...step.rates.cryp }, blue: { price: 5, lastPriceAt: at + 1000 } }, at + 10000, sequence(0.5));
   assert.deepEqual(next.historyWrites.map((write) => write.id), [`h-cryp-${Math.floor(at / 3600000)}`]);
-  assert.ok("t1" in next.historyWrites[0].data);
+  assert.ok("t2" in next.historyWrites[0].data);
 });
 
 test("history: the first step after a break also stores the held rate at the start of the break", () => {

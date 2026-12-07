@@ -400,7 +400,7 @@
   }
 
   // Shared rates live on the server. market/exchangeRate (CRYP) and market/blueExchangeRate (Blue) and the chart history
-  // are written only by the scheduled Cloud Function marketClock, which moves the market on its own (every 5 s while
+  // are written only by the scheduled Cloud Function marketClock, which moves the market on its own (every 10 s while
   // somebody is in the game, every 5 minutes when nobody is). The browser only subscribes to the documents.
   const PRICE_BASELINE = 1;
   let serverClockOffset = 0; // server time - device time, from the serverNow of every server response

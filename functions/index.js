@@ -208,7 +208,7 @@ exports.openBankAccount = onCall(async (request) => {
 // Shared rates. The server decides everything (its own clock, the random move, the chart history points). Callers:
 //  - marketClock (scheduled, below): the only driver of the market;
 //  - marketTick: kept only for browser tabs still running an older game.js (they asked for steps themselves); at most
-//    one step per 5 s whoever calls, and a call that is too early only reads the two rate documents and writes nothing.
+//    one step per 10 s whoever calls, and a call that is too early only reads the two rate documents and writes nothing.
 // One transaction: read both rate documents, let `step` (tickMarket or advanceMarket) decide, write the result.
 async function runMarketStep(step) {
   const refs = Object.fromEntries(market.CURRENCIES.map((currency) =>
@@ -245,7 +245,7 @@ exports.marketTick = onCall(async (request) => {
 });
 
 // The market clock (lib/market-clock.js): only the server moves the rates. Every minute: while somebody is in the game,
-// a step every 5 s for about a minute; when nobody is, one step per 5 minutes, and none from 01:00 to 07:00 Kyiv time.
+// a step every 10 s for about a minute; when nobody is, one step per 5 minutes, and none from 01:00 to 07:00 Kyiv time.
 exports.marketClock = onSchedule(
   { schedule: "* * * * *", timeZone: "Europe/Kyiv", retryCount: 0, timeoutSeconds: 90 },
   async () => {
