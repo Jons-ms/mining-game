@@ -149,7 +149,7 @@ test("a callable works when firebase-functions already created its own named app
 test("exports exactly the seven deployable functions the workflow publishes, in the region the browser uses", () => {
   const { exports: fns, calls } = setup();
   const deployable = Object.keys(fns).filter((name) => fns[name].__endpoint).sort();
-  assert.deepEqual(deployable, ["gameAction", "heartbeat", "hourlyPodium", "initPlayer", "marketIdleTick", "marketTick", "openBankAccount"]);
+  assert.deepEqual(deployable, ["gameAction", "heartbeat", "hourlyPodium", "initPlayer", "marketClock", "marketTick", "openBankAccount"]);
   const region = /app\.functions\("([a-z0-9-]+)"\)/.exec(read("firebase-config.js"))[1];
   assert.equal(calls.globalOptions.region, region, "functions region == region in firebase-config.js");
 });
@@ -158,7 +158,7 @@ test("every function the browser calls exists, and every action type it sends is
   const { exports: fns } = setup();
   const source = read("game.js") + "\n" + read("bank.js");
   const called = [...new Set([...source.matchAll(/httpsCallable\("([A-Za-z]+)"\)/g)].map((match) => match[1]))].sort();
-  assert.deepEqual(called, ["gameAction", "heartbeat", "initPlayer", "marketTick", "openBankAccount"]);
+  assert.deepEqual(called, ["gameAction", "heartbeat", "initPlayer", "openBankAccount"]);
   for (const name of called) assert.equal(typeof fns[name], "function", name);
   const sent = [...new Set([...read("game.js").matchAll(/serverAction\("([A-Za-z]+)"/g)].map((match) => match[1]))].sort();
   assert.deepEqual(sent, [...engine.ACTION_TYPES].sort(), "the browser uses every server action and nothing else");
@@ -425,34 +425,61 @@ test("gameAction sells at the rate marketTick wrote (the browser cannot write ra
   assert.equal(response.state.cash, 490 + 10 * db.read("market/exchangeRate").price);
 });
 
-test("marketIdleTick is scheduled every 5 minutes, without retries", () => {
+test("marketClock runs every minute, without retries, with time for a minute of live steps", () => {
   const { exports: fns } = setup();
-  assert.deepEqual(fns.marketIdleTick.__options, { schedule: "*/5 * * * *", timeZone: "Europe/Kyiv", retryCount: 0 });
+  assert.deepEqual(fns.marketClock.__options, { schedule: "* * * * *", timeZone: "Europe/Kyiv", retryCount: 0, timeoutSeconds: 90 });
 });
 
-test("marketIdleTick: one step per 5 minutes when nobody plays, nothing while a player keeps the market moving or at night", async () => {
+test("login and heartbeats mark somebody as online (one shared document, at most every 30 s)", async () => {
+  const { db, exports: fns } = setup();
+  await fns.initPlayer(as("u1"));
+  assert.deepEqual(db.read("market/presence"), { lastPlayerAt: NOW });
+  clock = NOW + 10000;
+  await fns.heartbeat(as("u1"));
+  assert.deepEqual(db.read("market/presence"), { lastPlayerAt: NOW }, "not rewritten within 30 s");
+  clock = NOW + 40000;
+  await fns.heartbeat(as("u1"));
+  assert.deepEqual(db.read("market/presence"), { lastPlayerAt: NOW + 40000 });
+});
+
+test("marketClock: with a player online it steps the market every 5 s by itself", async () => {
+  const clockLib = require("../lib/market-clock.js");
   const { db, exports: fns } = setup(null);
   clock = Date.UTC(2026, 10, 29, 10, 0, 0); // 12:00 Kyiv
-  await fns.marketTick(as("u1")); // creates the rates
+  await fns.initPlayer(as("u1"));
+  const original = { ...clockLib.defaults };
+  clockLib.defaults.sleep = async (ms) => { clock += ms; };
+  try {
+    await fns.marketClock(); // creates the rates, then steps every 5 s for ~55 s
+  } finally {
+    Object.assign(clockLib.defaults, original);
+  }
+  const cryp = db.read("market/exchangeRate");
+  assert.ok(cryp.lastPriceAt > Date.UTC(2026, 10, 29, 10, 0, 45), "the market kept moving during the run");
+  const hour = Math.floor(cryp.lastPriceAt / 3600000);
+  const points = require("../../market-history.js").parseDocument("fine", db.read(`marketHistory/h-cryp-${hour}`));
+  assert.ok(points.length >= 9, "a chart point for every 5 s step");
+});
+
+test("marketClock: with nobody online, one step per 5 minutes and nothing at night", async () => {
+  const { db, exports: fns } = setup(null);
+  clock = Date.UTC(2026, 10, 29, 10, 0, 0); // 12:00 Kyiv, nobody online
+  await fns.marketClock(); // creates the rates
   const start = clock;
   clock = start + 60000;
-  await fns.marketIdleTick();
+  await fns.marketClock();
   assert.equal(db.read("market/exchangeRate").lastPriceAt, start, "a minute after a step: nothing to do");
-
   clock = start + 300000;
-  await fns.marketIdleTick();
-  assert.equal(db.read("market/exchangeRate").lastPriceAt, start + 300000, "nobody moved it for 5 min: one step");
-  const hour = Math.floor(clock / 3600000);
-  assert.ok(db.read(`marketHistory/h-cryp-${hour}`), "with its chart point");
+  await fns.marketClock();
+  assert.equal(db.read("market/exchangeRate").lastPriceAt, start + 300000, "5 minutes: one step");
+  assert.ok(db.read(`marketHistory/h-cryp-${Math.floor(clock / 3600000)}`), "with its chart point");
 
-  // Quiet hours: 01:00–07:00 Kyiv (23:00 UTC in winter = 01:00).
-  const quiet = Date.UTC(2026, 10, 29, 23, 30, 0);
-  clock = quiet;
+  clock = Date.UTC(2026, 10, 29, 23, 30, 0); // 01:30 Kyiv
   const before = clone([...db.docs.entries()]);
-  await fns.marketIdleTick();
+  await fns.marketClock();
   assert.deepEqual([...db.docs.entries()], before, "nothing is written at night");
-  clock = Date.UTC(2026, 10, 30, 5, 0, 0); // 07:00 Kyiv: running again
-  await fns.marketIdleTick();
+  clock = Date.UTC(2026, 10, 30, 5, 0, 0); // 07:00 Kyiv
+  await fns.marketClock();
   assert.equal(db.read("market/exchangeRate").lastPriceAt, clock);
 });
 

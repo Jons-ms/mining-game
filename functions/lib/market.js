@@ -5,10 +5,9 @@
  *
  * The algorithms are the ones the browser used before (game.js nextPriceState / nextBluePriceState and
  * market-history.js), carried over unchanged: one step every 5 seconds, multi-step trends of 4–10 steps, CRYP 0.25–7 UAH
- * (starts at 1), Blue 4.25–13.75 UAH (starts at 4.25). The rate still moves only while somebody plays: a step happens when
- * a client asks for it (marketTick) and at least 5 s of SERVER time have passed since the previous one. One step per
- * call. When nobody is online, the scheduled function marketIdleTick (tickIdleMarket below) makes one step per
- * 5 minutes, except 01:00–07:00 Kyiv time, when it writes nothing. Do not change the numbers without the owner's approval.
+ * (starts at 1), Blue 4.25–13.75 UAH (starts at 4.25). Only the server moves the market (lib/market-clock.js, run by the
+ * scheduled function marketClock): a step every 5 s of SERVER time while somebody is in the game, one step per 5 minutes
+ * when nobody is (tickIdleMarket below), none 01:00–07:00 Kyiv time when nobody is. One step per call, never a replay. Do not change the numbers without the owner's approval.
  */
 
 const PRICE_UPDATE_INTERVAL = 5000;
@@ -186,8 +185,8 @@ function tickMarket(stored, nowMs, random = Math.random, interval = PRICE_UPDATE
 }
 
 // ---- Idle schedule (nobody online) ----
-// While players are online their clients step the market every 5 s (tickMarket). When nobody is, the scheduled function
-// marketIdleTick makes one step per 5 minutes, and none in the quiet hours (saves Firestore quota).
+// While players are online the scheduled marketClock steps the market every 5 s (tickMarket). When nobody is, it
+// makes one step per 5 minutes, and none in the quiet hours (saves Firestore quota).
 const IDLE_STEP_INTERVAL = 270000; // a scheduled step is due when the last step is older than 4.5 min (cron every 5 min)
 const QUIET_TIME_ZONE = "Europe/Kyiv";
 const QUIET_FROM_HOUR = 1; // quiet from 01:00 …

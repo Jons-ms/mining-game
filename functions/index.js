@@ -7,7 +7,7 @@
  * Free-quota design: one read + one write per call; no realtime listeners on the player document;
  * ignored/no-op heartbeats cost no write; the Podium is one scheduled job per hour and one document.
  * The shared rates (market/exchangeRate, market/blueExchangeRate) and their chart history (marketHistory) are written
- * only here, by `marketTick` and the scheduled `marketIdleTick` (lib/market.js); the browser can read them but never write them.
+ * only here, by the scheduled `marketClock` (and `marketTick` for old tabs) (lib/market.js); the browser can read them but never write them.
  */
 const { onCall, HttpsError } = require("firebase-functions/v2/https");
 const { onSchedule } = require("firebase-functions/v2/scheduler");
@@ -18,6 +18,7 @@ const engine = require("./lib/engine.js");
 const bank = require("./lib/bank.js");
 const podium = require("./lib/podium.js");
 const market = require("./lib/market.js");
+const marketClock = require("./lib/market-clock.js");
 const { errorCode } = require("./lib/errors.js");
 
 // The Admin SDK is started on first use, never while this file is loaded. Loading must not touch credentials:
@@ -77,6 +78,21 @@ async function readRates(transaction) {
   };
 }
 
+// Tells the market clock that somebody is in the game (market/presence). One shared document, written at most once per
+// 30 s however many players send heartbeats. Best effort: a failure here never fails the player's own request.
+async function notePlayerOnline() {
+  try {
+    const ref = getDb().collection("market").doc("presence");
+    await getDb().runTransaction(async (transaction) => {
+      const snapshot = await transaction.get(ref);
+      const update = marketClock.presenceUpdate(snapshot.exists ? snapshot.data() : undefined, Date.now());
+      if (update) transaction.set(ref, update);
+    });
+  } catch (error) {
+    console.warn("presence not recorded:", errorCode(error) || error);
+  }
+}
+
 // Creates the server-managed player document, or returns the existing one.
 // An existing pre-migration document is normalised in place (nothing is dropped, unknown fields are kept).
 // Nothing sent by the browser is ever used to build a save: a player without a document starts with 490 UAH.
@@ -106,6 +122,7 @@ exports.initPlayer = onCall(async (request) => {
       transaction.set(ref, storedDoc(state), { merge: true });
       return state;
     });
+    await notePlayerOnline();
     return { state: publicState(result), serverNow: Date.now() };
   } catch (error) {
     throw wrap(error);
@@ -151,6 +168,7 @@ exports.heartbeat = onCall(async (request) => {
       if (beat.changed) transaction.set(ref, storedDoc(beat.state));
       return beat.state;
     });
+    await notePlayerOnline();
     return { state: publicState(result), serverNow: Date.now() };
   } catch (error) {
     throw wrap(error);
@@ -187,10 +205,10 @@ exports.openBankAccount = onCall(async (request) => {
   }
 });
 
-// Shared rates. The server decides everything (its own clock, the random move, the chart history points). Two callers:
-//  - marketTick: a player's client asks for the next step about every 5 s while it is open; at most one step per 5 s
-//    whoever calls, and a call that is too early only reads the two rate documents and writes nothing;
-//  - marketIdleTick (scheduled, below): one step per 5 min while nobody plays, none from 01:00 to 07:00.
+// Shared rates. The server decides everything (its own clock, the random move, the chart history points). Callers:
+//  - marketClock (scheduled, below): the only driver of the market;
+//  - marketTick: kept only for browser tabs still running an older game.js (they asked for steps themselves); at most
+//    one step per 5 s whoever calls, and a call that is too early only reads the two rate documents and writes nothing.
 // One transaction: read both rate documents, let `step` (tickMarket or advanceMarket) decide, write the result.
 async function runMarketStep(step) {
   const refs = Object.fromEntries(market.CURRENCIES.map((currency) =>
@@ -226,12 +244,20 @@ exports.marketTick = onCall(async (request) => {
   }
 });
 
-// The market also runs while nobody is playing: once per 5 minutes the server makes one step for both rates (and the
-// chart point for it), unless a player's client has moved the market in the last 4.5 min, and never between 01:00 and
-// 07:00 Kyiv time (saves Firestore quota; the chart holds the last rate through the night).
-exports.marketIdleTick = onSchedule({ schedule: "*/5 * * * *", timeZone: "Europe/Kyiv", retryCount: 0 }, async () => {
-  await runMarketStep(market.tickIdleMarket);
-});
+// The market clock (lib/market-clock.js): only the server moves the rates. Every minute: while somebody is in the game,
+// a step every 5 s for about a minute; when nobody is, one step per 5 minutes, and none from 01:00 to 07:00 Kyiv time.
+exports.marketClock = onSchedule(
+  { schedule: "* * * * *", timeZone: "Europe/Kyiv", retryCount: 0, timeoutSeconds: 90 },
+  async () => {
+    await marketClock.runMarketClock({
+      runStep: runMarketStep,
+      readPresence: async () => {
+        const snapshot = await getDb().collection("market").doc("presence").get();
+        return snapshot.exists ? snapshot.data() : undefined;
+      }
+    });
+  }
+);
 
 // Hourly Podium snapshot (logic in lib/podium.js, shared with the migration script).
 const buildPodiumSnapshot = () => podium.buildPodiumSnapshot(getDb(), FieldValue);
