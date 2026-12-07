@@ -220,7 +220,7 @@
   let blueMarketRef = null;
   let blueMarketUnsubscribe = null;
   let blueMarketReady = false;
-  // The chart only reads the shared history: the server (marketTick) writes every point.
+  // The chart only reads the shared history: the server (marketClock) writes every point.
   const getMarketDb = () => (window.crypFirebase && window.crypFirebase.db) || null;
   const marketChart = window.CrypChart
     ? window.CrypChart.create({
@@ -399,21 +399,11 @@
     state.blue += totalRate("blue") * seconds;
   }
 
-  // Shared rates live on the server. market/exchangeRate (CRYP) and market/blueExchangeRate (Blue) are written only by
-  // the Cloud Function marketTick, which also writes the chart history; the browser subscribes to both documents and
-  // only asks the server for the next step when one is due. The server decides with its own clock whether a step
-  // happens (at most one per 5 s, whoever asks), so a player can no longer set or speed up a rate.
-  const PRICE_UPDATE_INTERVAL = 5000;
+  // Shared rates live on the server. market/exchangeRate (CRYP) and market/blueExchangeRate (Blue) and the chart history
+  // are written only by the scheduled Cloud Function marketClock, which moves the market on its own (every 10 s while
+  // somebody is in the game, every 5 minutes when nobody is). The browser only subscribes to the documents.
   const PRICE_BASELINE = 1;
-  // A small random delay per client: the first client asks, the others usually see the new rate before their turn.
-  const MARKET_TICK_JITTER_MS = 1500;
-  const MARKET_TICK_MIN_GAP_MS = 2000; // never ask more often than this, even when the documents do not answer
-  const MARKET_TICK_RETRY_MS = 15000; // after a failed call
   let serverClockOffset = 0; // server time - device time, from the serverNow of every server response
-  let marketTickInFlight = false;
-  let marketTickBlockedUntil = 0;
-  let marketTickFailures = 0;
-  let marketTickJitter = Math.random() * MARKET_TICK_JITTER_MS;
 
   function noteServerTime(data) {
     const serverNow = Number(data && data.serverNow);
@@ -453,7 +443,7 @@
     marketState = { ...INITIAL_MARKET_STATE };
   }
 
-  // Read-only subscription. A missing document is created by the server on the next marketTick.
+  // Read-only subscription. A missing document is created by the server on the next marketClock run.
   async function startMarketSync(db, expectedUID) {
     stopMarketSync();
     if (!db) {
@@ -540,48 +530,6 @@
       if (els.blueMarketStatus) els.blueMarketStatus.textContent = "Курс Blue недоступний — перевір підключення.";
       return false;
     }
-  }
-
-  // True when the next server step is due by the estimated server time (or a rate document has not arrived yet).
-  function marketTickDue(now) {
-    if (!serverReady || !currentUserUID || marketTickInFlight || now < marketTickBlockedUntil) return false;
-    if (!marketReady || !blueMarketReady) return true;
-    const oldest = Math.min(marketState.lastPriceAt, blueMarketState.lastPriceAt);
-    return now + serverClockOffset - oldest >= PRICE_UPDATE_INTERVAL + marketTickJitter;
-  }
-
-  // Asks the server for the next market step. The new rates arrive through the two document subscriptions.
-  function requestMarketTick(now = Date.now()) {
-    if (!marketTickDue(now)) return;
-    const functions = functionsClient();
-    if (!functions) return;
-    const uid = currentUserUID;
-    marketTickInFlight = true;
-    marketTickBlockedUntil = now + MARKET_TICK_MIN_GAP_MS;
-    Promise.resolve().then(() => functions.httpsCallable("marketTick")({})).then((response) => {
-      if (uid !== currentUserUID) return;
-      noteServerTime(response && response.data);
-      marketTickFailures = 0;
-      marketTickJitter = Math.random() * MARKET_TICK_JITTER_MS;
-    }).catch((error) => {
-      if (uid !== currentUserUID) return;
-      marketTickFailures += 1;
-      marketTickBlockedUntil = Date.now() + MARKET_TICK_RETRY_MS;
-      if (marketTickFailures === 1) console.warn("Сервер не оновив курс:", error);
-      if (marketTickFailures >= 3) {
-        const message = "Курс не оновлюється: немає зв'язку із сервером.";
-        if (els.marketStatus) els.marketStatus.textContent = message;
-        if (els.blueMarketStatus) els.blueMarketStatus.textContent = message;
-      }
-    }).finally(() => {
-      marketTickInFlight = false;
-    });
-  }
-
-  function resetMarketTick() {
-    marketTickInFlight = false;
-    marketTickBlockedUntil = 0;
-    marketTickFailures = 0;
   }
 
   function renderStats() {
@@ -1079,7 +1027,6 @@
     } else {
       lastVisibleTick = null;
     }
-    requestMarketTick(now);
     if (marketChart) marketChart.tick(now);
     renderStats();
   }
@@ -1095,7 +1042,6 @@
       // (60 s rule, server clock), so the balance never shows unpaid mining that the heartbeat below would take back.
       hiddenAt = null;
       lastVisibleTick = now;
-      requestMarketTick(now);
       render();
       sendHeartbeat(); // the server decides how much of the break counts (60 s rule, server clock)
     }
@@ -1311,7 +1257,6 @@
       stopMarketSync();
       stopBlueMarketSync();
       if (marketChart) marketChart.stop();
-      resetMarketTick();
       stopPodiumSync();
       if (window.CrypBank) window.CrypBank.stop();
       stopHeartbeat();

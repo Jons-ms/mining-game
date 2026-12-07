@@ -4,14 +4,13 @@
  * Pure functions only (no Firebase), so every rule can be unit-tested.
  *
  * The algorithms are the ones the browser used before (game.js nextPriceState / nextBluePriceState and
- * market-history.js), carried over unchanged: one step every 5 seconds, multi-step trends of 4–10 steps, CRYP 0.25–7 UAH
- * (starts at 1), Blue 4.25–13.75 UAH (starts at 4.25). The rate still moves only while somebody plays: a step happens when
- * a client asks for it (marketTick) and at least 5 s of SERVER time have passed since the previous one. One step per
- * call, never a replay of missed steps, so a long break does not cause a jump. Do not change the numbers without the
- * owner's approval.
+ * market-history.js), carried over unchanged (except the step interval, now 10 s): multi-step trends of 4–10 steps, CRYP 0.25–7 UAH
+ * (starts at 1), Blue 4.25–13.75 UAH (starts at 4.25). Only the server moves the market (lib/market-clock.js, run by the
+ * scheduled function marketClock): a step every 10 s of SERVER time while somebody is in the game, one step per 5 minutes
+ * when nobody is (tickIdleMarket below), none 01:00–07:00 Kyiv time when nobody is. One step per call, never a replay. Do not change the numbers without the owner's approval.
  */
 
-const PRICE_UPDATE_INTERVAL = 5000;
+const PRICE_UPDATE_INTERVAL = 10000; // one step per 10 s while somebody is in the game (owner's choice, was 5 s)
 
 function clampTo(min, max, fallback) {
   return (value) => {
@@ -159,7 +158,7 @@ function historyWrites(currency, tick) {
  *  - historyWrites: [{ id, data }] to merge into marketHistory.
  * Nothing is written when no rate is due, so an early or repeated call costs only the reads.
  */
-function tickMarket(stored, nowMs, random = Math.random) {
+function tickMarket(stored, nowMs, random = Math.random, interval = PRICE_UPDATE_INTERVAL) {
   const rates = {};
   const rateWrites = {};
   const history = [];
@@ -171,7 +170,7 @@ function tickMarket(stored, nowMs, random = Math.random) {
       continue;
     }
     const previous = normalizeRate(currency, data, nowMs);
-    if (nowMs - previous.lastPriceAt < PRICE_UPDATE_INTERVAL) {
+    if (nowMs - previous.lastPriceAt < interval) {
       rates[currency] = previous;
       continue;
     }
@@ -185,7 +184,33 @@ function tickMarket(stored, nowMs, random = Math.random) {
   return { rates, rateWrites, historyWrites: history };
 }
 
+// ---- Idle schedule (nobody online) ----
+// While players are online the scheduled marketClock steps the market every 10 s (tickMarket). When nobody is, it
+// makes one step per 5 minutes, and none in the quiet hours (saves Firestore quota).
+const IDLE_STEP_INTERVAL = 270000; // a scheduled step is due when the last step is older than 4.5 min (cron every 5 min)
+const QUIET_TIME_ZONE = "Europe/Kyiv";
+const QUIET_FROM_HOUR = 1; // quiet from 01:00 …
+const QUIET_TO_HOUR = 7;   // … until 07:00 (exclusive)
+
+function localHour(nowMs, timeZone = QUIET_TIME_ZONE) {
+  const parts = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", hourCycle: "h23", timeZone }).formatToParts(new Date(nowMs));
+  return Number(parts.find((part) => part.type === "hour").value);
+}
+
+function isQuietHour(nowMs) {
+  const hour = localHour(nowMs);
+  return hour >= QUIET_FROM_HOUR && hour < QUIET_TO_HOUR;
+}
+
+// One scheduled step: nothing in the quiet hours; otherwise a step only if the market has stood still for 4.5 min
+// (so it never adds to the steps online players already make). Same result shape as tickMarket.
+function tickIdleMarket(stored, nowMs, random = Math.random) {
+  if (isQuietHour(nowMs)) return { rates: {}, rateWrites: {}, historyWrites: [] };
+  return tickMarket(stored, nowMs, random, IDLE_STEP_INTERVAL);
+}
+
 module.exports = {
+  IDLE_STEP_INTERVAL, isQuietHour, tickIdleMarket,
   PRICE_UPDATE_INTERVAL, RATES, CURRENCIES, HISTORY_COLLECTION, RETENTION_MS, KINDS,
   nextCrypPrice, nextBluePrice, normalizeRate, initialRate, startsNewStep, pointWrite, gapAnchorWrite, historyWrites,
   tickMarket

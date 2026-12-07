@@ -145,7 +145,6 @@ function createGame({ firebase = null } = {}) {
       clampBluePrice,
       startMarketSync,
       startBlueMarketSync,
-      requestMarketTick,
       getServerClockOffset: () => serverClockOffset,
       money,
       setTargetSlotIndex: (value) => { targetSlotIndex = value; },
@@ -277,7 +276,7 @@ test('both rates come from their own server-written documents; the browser only 
   assert.equal(documents['market/exchangeRate'].price, 3, 'CRYP is untouched by a Blue step');
   assert.deepEqual(writes, [], 'no rate or history write from the browser');
 
-  // A missing document is not created by the browser (the server creates it on the next marketTick).
+  // A missing document is not created by the browser (the server creates it on the next marketClock run).
   const empty = makeDatabase();
   const emptyWrites = readOnly(empty.database);
   await api.startBlueMarketSync(empty.database, 'synthetic-test-user');
@@ -288,77 +287,16 @@ test('both rates come from their own server-written documents; the browser only 
   assert.equal(api.money(4.25), '4,25 ₴');
 });
 
-function marketServer(api) {
-  const server = { calls: 0, pending: [], fail: null };
-  const functions = {
-    httpsCallable: (name) => async () => {
-      assert.equal(name, 'marketTick');
-      server.calls += 1;
-      if (server.fail) throw server.fail;
-      return new Promise((resolve) => server.pending.push(resolve));
-    }
-  };
-  api.setServer(functions);
-  server.answer = (serverNow) => { server.pending.splice(0).forEach((resolve) => resolve({ data: { rates: {}, advanced: [], serverNow } })); };
-  return server;
-}
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
-test('the client asks the server for a rate step only when it is due by SERVER time, one call at a time', async () => {
-  const { api } = createGame();
-  const server = marketServer(api);
-  const OFFSET = 10 * 60 * 1000;               // this device's clock is 10 minutes behind the server
-  const serverNow = () => api.gameNow() + OFFSET;
-  const ask = async (ms = 0) => { api.advanceTime(ms); api.requestMarketTick(api.gameNow()); await settle(); };
-  api.applyServerState({ serverNow: serverNow() }); // every server response carries serverNow
-  assert.equal(api.getServerClockOffset(), OFFSET);
-  api.setCrypMarket(2, true, serverNow() - 1000);
-  api.setBlueMarket(5, true, serverNow() - 1000);
-
-  await ask();
-  await ask(2999);
-  assert.equal(server.calls, 0, 'not due yet: 4 s of server time since the last step');
-
-  await ask(2500);                               // 6.5 s > 5 s + the client's random delay (< 1.5 s)
-  await ask(100);
-  assert.equal(server.calls, 1, 'due: one call, and no second call while it is in flight');
-  server.answer(serverNow());
-  await settle();
-
-  // The server's step arrives through the document subscriptions; the client asks again no sooner than 2 s later.
-  await ask(500);
-  assert.equal(server.calls, 1);
-  api.setCrypMarket(2.1, true, serverNow());
-  api.setBlueMarket(5.1, true, serverNow());
-  await ask(3500);
-  assert.equal(server.calls, 1, 'the new step is only 3.5 s old');
-  await ask(3500);
-  assert.equal(server.calls, 2, '7 s later the next step is due');
-});
-
-test('a failing marketTick is retried every 15 s and the player is told after three failures', async () => {
-  const { api, elements } = createGame();
-  const server = marketServer(api);
-  server.fail = Object.assign(new Error('offline'), { code: 'functions/unavailable' });
-  const device = api.gameNow();
-  api.setCrypMarket(2, false);                  // no rate document yet: ask straight away
-  api.setBlueMarket(5, false);
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    api.advanceTime(attempt ? 15000 : 0);
-    api.requestMarketTick(api.gameNow());
-    await settle();
-    api.requestMarketTick(api.gameNow() + 14000);
-    await settle();
-  }
-  assert.equal(server.calls, 3, 'one call per 15 s after a failure');
-  assert.match(elements.get('marketStatus').textContent, /Курс не оновлюється/);
-  assert.match(elements.get('blueMarketStatus').textContent, /Курс не оновлюється/);
-  assert.ok(api.gameNow() >= device);
+test('the browser never asks for rate steps: the server (marketClock) moves the market on its own', () => {
+  const source = fs.readFileSync(path.join(__dirname, '..', 'game.js'), 'utf8');
+  assert.doesNotMatch(source, /httpsCallable\("marketTick"\)/);
+  assert.doesNotMatch(source, /requestMarketTick/);
 });
 
 test('game.js no longer contains a rate algorithm or any Firestore write', () => {
   const source = fs.readFileSync(path.join(__dirname, '..', 'game.js'), 'utf8');
-  assert.match(source, /httpsCallable\("marketTick"\)/);
   for (const pattern of [/runTransaction/, /nextPriceState/, /nextBluePriceState/, /\.set\(/, /FieldValue/, /recordTick/]) {
     assert.doesNotMatch(source, pattern);
   }
@@ -756,7 +694,7 @@ test('signing out while initPlayer is pending keeps the game closed and starts n
   assert.deepEqual(calls, ['initPlayer'], 'no further server calls (heartbeat, setPlayerName) for the stale callback');
 });
 
-test('after a normal sign-in the server is connected: actions, heartbeats and rate steps reach the server', async () => {
+test('after a normal sign-in the server is connected: actions, and heartbeats reach the server', async () => {
   let authCallback = null;
   const calls = [];
   const functions = {
@@ -781,8 +719,6 @@ test('after a normal sign-in the server is connected: actions, heartbeats and ra
   await api.sendHeartbeat();
   assert.equal(calls[before], 'heartbeat', 'heartbeats are sent');
 
-  // What the 1 s game loop does: ask for the first rate step (the rate documents do not exist yet in this test).
-  api.requestMarketTick(api.gameNow());
-  await settle();
-  assert.ok(calls.includes('marketTick'), 'rate steps are requested');
+  // Rate steps are never requested by the browser: only the server moves the market.
+  assert.ok(!calls.includes('marketTick'), 'no rate step is requested by the browser');
 });
