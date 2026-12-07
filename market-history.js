@@ -20,6 +20,20 @@
     fine: { prefix: "h", bucketMs: HOUR_MS, stepMs: 5000, slots: 720 },
     coarse: { prefix: "d", bucketMs: DAY_MS, stepMs: 300000, slots: 288 }
   };
+  // The server (functions/lib/market.js) writes both currencies of a bucket into one document:
+  // marketHistory/h2-<hour> and d2-<day> = { start, expireAt, cryp: { t<slot>: price }, blue: { t<slot>: price } }.
+  // The per-currency documents (h-cryp-<hour> …) are the old format, written only for tabs with the old game.js.
+  const COMBINED_PREFIX = { fine: "h2", coarse: "d2" };
+
+  function combinedDocId(kind, index) {
+    return COMBINED_PREFIX[kind] + "-" + index;
+  }
+
+  // The points of one currency in a combined document.
+  function parseCombinedDocument(kind, data, currency) {
+    if (!data || typeof data !== "object" || !data[currency] || typeof data[currency] !== "object") return [];
+    return parseDocument(kind, { ...data[currency], start: data.start });
+  }
 
   function bucketIndex(kind, ms) {
     return Math.floor(ms / KINDS[kind].bucketMs);
@@ -162,8 +176,9 @@
   }
 
   return {
-    COLLECTION, KINDS, RETENTION_MS, WRITE_FAILURE_LIMIT,
-    bucketIndex, docId, slotOf, startsNewStep, buildPointWrite, buildGapAnchorWrite, parseDocument,
+    COLLECTION, KINDS, RETENTION_MS, WRITE_FAILURE_LIMIT, COMBINED_PREFIX,
+    bucketIndex, docId, combinedDocId, slotOf, startsNewStep, buildPointWrite, buildGapAnchorWrite, parseDocument,
+    parseCombinedDocument,
     createHistoryRecorder
   };
 });

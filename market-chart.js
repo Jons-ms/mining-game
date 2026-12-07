@@ -29,7 +29,8 @@
   const PERIOD_OF_KIND = { fine: "1h", coarse: "24h" };
 
   const {
-    bucketIndex, docId, slotOf, startsNewStep, buildPointWrite, buildGapAnchorWrite, parseDocument
+    bucketIndex, docId, combinedDocId, slotOf, startsNewStep, buildPointWrite, buildGapAnchorWrite, parseDocument,
+    parseCombinedDocument
   } = history;
 
   function selectWindow(map, nowMs, periodMs) {
@@ -218,7 +219,7 @@
     };
     const live = { cryp: null, blue: null };
     const anchors = { fine: { cryp: null, blue: null }, coarse: { cryp: null, blue: null } };
-    const anchorRequested = { fine: { cryp: null, blue: null }, coarse: { cryp: null, blue: null } };
+    const anchorRequested = { fine: null, coarse: null }; // one request per kind: a document holds both currencies
 
     let period = "1h";
     let mode = "price";
@@ -237,11 +238,14 @@
     const statusEl = $("chartStatus");
     const readoutEl = $("chartReadout");
 
-    function ingest(kind, currency, data) {
-      const store = maps[kind][currency];
-      parseDocument(kind, data).forEach((point) => store.set(point.t, point.v));
+    // One combined history document (both currencies).
+    function ingest(kind, data) {
       const oldest = Date.now() - history.RETENTION_MS;
-      store.forEach((_, time) => { if (time < oldest) store.delete(time); });
+      CURRENCIES.forEach((currency) => {
+        const store = maps[kind][currency];
+        parseCombinedDocument(kind, data, currency).forEach((point) => store.set(point.t, point.v));
+        store.forEach((_, time) => { if (time < oldest) store.delete(time); });
+      });
     }
 
     function setReadError(error) {
@@ -262,20 +266,22 @@
       subscribedKey = null;
     }
 
-    function ensureAnchor(kind, currency, nowMs, generation) {
+    // The last point before the loaded documents, for both currencies at once (one query: a document holds both).
+    function ensureAnchor(kind, nowMs, generation) {
       const db = getDb && getDb();
       const fieldPath = options.documentId ? options.documentId() : null;
       if (!db || !fieldPath) return;
 
       const from = nowMs - PERIODS[PERIOD_OF_KIND[kind]].ms;
-      for (const time of maps[kind][currency].keys()) if (time < from) return;
+      const hasOlder = (currency) => [...maps[kind][currency].keys()].some((time) => time < from);
+      if (CURRENCIES.every(hasOlder)) return;
 
       const loadedBucket = bucketIndex(kind, nowMs) - 1;
-      if (anchorRequested[kind][currency] === loadedBucket) return;
-      anchorRequested[kind][currency] = loadedBucket;
+      if (anchorRequested[kind] === loadedBucket) return;
+      anchorRequested[kind] = loadedBucket;
 
-      const prefix = KINDS[kind].prefix + "-" + currency + "-";
-      const earliestLoaded = docId(kind, currency, loadedBucket);
+      const prefix = history.COMBINED_PREFIX[kind] + "-";
+      const earliestLoaded = combinedDocId(kind, loadedBucket);
       try {
         db.collection(COLLECTION)
           .where(fieldPath, ">=", prefix)
@@ -286,17 +292,19 @@
           .then((result) => {
             if (generation !== subscriptionGeneration || !visible) return;
             result.forEach((snapshot) => {
-              const points = parseDocument(kind, snapshot.data()).sort((a, b) => a.t - b.t);
-              if (points.length) anchors[kind][currency] = points[points.length - 1];
+              CURRENCIES.forEach((currency) => {
+                const points = parseCombinedDocument(kind, snapshot.data(), currency).sort((a, b) => a.t - b.t);
+                if (points.length) anchors[kind][currency] = points[points.length - 1];
+              });
             });
             scheduleRender();
           })
           .catch((error) => {
             if (generation === subscriptionGeneration) setReadError(error);
-            anchorRequested[kind][currency] = null;
+            anchorRequested[kind] = null;
           });
       } catch (error) {
-        anchorRequested[kind][currency] = null;
+        anchorRequested[kind] = null;
         setReadError(error);
       }
     }
@@ -313,32 +321,31 @@
       subscribedKey = key;
       const generation = subscriptionGeneration;
 
-      CURRENCIES.forEach((currency) => {
-        try {
-          const current = db.collection(COLLECTION).doc(docId(kind, currency, bucket));
-          unsubscribeFns.push(current.onSnapshot((snapshot) => {
-            if (generation !== subscriptionGeneration || !visible) return;
-            if (snapshot.exists) ingest(kind, currency, snapshot.data());
-            readError = false;
-            scheduleRender();
-          }, setReadError));
+      // One document per bucket holds both currencies: one listener for the current bucket, one read of the previous.
+      try {
+        const current = db.collection(COLLECTION).doc(combinedDocId(kind, bucket));
+        unsubscribeFns.push(current.onSnapshot((snapshot) => {
+          if (generation !== subscriptionGeneration || !visible) return;
+          if (snapshot.exists) ingest(kind, snapshot.data());
+          readError = false;
+          scheduleRender();
+        }, setReadError));
 
-          const previous = db.collection(COLLECTION).doc(docId(kind, currency, bucket - 1));
-          if (typeof previous.get === "function") {
-            previous.get().then((snapshot) => {
-              if (generation !== subscriptionGeneration || !visible) return;
-              if (snapshot.exists) ingest(kind, currency, snapshot.data());
-              readError = false;
-              ensureAnchor(kind, currency, nowMs, generation);
-              scheduleRender();
-            }).catch((error) => {
-              if (generation === subscriptionGeneration) setReadError(error);
-            });
-          }
-        } catch (error) {
-          setReadError(error);
+        const previous = db.collection(COLLECTION).doc(combinedDocId(kind, bucket - 1));
+        if (typeof previous.get === "function") {
+          previous.get().then((snapshot) => {
+            if (generation !== subscriptionGeneration || !visible) return;
+            if (snapshot.exists) ingest(kind, snapshot.data());
+            readError = false;
+            ensureAnchor(kind, nowMs, generation);
+            scheduleRender();
+          }).catch((error) => {
+            if (generation === subscriptionGeneration) setReadError(error);
+          });
         }
-      });
+      } catch (error) {
+        setReadError(error);
+      }
     }
 
     function scheduleRender() {
@@ -385,10 +392,10 @@
       clearSubscriptions();
       visible = false;
       Object.values(maps).forEach((byCurrency) => CURRENCIES.forEach((currency) => byCurrency[currency].clear()));
-      Object.keys(anchors).forEach((kind) => CURRENCIES.forEach((currency) => {
-        anchors[kind][currency] = null;
-        anchorRequested[kind][currency] = null;
-      }));
+      Object.keys(anchors).forEach((kind) => {
+        CURRENCIES.forEach((currency) => { anchors[kind][currency] = null; });
+        anchorRequested[kind] = null;
+      });
       live.cryp = null;
       live.blue = null;
       readError = false;
@@ -576,7 +583,8 @@
 
   return {
     COLLECTION, KINDS, PERIODS, RETENTION_MS: history.RETENTION_MS, MAX_CHART_POINTS,
-    bucketIndex, docId, slotOf, startsNewStep, buildPointWrite, buildGapAnchorWrite, parseDocument,
+    bucketIndex, docId, combinedDocId, slotOf, startsNewStep, buildPointWrite, buildGapAnchorWrite, parseDocument,
+    parseCombinedDocument,
     selectWindow, windowAnchor, fillGaps, limitPoints, buildSeries, toPercent, periodChangePercent,
     buildModel, niceTicks, timeTicks, formatMoney, formatPercent, formatTimeSeconds, create
   };

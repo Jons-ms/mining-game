@@ -8,6 +8,22 @@ const HOUR = 3600000;
 const DAY = 86400000;
 const STEP = 5000;
 
+// The server now stores both currencies of a bucket in one document (marketHistory/h2-<hour>, d2-<day>), converting
+// the per-currency writes with functions/lib/market.js. Tests that record ticks with the old browser writer use the same
+// conversion, so the chart reads exactly what the server stores.
+const serverMarket = require('../functions/lib/market.js');
+function combineHistory(docs) {
+  const writes = serverMarket.combinedHistoryWrites(Object.entries(docs).map(([id, data]) => ({ id, data })));
+  for (const { id, data } of writes) {
+    const existing = docs[id] || {};
+    const merged = { ...existing, ...data };
+    for (const currency of ['cryp', 'blue']) {
+      if (existing[currency] || data[currency]) merged[currency] = { ...(existing[currency] || {}), ...(data[currency] || {}) };
+    }
+    docs[id] = merged;
+  }
+}
+
 test('history storage keys: hour docs hold 5 s slots, day docs hold 5 min slots', () => {
   const t = 1_700_000_000_000;
   const fine = chart.buildPointWrite('fine', 'cryp', t, 3.123456);
@@ -151,6 +167,7 @@ test('controller renders both lines and current rates from shared history, and s
   });
   await new Promise((resolve) => setImmediate(resolve));
   assert.ok(Object.keys(docs).some((id) => id.startsWith(`h-cryp-${hour}`)));
+  combineHistory(docs);
 
   const reloaded = chart.create({ document: dom, getDb: () => db });
   reloaded.setLiveRate('cryp', 3.5, now);
@@ -313,6 +330,7 @@ test('login after a break on another device: shared history, the break anchor an
   const resume = now - 120000;
   deviceB.recordTick('cryp', { previousAt: earlier + 20000, previousPrice: 2.2, now: resume, price: 2.3 });
   await new Promise((resolve) => setImmediate(resolve));
+  combineHistory(docs);
 
   // Device C: a fresh page load on another device.
   const dom = fakeDom();
@@ -371,6 +389,7 @@ test('history is stored while the Exchange page is closed, and is all there when
     const points = chart.parseDocument('fine', docs[`h-${cur}-${Math.floor(base / HOUR)}`]);
     assert.equal(points.length, ticks, `${cur}: one point per tick although the chart was never visible`);
   });
+  combineHistory(docs);
 
   controller.setVisible(true);                                             // the player opens the Exchange
   await new Promise((resolve) => setTimeout(resolve, 5));
@@ -409,5 +428,35 @@ test('rejected history writes are reported on the Exchange after three in a row 
   tick(3);
   await settle();
   assert.doesNotMatch(status(), /не записуються/, 'a successful write clears the message');
+  controller.stop();
+});
+
+test('the chart reads both currencies from one combined document per bucket (one listener, one read)', async () => {
+  const now = Date.now();
+  const hour = Math.floor(now / HOUR);
+  const start = hour * HOUR;
+  const slot = Math.floor((now - start) / 5000);
+  const docs = {
+    [`h2-${hour}`]: { start, cryp: { [`t${slot}`]: 2.5 }, blue: { [`t${slot}`]: 9.5 } },
+    [`h2-${hour - 1}`]: { start: start - HOUR, cryp: { t700: 2.4 }, blue: { t700: 9.4 } },
+    [`h-cryp-${hour}`]: { start, cur: 'cryp', [`t${slot}`]: 99 }   // the old format is not read any more
+  };
+  const listened = [];
+  const read = [];
+  const db = {
+    collection: () => ({
+      doc: (id) => ({
+        onSnapshot: (cb) => { listened.push(id); cb({ exists: id in docs, data: () => docs[id] }); return () => {}; },
+        get: async () => { read.push(id); return { exists: id in docs, data: () => docs[id] }; }
+      })
+    })
+  };
+  const controller = chart.create({ document: fakeDom(), getDb: () => db });
+  controller.setVisible(true);
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.deepEqual(listened, [`h2-${hour}`]);
+  assert.deepEqual(read, [`h2-${hour - 1}`]);
+  assert.deepEqual([...controller._maps.fine.cryp.values()].sort(), [2.4, 2.5]);
+  assert.deepEqual([...controller._maps.fine.blue.values()].sort(), [9.4, 9.5]);
   controller.stop();
 });

@@ -205,8 +205,7 @@
     lastPriceAt: 0
   };
   let marketState = { ...INITIAL_MARKET_STATE };
-  let marketRef = null;
-  let marketUnsubscribe = null;
+  let ratesUnsubscribe = null; // one listener on market/rates for both currencies
   let marketReady = false;
   const BLUE_MIN_PRICE = 4.25;
   const BLUE_MAX_PRICE = 13.75;
@@ -217,8 +216,6 @@
     lastPriceAt: 0
   };
   let blueMarketState = { ...INITIAL_BLUE_MARKET_STATE };
-  let blueMarketRef = null;
-  let blueMarketUnsubscribe = null;
   let blueMarketReady = false;
   // The chart only reads the shared history: the server (marketClock) writes every point.
   const getMarketDb = () => (window.crypFirebase && window.crypFirebase.db) || null;
@@ -288,6 +285,9 @@
 
   // ---- Server-authoritative game: every change goes through Cloud Functions. ----
   const HEARTBEAT_INTERVAL_MS = 60000;
+  // Tells the server this tab reads market/rates and the combined chart history; without it the server keeps writing
+  // the old per-currency documents for the tab (functions/lib/market-clock.js, legacyMirror).
+  const CLIENT_VERSION = 2;
   let actionBusy = false;
   let stateEpoch = 0;
   let heartbeatTimer = null;
@@ -361,7 +361,7 @@
     if (!functions || !serverReady || (document.hidden && !force) || actionBusy) return;
     const epoch = stateEpoch;
     try {
-      const response = await functions.httpsCallable("heartbeat")({});
+      const response = await functions.httpsCallable("heartbeat")({ client: CLIENT_VERSION });
       // An action finished while this request was in flight: its state is newer, keep it.
       if (epoch === stateEpoch && !actionBusy) applyServerState(response.data);
     } catch (error) {
@@ -399,9 +399,9 @@
     state.blue += totalRate("blue") * seconds;
   }
 
-  // Shared rates live on the server. market/exchangeRate (CRYP) and market/blueExchangeRate (Blue) and the chart history
-  // are written only by the scheduled Cloud Function marketClock, which moves the market on its own (every 10 s while
-  // somebody is in the game, every 5 minutes when nobody is). The browser only subscribes to the documents.
+  // Shared rates live on the server. market/rates ({ cryp, blue }: both rates in one document) and the chart history are
+  // written only by the scheduled Cloud Function marketClock, which moves the market on its own (every 10 s while
+  // somebody is in the game, every 5 minutes when nobody is). The browser only subscribes to the document.
   const PRICE_BASELINE = 1;
   let serverClockOffset = 0; // server time - device time, from the serverNow of every server response
 
@@ -435,46 +435,6 @@
     };
   }
 
-  function stopMarketSync() {
-    if (marketUnsubscribe) marketUnsubscribe();
-    marketUnsubscribe = null;
-    marketRef = null;
-    marketReady = false;
-    marketState = { ...INITIAL_MARKET_STATE };
-  }
-
-  // Read-only subscription. A missing document is created by the server on the next marketClock run.
-  async function startMarketSync(db, expectedUID) {
-    stopMarketSync();
-    if (!db) {
-      if (els.marketStatus) els.marketStatus.textContent = "Спільний курс недоступний: Firestore не підключився.";
-      return false;
-    }
-    if (expectedUID !== currentUserUID) return false;
-
-    const ref = db.collection("market").doc("exchangeRate");
-    try {
-      marketRef = ref;
-      marketUnsubscribe = ref.onSnapshot((snapshot) => {
-        if (!snapshot.exists) return;
-        marketState = normalizedMarketState(snapshot.data());
-        marketReady = true;
-        if (marketChart) marketChart.setLiveRate("cryp", marketState.price, marketState.lastPriceAt);
-        if (els.marketStatus) els.marketStatus.textContent = "";
-        renderStats();
-      }, (error) => {
-        marketReady = false;
-        console.error("Не вдалося синхронізувати спільний курс:", error);
-        if (els.marketStatus) els.marketStatus.textContent = "Спільний курс недоступний — перевір підключення.";
-      });
-      return true;
-    } catch (error) {
-      console.error("Не вдалося підключити спільний курс:", error);
-      if (els.marketStatus) els.marketStatus.textContent = "Спільний курс недоступний — перевір підключення.";
-      return false;
-    }
-  }
-
   function clampBluePrice(value) {
     const parsed = Number(value);
     if (!Number.isFinite(parsed)) return BLUE_MIN_PRICE;
@@ -493,40 +453,61 @@
     };
   }
 
-  function stopBlueMarketSync() {
-    if (blueMarketUnsubscribe) blueMarketUnsubscribe();
-    blueMarketUnsubscribe = null;
-    blueMarketRef = null;
+  function stopRatesSync() {
+    if (ratesUnsubscribe) ratesUnsubscribe();
+    ratesUnsubscribe = null;
+    marketReady = false;
+    marketState = { ...INITIAL_MARKET_STATE };
     blueMarketReady = false;
     blueMarketState = { ...INITIAL_BLUE_MARKET_STATE };
   }
 
-  async function startBlueMarketSync(db, expectedUID) {
-    stopBlueMarketSync();
+  // Each currency is applied on its own, so a missing or broken Blue field never blocks CRYP (and the reverse).
+  function applyCrypRate(data) {
+    if (!data || typeof data !== "object") return;
+    marketState = normalizedMarketState(data);
+    marketReady = true;
+    if (marketChart) marketChart.setLiveRate("cryp", marketState.price, marketState.lastPriceAt);
+    if (els.marketStatus) els.marketStatus.textContent = "";
+  }
+
+  function applyBlueRate(data) {
+    if (!data || typeof data !== "object") return;
+    blueMarketState = normalizedBlueMarketState(data);
+    blueMarketReady = true;
+    if (marketChart) marketChart.setLiveRate("blue", blueMarketState.price, blueMarketState.lastPriceAt);
+    if (els.blueMarketStatus) els.blueMarketStatus.textContent = "";
+  }
+
+  // Read-only subscription to market/rates (one document, both currencies). A missing document is created by the server
+  // on the next marketClock run.
+  async function startRatesSync(db, expectedUID) {
+    stopRatesSync();
     if (!db) {
+      if (els.marketStatus) els.marketStatus.textContent = "Спільний курс недоступний: Firestore не підключився.";
       if (els.blueMarketStatus) els.blueMarketStatus.textContent = "Спільний курс Blue недоступний: Firestore не підключився.";
       return false;
     }
     if (expectedUID !== currentUserUID) return false;
 
-    const ref = db.collection("market").doc("blueExchangeRate");
     try {
-      blueMarketRef = ref;
-      blueMarketUnsubscribe = ref.onSnapshot((snapshot) => {
+      ratesUnsubscribe = db.collection("market").doc("rates").onSnapshot((snapshot) => {
         if (!snapshot.exists) return;
-        blueMarketState = normalizedBlueMarketState(snapshot.data());
-        blueMarketReady = true;
-        if (marketChart) marketChart.setLiveRate("blue", blueMarketState.price, blueMarketState.lastPriceAt);
-        if (els.blueMarketStatus) els.blueMarketStatus.textContent = "";
+        const data = snapshot.data() || {};
+        applyCrypRate(data.cryp);
+        applyBlueRate(data.blue);
         renderStats();
       }, (error) => {
+        marketReady = false;
         blueMarketReady = false;
-        console.error("Не вдалося синхронізувати спільний курс Blue:", error);
+        console.error("Не вдалося синхронізувати спільний курс:", error);
+        if (els.marketStatus) els.marketStatus.textContent = "Спільний курс недоступний — перевір підключення.";
         if (els.blueMarketStatus) els.blueMarketStatus.textContent = "Курс Blue недоступний — перевір підключення.";
       });
       return true;
     } catch (error) {
-      console.error("Не вдалося підключити спільний курс Blue:", error);
+      console.error("Не вдалося підключити спільний курс:", error);
+      if (els.marketStatus) els.marketStatus.textContent = "Спільний курс недоступний — перевір підключення.";
       if (els.blueMarketStatus) els.blueMarketStatus.textContent = "Курс Blue недоступний — перевір підключення.";
       return false;
     }
@@ -1254,8 +1235,7 @@
       const version = ++authStateVersion;
       const isStale = () => version !== authStateVersion || !user || currentUserUID !== user.uid;
 
-      stopMarketSync();
-      stopBlueMarketSync();
+      stopRatesSync();
       if (marketChart) marketChart.stop();
       stopPodiumSync();
       if (window.CrypBank) window.CrypBank.stop();
@@ -1280,7 +1260,7 @@
         const functions = firebase.functions;
         if (!functions) throw new Error("Cloud Functions недоступні");
         // The server creates the player (490 UAH) or returns the saved one. The browser sends nothing about progress.
-        const init = await functions.httpsCallable("initPlayer")({});
+        const init = await functions.httpsCallable("initPlayer")({ client: CLIENT_VERSION });
         // Signed out or switched account while initPlayer was pending: this callback has started nothing yet,
         // so it just stops here without applying the old player's state.
         if (isStale()) return;
@@ -1288,8 +1268,8 @@
         serverReady = true;
         startHeartbeat();
 
-        // Independent shared rates start in parallel; a Blue failure never blocks CRYP or the game.
-        await Promise.all([startMarketSync(db, user.uid), startBlueMarketSync(db, user.uid)]);
+        // Both shared rates come from one document; a broken Blue rate never blocks CRYP or the game.
+        await startRatesSync(db, user.uid);
         // The newer callback has already stopped the heartbeat and syncs it found running when it began
         // (and the rate syncs check the UID themselves); a stale callback must not start or show anything more.
         if (isStale()) return;

@@ -143,8 +143,7 @@ function createGame({ firebase = null } = {}) {
       normalizedMarketState,
       normalizedBlueMarketState,
       clampBluePrice,
-      startMarketSync,
-      startBlueMarketSync,
+      startRatesSync,
       getServerClockOffset: () => serverClockOffset,
       money,
       setTargetSlotIndex: (value) => { targetSlotIndex = value; },
@@ -166,6 +165,7 @@ function createGame({ firebase = null } = {}) {
         marketReady = ready;
       },
       getBlueMarket: () => ({ ...blueMarketState, ready: blueMarketReady }),
+      getCrypMarket: () => ({ ...marketState, ready: marketReady }),
       setPodiumEntries: (entries) => { podiumEntries = entries; },
       renderPodium,
       setRenderNoop: () => { render = () => {}; save = () => {}; },
@@ -250,37 +250,59 @@ function readOnly(database) {
   return writes;
 }
 
-test('both rates come from their own server-written documents; the browser only reads them', async () => {
+test('both rates come from one server-written document (market/rates); the browser only reads it', async () => {
   const { api } = createGame();
   const { api: otherDevice } = createGame();
   const now = api.gameNow();
+  const crypRate = { price: 3, trendDirection: 1, trendTicksLeft: 2, lastPriceAt: now - 1000 };
   const { database, documents } = makeDatabase({
-    'market/exchangeRate': { price: 3, trendDirection: 1, trendTicksLeft: 2, lastPriceAt: now - 1000 },
-    'market/blueExchangeRate': { price: 4.25, trendDirection: 0, trendTicksLeft: 0, lastPriceAt: now - 1000 }
+    'market/rates': { cryp: crypRate, blue: { price: 4.25, trendDirection: 0, trendTicksLeft: 0, lastPriceAt: now - 1000 } }
   });
   const writes = readOnly(database);
+  const listeners = [];
+  const collection = database.collection.bind(database);
+  database.collection = (name) => {
+    const handle = collection(name);
+    const doc = handle.doc.bind(handle);
+    handle.doc = (id) => {
+      const ref = doc(id);
+      const onSnapshot = ref.onSnapshot;
+      ref.onSnapshot = (callback) => { listeners.push(ref.path); return onSnapshot(callback); };
+      return ref;
+    };
+    return handle;
+  };
   api.setUID('synthetic-test-user');
   api.setDatabase(database);
   otherDevice.setUID('synthetic-other-device');
 
-  await api.startMarketSync(database, 'synthetic-test-user');
-  await api.startBlueMarketSync(database, 'synthetic-test-user');
-  await otherDevice.startBlueMarketSync(database, 'synthetic-other-device');
+  await api.startRatesSync(database, 'synthetic-test-user');
+  await otherDevice.startRatesSync(database, 'synthetic-other-device');
+  assert.deepEqual(listeners, ['market/rates', 'market/rates'], 'one listener per tab for both rates');
   assert.equal(api.getBlueMarket().price, 4.25);
   assert.equal(api.getBlueMarket().ready, true);
+  assert.equal(api.getCrypMarket().price, 3);
+  assert.equal(api.getCrypMarket().ready, true);
 
   // The server moves Blue: every signed-in client receives the same rate.
-  await database.collection('market').doc('blueExchangeRate').serverSet({ price: 4.4, trendDirection: 1, trendTicksLeft: 3, lastPriceAt: now });
+  await database.collection('market').doc('rates').serverSet({ cryp: crypRate, blue: { price: 4.4, trendDirection: 1, trendTicksLeft: 3, lastPriceAt: now } });
   assert.equal(api.getBlueMarket().price, 4.4);
   assert.equal(otherDevice.getBlueMarket().price, 4.4);
-  assert.equal(documents['market/exchangeRate'].price, 3, 'CRYP is untouched by a Blue step');
+  assert.equal(api.getCrypMarket().price, 3, 'CRYP is untouched by a Blue step');
+  assert.equal(documents['market/rates'].cryp.price, 3);
   assert.deepEqual(writes, [], 'no rate or history write from the browser');
+
+  // A broken Blue field never blocks CRYP.
+  await database.collection('market').doc('rates').serverSet({ cryp: { ...crypRate, price: 3.5 }, blue: null });
+  assert.equal(api.getCrypMarket().price, 3.5);
+  assert.equal(api.getBlueMarket().price, 4.4, 'Blue keeps its last good rate');
 
   // A missing document is not created by the browser (the server creates it on the next marketClock run).
   const empty = makeDatabase();
   const emptyWrites = readOnly(empty.database);
-  await api.startBlueMarketSync(empty.database, 'synthetic-test-user');
+  await api.startRatesSync(empty.database, 'synthetic-test-user');
   assert.equal(api.getBlueMarket().ready, false);
+  assert.equal(api.getCrypMarket().ready, false);
   assert.deepEqual(emptyWrites, []);
   assert.equal(api.clampBluePrice(1), 4.25);
   assert.equal(api.clampBluePrice(99), 13.75);
@@ -393,15 +415,15 @@ test('after sign-out and a new sign-in the chart is re-armed on the open Exchang
   api.setDatabase(database);
 
   api.showPage('exchange');
-  assert.equal(historyListeners, 2, 'one live listener per currency on the current hour while the Exchange is open');
+  assert.equal(historyListeners, 1, 'one live listener (both currencies) on the current hour while the Exchange is open');
   api.stopChart();                       // what onAuthStateChanged does on every sign-out / sign-in
   api.syncChartVisibility();             // what the game now does at the end of a sign-in
-  assert.equal(historyListeners, 4, 'the shared history is loaded again after the new sign-in');
+  assert.equal(historyListeners, 2, 'the shared history is loaded again after the new sign-in');
 
   api.showPage('farm');
   api.stopChart();
   api.syncChartVisibility();
-  assert.equal(historyListeners, 4, 'no history reads while another page is open');
+  assert.equal(historyListeners, 2, 'no history reads while another page is open');
 });
 
 // ---------------------------------------------------------------------------------------------
