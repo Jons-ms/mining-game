@@ -7,9 +7,8 @@
  * market-history.js), carried over unchanged: one step every 5 seconds, multi-step trends of 4–10 steps, CRYP 0.25–7 UAH
  * (starts at 1), Blue 4.25–13.75 UAH (starts at 4.25). The rate still moves only while somebody plays: a step happens when
  * a client asks for it (marketTick) and at least 5 s of SERVER time have passed since the previous one. One step per
- * call. Besides that, the scheduled function marketCatchUp (advanceMarket below) keeps the market running when nobody
- * is playing: it replays every missed 5-second step (at most MAX_CATCH_UP_STEPS, 24 h), so the rate and the chart
- * history have no idle gaps. Do not change the numbers without the owner's approval.
+ * call. When nobody is online, the scheduled function marketIdleTick (tickIdleMarket below) makes one step per
+ * 5 minutes, except 01:00–07:00 Kyiv time, when it writes nothing. Do not change the numbers without the owner's approval.
  */
 
 const PRICE_UPDATE_INTERVAL = 5000;
@@ -160,7 +159,7 @@ function historyWrites(currency, tick) {
  *  - historyWrites: [{ id, data }] to merge into marketHistory.
  * Nothing is written when no rate is due, so an early or repeated call costs only the reads.
  */
-function tickMarket(stored, nowMs, random = Math.random) {
+function tickMarket(stored, nowMs, random = Math.random, interval = PRICE_UPDATE_INTERVAL) {
   const rates = {};
   const rateWrites = {};
   const history = [];
@@ -172,7 +171,7 @@ function tickMarket(stored, nowMs, random = Math.random) {
       continue;
     }
     const previous = normalizeRate(currency, data, nowMs);
-    if (nowMs - previous.lastPriceAt < PRICE_UPDATE_INTERVAL) {
+    if (nowMs - previous.lastPriceAt < interval) {
       rates[currency] = previous;
       continue;
     }
@@ -186,56 +185,33 @@ function tickMarket(stored, nowMs, random = Math.random) {
   return { rates, rateWrites, historyWrites: history };
 }
 
-// Steps replayed by one catch-up call at most (24 h). A longer outage leaves a gap before that window.
-const MAX_CATCH_UP_STEPS = 17280;
+// ---- Idle schedule (nobody online) ----
+// While players are online their clients step the market every 5 s (tickMarket). When nobody is, the scheduled function
+// marketIdleTick makes one step per 5 minutes, and none in the quiet hours (saves Firestore quota).
+const IDLE_STEP_INTERVAL = 270000; // a scheduled step is due when the last step is older than 4.5 min (cron every 5 min)
+const QUIET_TIME_ZONE = "Europe/Kyiv";
+const QUIET_FROM_HOUR = 1; // quiet from 01:00 …
+const QUIET_TO_HOUR = 7;   // … until 07:00 (exclusive)
 
-/*
- * Server-side catch-up: advances each rate by every whole 5-second step that has passed since its last step, so the
- * market (and the chart) keeps moving while nobody is online. Steps sit on the grid lastPriceAt + 5 s × k and the last one
- * is never later than nowMs. Returns the same shape as tickMarket, except that historyWrites are merged to one
- * { id, data } per history document (a minute of steps is a handful of writes, not hundreds).
- */
-function advanceMarket(stored, nowMs, random = Math.random, maxSteps = MAX_CATCH_UP_STEPS) {
-  const rates = {};
-  const rateWrites = {};
-  const merged = new Map();
-  for (const currency of CURRENCIES) {
-    const data = stored && stored[currency];
-    if (!data) {
-      rates[currency] = initialRate(currency, nowMs);
-      rateWrites[currency] = rates[currency];
-      continue;
-    }
-    const previous = normalizeRate(currency, data, nowMs);
-    const due = Math.floor((nowMs - previous.lastPriceAt) / PRICE_UPDATE_INTERVAL);
-    if (due < 1) {
-      rates[currency] = previous;
-      continue;
-    }
-    const steps = Math.min(due, maxSteps);
-    const start = previous.lastPriceAt + (due - steps) * PRICE_UPDATE_INTERVAL;
-    let current = previous;
-    for (let k = 1; k <= steps; k += 1) {
-      const at = start + k * PRICE_UPDATE_INTERVAL;
-      const next = { ...RATES[currency].next(current, random), lastPriceAt: at };
-      historyWrites(currency, {
-        previousAt: k === 1 ? previous.lastPriceAt : at - PRICE_UPDATE_INTERVAL,
-        previousPrice: current.price, now: at, price: next.price
-      }).forEach((write) => {
-        const existing = merged.get(write.id);
-        if (existing) Object.assign(existing, write.data);
-        else merged.set(write.id, { ...write.data });
-      });
-      current = next;
-    }
-    rates[currency] = current;
-    rateWrites[currency] = current;
-  }
-  return { rates, rateWrites, historyWrites: [...merged].map(([id, data]) => ({ id, data })) };
+function localHour(nowMs, timeZone = QUIET_TIME_ZONE) {
+  const parts = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", hourCycle: "h23", timeZone }).formatToParts(new Date(nowMs));
+  return Number(parts.find((part) => part.type === "hour").value);
+}
+
+function isQuietHour(nowMs) {
+  const hour = localHour(nowMs);
+  return hour >= QUIET_FROM_HOUR && hour < QUIET_TO_HOUR;
+}
+
+// One scheduled step: nothing in the quiet hours; otherwise a step only if the market has stood still for 4.5 min
+// (so it never adds to the steps online players already make). Same result shape as tickMarket.
+function tickIdleMarket(stored, nowMs, random = Math.random) {
+  if (isQuietHour(nowMs)) return { rates: {}, rateWrites: {}, historyWrites: [] };
+  return tickMarket(stored, nowMs, random, IDLE_STEP_INTERVAL);
 }
 
 module.exports = {
-  MAX_CATCH_UP_STEPS, advanceMarket,
+  IDLE_STEP_INTERVAL, isQuietHour, tickIdleMarket,
   PRICE_UPDATE_INTERVAL, RATES, CURRENCIES, HISTORY_COLLECTION, RETENTION_MS, KINDS,
   nextCrypPrice, nextBluePrice, normalizeRate, initialRate, startsNewStep, pointWrite, gapAnchorWrite, historyWrites,
   tickMarket

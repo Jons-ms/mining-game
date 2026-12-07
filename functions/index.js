@@ -7,7 +7,7 @@
  * Free-quota design: one read + one write per call; no realtime listeners on the player document;
  * ignored/no-op heartbeats cost no write; the Podium is one scheduled job per hour and one document.
  * The shared rates (market/exchangeRate, market/blueExchangeRate) and their chart history (marketHistory) are written
- * only here, by `marketTick` and the scheduled `marketCatchUp` (lib/market.js); the browser can read them but never write them.
+ * only here, by `marketTick` and the scheduled `marketIdleTick` (lib/market.js); the browser can read them but never write them.
  */
 const { onCall, HttpsError } = require("firebase-functions/v2/https");
 const { onSchedule } = require("firebase-functions/v2/scheduler");
@@ -190,7 +190,7 @@ exports.openBankAccount = onCall(async (request) => {
 // Shared rates. The server decides everything (its own clock, the random move, the chart history points). Two callers:
 //  - marketTick: a player's client asks for the next step about every 5 s while it is open; at most one step per 5 s
 //    whoever calls, and a call that is too early only reads the two rate documents and writes nothing;
-//  - marketCatchUp (scheduled, below): replays every missed 5-second step, so the market runs while nobody plays.
+//  - marketIdleTick (scheduled, below): one step per 5 min while nobody plays, none from 01:00 to 07:00.
 // One transaction: read both rate documents, let `step` (tickMarket or advanceMarket) decide, write the result.
 async function runMarketStep(step) {
   const refs = Object.fromEntries(market.CURRENCIES.map((currency) =>
@@ -226,10 +226,11 @@ exports.marketTick = onCall(async (request) => {
   }
 });
 
-// The market also runs while nobody is playing: once a minute the server replays every missed 5-second step for both
-// rates and writes the chart history for them, so the rate and the graph have no idle gaps.
-exports.marketCatchUp = onSchedule({ schedule: "* * * * *", timeZone: "Europe/Kyiv", retryCount: 0 }, async () => {
-  await runMarketStep(market.advanceMarket);
+// The market also runs while nobody is playing: once per 5 minutes the server makes one step for both rates (and the
+// chart point for it), unless a player's client has moved the market in the last 4.5 min, and never between 01:00 and
+// 07:00 Kyiv time (saves Firestore quota; the chart holds the last rate through the night).
+exports.marketIdleTick = onSchedule({ schedule: "*/5 * * * *", timeZone: "Europe/Kyiv", retryCount: 0 }, async () => {
+  await runMarketStep(market.tickIdleMarket);
 });
 
 // Hourly Podium snapshot (logic in lib/podium.js, shared with the migration script).

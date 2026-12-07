@@ -117,23 +117,25 @@ test("history: the first step after a break also stores the held rate at the sta
   assert.equal(market.gapAnchorWrite("fine", "cryp", { previousAt: now - 10000, previousPrice: 3, now }), null);
 });
 
-test("advanceMarket replays every missed 5 s step on the grid, never past now, and merges history per document", () => {
-  const stored = { cryp: { price: 2, trendDirection: 1, trendTicksLeft: 50, lastPriceAt: 1000 },
-    blue: { price: 6, trendDirection: -1, trendTicksLeft: 50, lastPriceAt: 1000 } };
-  const result = market.advanceMarket(stored, 1000 + 12 * 5000 + 4999, sequence(0.5));
-  assert.equal(result.rates.cryp.lastPriceAt, 1000 + 12 * 5000);
-  assert.ok(result.rates.cryp.price > 2 && result.rates.blue.price < 6, "trends continue step after step");
-  const ids = result.historyWrites.map((write) => write.id);
-  assert.equal(new Set(ids).size, ids.length, "one write per history document");
-  const fine = result.historyWrites.find((write) => write.id.startsWith("h-cryp-"));
-  assert.equal(Object.keys(fine.data).filter((key) => /^t\d+$/.test(key)).length, 12);
-  assert.deepEqual(market.advanceMarket(stored, 1000 + 4999, sequence(0.5)).rateWrites, {}, "nothing is due yet");
+test("quiet hours are 01:00–07:00 Kyiv time (winter UTC+2, summer UTC+3)", () => {
+  const at = (iso) => market.isQuietHour(Date.parse(iso));
+  assert.equal(at("2026-12-01T22:59:00Z"), false, "00:59");
+  assert.equal(at("2026-12-01T23:00:00Z"), true, "01:00");
+  assert.equal(at("2026-12-02T04:59:00Z"), true, "06:59");
+  assert.equal(at("2026-12-02T05:00:00Z"), false, "07:00");
+  assert.equal(at("2026-07-01T21:30:00Z"), false, "00:30 in summer");
+  assert.equal(at("2026-07-01T22:00:00Z"), true, "01:00 in summer");
 });
 
-test("advanceMarket replays at most maxSteps, ending at the latest step, and creates missing rates", () => {
-  const stored = { cryp: { price: 2, trendDirection: 1, trendTicksLeft: 5, lastPriceAt: 1000 },
-    blue: { price: 6, trendDirection: -1, trendTicksLeft: 5, lastPriceAt: 1000 } };
-  const result = market.advanceMarket(stored, 1000 + 100 * 5000, sequence(0.5), 10);
-  assert.equal(result.rates.cryp.lastPriceAt, 1000 + 100 * 5000);
-  assert.equal(market.advanceMarket({}, 5000).rates.cryp.price, 1);
+test("tickIdleMarket steps only after 4.5 min of stillness and never in the quiet hours", () => {
+  const day = Date.UTC(2026, 11, 2, 10, 0, 0);
+  const stored = { cryp: { price: 2, trendDirection: 1, trendTicksLeft: 5, lastPriceAt: day },
+    blue: { price: 6, trendDirection: -1, trendTicksLeft: 5, lastPriceAt: day } };
+  assert.deepEqual(market.tickIdleMarket(stored, day + 269999, sequence(0.5)).rateWrites, {});
+  assert.deepEqual(Object.keys(market.tickIdleMarket(stored, day + 270000, sequence(0.5)).rateWrites).sort(), ["blue", "cryp"]);
+  const night = Date.UTC(2026, 11, 2, 0, 0, 0); // 02:00 Kyiv
+  const old = { cryp: { ...stored.cryp, lastPriceAt: night - 3600000 }, blue: { ...stored.blue, lastPriceAt: night - 3600000 } };
+  const result = market.tickIdleMarket(old, night, sequence(0.5));
+  assert.deepEqual(result.rateWrites, {});
+  assert.deepEqual(result.historyWrites, []);
 });
