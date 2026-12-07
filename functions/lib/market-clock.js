@@ -15,6 +15,11 @@ const market = require("./market.js");
 const ONLINE_WINDOW_MS = 150000; // heartbeats come every 60 s while the game is visible; allow for one late one
 const LIVE_BUDGET_MS = 55000;    // a live run stops starting steps after this, before the next minute's run begins
 const STEP_MARGIN_MS = 50;       // wait a little past the 10 s mark so the step is surely due
+// Old-format mirror (market/exchangeRate, market/blueExchangeRate, marketHistory/h-cryp-…): a tab still running the old
+// game.js reads only those documents, and marks itself by sending heartbeats without { client: 2 } (presence.lastLegacyAt).
+// While such a tab is in the game the live steps also write the old documents; when nobody is online, the idle steps keep
+// writing them for a day after the last such heartbeat, so a hidden old tab still shows the real rate and chart.
+const LEGACY_IDLE_WINDOW_MS = 24 * 3600000;
 
 // Overridable by tests (the real run sleeps for real).
 const defaults = {
@@ -27,8 +32,15 @@ function isOnline(presence, nowMs) {
   return Number.isFinite(last) && last > 0 && nowMs - last <= ONLINE_WINDOW_MS;
 }
 
+// Whether this step must also write the old-format documents (see LEGACY_IDLE_WINDOW_MS).
+function legacyMirror(presence, nowMs, live) {
+  const last = Number(presence && presence.lastLegacyAt);
+  if (!Number.isFinite(last) || last <= 0) return false;
+  return nowMs - last <= (live ? ONLINE_WINDOW_MS : LEGACY_IDLE_WINDOW_MS);
+}
+
 /*
- * deps: { runStep(stepFn) -> { rates }, readPresence() -> data|undefined, now(), sleep(ms), budgetMs }
+ * deps: { runStep(stepFn, { legacy }) -> { rates }, readPresence() -> data|undefined, now(), sleep(ms), budgetMs }
  * Returns { mode: "live" | "idle", steps } (steps = runs of the live step function, for tests and logs).
  */
 async function runMarketClock(deps) {
@@ -38,12 +50,12 @@ async function runMarketClock(deps) {
   const started = now();
   const presence = await deps.readPresence();
   if (!isOnline(presence, started)) {
-    await deps.runStep(market.tickIdleMarket);
+    await deps.runStep(market.tickIdleMarket, { legacy: legacyMirror(presence, started, false) });
     return { mode: "idle", steps: 0 };
   }
   let steps = 0;
   while (now() - started < budgetMs) {
-    const result = await deps.runStep(market.tickMarket);
+    const result = await deps.runStep(market.tickMarket, { legacy: legacyMirror(presence, now(), true) });
     steps += 1;
     const times = market.CURRENCIES
       .map((currency) => Number(result && result.rates && result.rates[currency] && result.rates[currency].lastPriceAt))
@@ -57,11 +69,22 @@ async function runMarketClock(deps) {
 }
 
 // Presence is written at most this often, however many players send heartbeats (one shared document).
+// `legacy`: the request came from the old game.js (see LEGACY_IDLE_WINDOW_MS); lastLegacyAt follows the same 30 s rule.
 const PRESENCE_WRITE_EVERY_MS = 30000;
-function presenceUpdate(presence, nowMs) {
+function presenceUpdate(presence, nowMs, legacy = false) {
+  const fresh = (value) => Number.isFinite(value) && nowMs - value < PRESENCE_WRITE_EVERY_MS && value <= nowMs;
   const last = Number(presence && presence.lastPlayerAt);
-  if (Number.isFinite(last) && nowMs - last < PRESENCE_WRITE_EVERY_MS && last <= nowMs) return null;
-  return { lastPlayerAt: nowMs };
+  const lastLegacy = Number(presence && presence.lastLegacyAt);
+  const needPlayer = !fresh(last);
+  const needLegacy = legacy && !fresh(lastLegacy);
+  if (!needPlayer && !needLegacy) return null;
+  const update = { lastPlayerAt: needPlayer ? nowMs : last };
+  const legacyAt = needLegacy ? nowMs : lastLegacy;
+  if (Number.isFinite(legacyAt) && legacyAt > 0) update.lastLegacyAt = legacyAt;
+  return update;
 }
 
-module.exports = { ONLINE_WINDOW_MS, LIVE_BUDGET_MS, PRESENCE_WRITE_EVERY_MS, defaults, isOnline, runMarketClock, presenceUpdate };
+module.exports = {
+  ONLINE_WINDOW_MS, LIVE_BUDGET_MS, PRESENCE_WRITE_EVERY_MS, LEGACY_IDLE_WINDOW_MS, defaults,
+  isOnline, legacyMirror, runMarketClock, presenceUpdate
+};

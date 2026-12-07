@@ -4,11 +4,13 @@ const assert = require("node:assert/strict");
 const test = require("node:test");
 const { buildPodiumSnapshot } = require("../lib/podium.js");
 
-function fakeDb({ players, cryp, blue }) {
+// `combined`: market/rates ({ cryp: {...}, blue: {...} }); `cryp` / `blue`: the old per-currency documents.
+function fakeDb({ players, cryp, blue, combined }) {
   const writes = [];
+  const market = { rates: combined, exchangeRate: cryp, blueExchangeRate: blue };
   const doc = (collection, id) => ({
     get: async () => {
-      const data = collection === "market" ? (id === "exchangeRate" ? cryp : blue) : undefined;
+      const data = collection === "market" ? market[id] : undefined;
       return { exists: data !== undefined, data: () => data };
     },
     set: async (value) => { writes.push({ path: `${collection}/${id}`, value }); }
@@ -51,4 +53,15 @@ test("missing rate documents fall back to the start rates instead of failing", a
   await buildPodiumSnapshot(db, { serverTimestamp: () => 0 });
   assert.deepEqual(db.writes[0].value.rates, { cryp: 0.25, blue: 4.25 });
   assert.equal(db.writes[0].value.entries[0].totalCapital, 1);
+});
+
+test("the combined rate document market/rates is used when it exists (and the old documents are then ignored)", async () => {
+  const db = fakeDb({
+    players: [{ id: "a", data: { playerName: "Alpha", cash: 0, cryp: 4, blue: 1 } }],
+    cryp: { price: 99 }, blue: { price: 99 },
+    combined: { cryp: { price: 2, lastPriceAt: 1 }, blue: { price: 10, lastPriceAt: 1 } }
+  });
+  await buildPodiumSnapshot(db, { serverTimestamp: () => 0 });
+  assert.deepEqual(db.writes[0].value.rates, { cryp: 2, blue: 10 });
+  assert.equal(db.writes[0].value.entries[0].totalCapital, 18);
 });
