@@ -6,8 +6,11 @@
  *
  * Free-quota design: one read + one write per call; no realtime listeners on the player document;
  * ignored/no-op heartbeats cost no write; the Podium is one scheduled job per hour and one document.
- * The shared rates (market/exchangeRate, market/blueExchangeRate) and their chart history (marketHistory) are written
- * only here, by the scheduled `marketClock` (and `marketTick` for old tabs) (lib/market.js); the browser can read them but never write them.
+ * The shared rates (market/rates: both currencies in one document) and their chart history (marketHistory/h2-…, d2-…: both
+ * currencies per document) are written only here, by the scheduled `marketClock` (and `marketTick` for old tabs) (lib/market.js);
+ * the browser can read them but never write them. The old per-currency documents (market/exchangeRate,
+ * market/blueExchangeRate, marketHistory/h-cryp-…) are still written while a tab with the old game.js is around
+ * (lib/market-clock.js, legacyMirror), so such a tab keeps showing the real rate until it is reloaded.
  */
 const { onCall, HttpsError } = require("firebase-functions/v2/https");
 const { onSchedule } = require("firebase-functions/v2/scheduler");
@@ -67,25 +70,43 @@ function storedDoc(state) {
   return { ...state, serverManaged: true, schema: 2, updatedAt: FieldValue.serverTimestamp() };
 }
 
+const combinedRatesRef = () => getDb().collection("market").doc(market.COMBINED_RATES_DOC_ID);
+const legacyRateRef = (currency) => getDb().collection("market").doc(market.RATES[currency].docId);
+
+// The stored rates ({ cryp, blue } raw data) from market/rates; until that document exists (the first market step after
+// this version is deployed creates it), from the old per-currency documents. `get` is transaction.get or ref.get().
+async function readStoredRates(get) {
+  const combined = await get(combinedRatesRef());
+  if (combined.exists) return { stored: market.storedFromCombined(combined.data()), combinedExists: true };
+  const snapshots = await Promise.all(market.CURRENCIES.map((currency) => get(legacyRateRef(currency))));
+  const stored = {};
+  market.CURRENCIES.forEach((currency, index) => {
+    if (snapshots[index].exists) stored[currency] = snapshots[index].data();
+  });
+  return { stored, combinedExists: false };
+}
+
 async function readRates(transaction) {
-  const [cryp, blue] = await Promise.all([
-    transaction.get(getDb().collection("market").doc("exchangeRate")),
-    transaction.get(getDb().collection("market").doc("blueExchangeRate"))
-  ]);
+  const { stored } = await readStoredRates((ref) => transaction.get(ref));
   return {
-    cryp: cryp.exists ? Number(cryp.data().price) : NaN,
-    blue: blue.exists ? Number(blue.data().price) : NaN
+    cryp: stored.cryp ? Number(stored.cryp.price) : NaN,
+    blue: stored.blue ? Number(stored.blue.price) : NaN
   };
+}
+
+// The new game.js sends { client: 2 } with initPlayer and heartbeat; anything else is a tab running the old game.js.
+function isLegacyClient(request) {
+  return !(request.data && Number(request.data.client) >= 2);
 }
 
 // Tells the market clock that somebody is in the game (market/presence). One shared document, written at most once per
 // 30 s however many players send heartbeats. Best effort: a failure here never fails the player's own request.
-async function notePlayerOnline() {
+async function notePlayerOnline(legacy) {
   try {
     const ref = getDb().collection("market").doc("presence");
     await getDb().runTransaction(async (transaction) => {
       const snapshot = await transaction.get(ref);
-      const update = marketClock.presenceUpdate(snapshot.exists ? snapshot.data() : undefined, Date.now());
+      const update = marketClock.presenceUpdate(snapshot.exists ? snapshot.data() : undefined, Date.now(), legacy);
       if (update) transaction.set(ref, update);
     });
   } catch (error) {
@@ -122,7 +143,7 @@ exports.initPlayer = onCall(async (request) => {
       transaction.set(ref, storedDoc(state), { merge: true });
       return state;
     });
-    await notePlayerOnline();
+    await notePlayerOnline(isLegacyClient(request));
     return { state: publicState(result), serverNow: Date.now() };
   } catch (error) {
     throw wrap(error);
@@ -168,7 +189,7 @@ exports.heartbeat = onCall(async (request) => {
       if (beat.changed) transaction.set(ref, storedDoc(beat.state));
       return beat.state;
     });
-    await notePlayerOnline();
+    await notePlayerOnline(isLegacyClient(request));
     return { state: publicState(result), serverNow: Date.now() };
   } catch (error) {
     throw wrap(error);
@@ -209,31 +230,61 @@ exports.openBankAccount = onCall(async (request) => {
 //  - marketClock (scheduled, below): the only driver of the market;
 //  - marketTick: kept only for browser tabs still running an older game.js (they asked for steps themselves); at most
 //    one step per 10 s whoever calls, and a call that is too early only reads the two rate documents and writes nothing.
-// One transaction: read both rate documents, let `step` (tickMarket or advanceMarket) decide, write the result.
-async function runMarketStep(step) {
-  const refs = Object.fromEntries(market.CURRENCIES.map((currency) =>
-    [currency, getDb().collection("market").doc(market.RATES[currency].docId)]));
-  return getDb().runTransaction(async (transaction) => {
-    const snapshots = await Promise.all(market.CURRENCIES.map((currency) => transaction.get(refs[currency])));
-    const stored = {};
-    market.CURRENCIES.forEach((currency, index) => {
-      if (snapshots[index].exists) stored[currency] = snapshots[index].data();
-    });
+// One transaction: read the rates (one document), let `step` (tickMarket or tickIdleMarket) decide, write the result:
+// market/rates and the combined history documents, plus the old per-currency documents when `legacy` is set.
+// The first step after this version is deployed creates market/rates from the old documents (same prices and trends) and
+// then copies the chart history of the last 3 days into the combined documents, so the chart loses nothing.
+async function runMarketStep(step, options = {}) {
+  const history = (id) => getDb().collection(market.HISTORY_COLLECTION).doc(id);
+  const result = await getDb().runTransaction(async (transaction) => {
+    const { stored, combinedExists } = await readStoredRates((ref) => transaction.get(ref));
     const outcome = step(stored, Date.now(), Math.random);
-    for (const [currency, rate] of Object.entries(outcome.rateWrites)) {
-      transaction.set(refs[currency], { ...rate, updatedAt: FieldValue.serverTimestamp() });
+    const advanced = Object.keys(outcome.rateWrites);
+    const combined = market.combinedRates(outcome.rates);
+    const created = !combinedExists && Boolean(combined);
+    if (combined && (advanced.length || created)) {
+      transaction.set(combinedRatesRef(), { ...combined, updatedAt: FieldValue.serverTimestamp() });
     }
-    for (const write of outcome.historyWrites) {
-      transaction.set(getDb().collection(market.HISTORY_COLLECTION).doc(write.id), write.data, { merge: true });
+    for (const write of market.combinedHistoryWrites(outcome.historyWrites)) {
+      transaction.set(history(write.id), write.data, { merge: true });
     }
-    return { rates: outcome.rates, advanced: Object.keys(outcome.rateWrites) };
+    if (options.legacy) {
+      for (const [currency, rate] of Object.entries(outcome.rateWrites)) {
+        transaction.set(legacyRateRef(currency), { ...rate, updatedAt: FieldValue.serverTimestamp() });
+      }
+      for (const write of outcome.historyWrites) transaction.set(history(write.id), write.data, { merge: true });
+    }
+    return { rates: outcome.rates, advanced, created };
   });
+  if (result.created) await copyLegacyHistory();
+  return result;
+}
+
+// One-time copy of the old per-currency chart history (last 3 days) into the combined documents. Merges, so it never
+// removes a point; repeating it changes nothing. A failure only leaves older chart points out (logged).
+async function copyLegacyHistory() {
+  try {
+    const since = Date.now() - market.RETENTION_MS - 86400000;
+    const snapshot = await getDb().collection(market.HISTORY_COLLECTION).where("start", ">=", since).get();
+    const writes = market.combinedHistoryWrites(snapshot.docs.map((doc) => ({ id: doc.id, data: doc.data() })));
+    for (let index = 0; index < writes.length; index += 400) {
+      const batch = getDb().batch();
+      for (const write of writes.slice(index, index + 400)) {
+        batch.set(getDb().collection(market.HISTORY_COLLECTION).doc(write.id), write.data, { merge: true });
+      }
+      await batch.commit();
+    }
+    console.info(`chart history copied into ${writes.length} combined documents`);
+  } catch (error) {
+    console.error("chart history not copied:", errorCode(error) || error);
+  }
 }
 
 exports.marketTick = onCall(async (request) => {
   requireUid(request);
   try {
-    const result = await runMarketStep(market.tickMarket);
+    // Only an old tab calls this, and it reads only the old documents.
+    const result = await runMarketStep(market.tickMarket, { legacy: true });
     const rates = {};
     for (const currency of market.CURRENCIES) {
       rates[currency] = { price: result.rates[currency].price, lastPriceAt: result.rates[currency].lastPriceAt };
@@ -250,7 +301,7 @@ exports.marketClock = onSchedule(
   { schedule: "* * * * *", timeZone: "Europe/Kyiv", retryCount: 0, timeoutSeconds: 90 },
   async () => {
     await marketClock.runMarketClock({
-      runStep: runMarketStep,
+      runStep: (step, options) => runMarketStep(step, options),
       readPresence: async () => {
         const snapshot = await getDb().collection("market").doc("presence").get();
         return snapshot.exists ? snapshot.data() : undefined;
@@ -263,9 +314,10 @@ exports.marketClock = onSchedule(
 const buildPodiumSnapshot = () => podium.buildPodiumSnapshot(getDb(), FieldValue);
 exports.buildPodiumSnapshot = buildPodiumSnapshot;
 
-// Crontab form: every hour at :00. The Firebase CLI writes these values into the Cloud Scheduler job on every deploy,
-// so the schedule must be set here, not in the console. retryCount must stay an explicit 0: if it is omitted, the CLI
-// leaves the value already stored in the job unchanged.
-exports.hourlyPodium = onSchedule({ schedule: "0 * * * *", timeZone: "Europe/Kyiv", retryCount: 0 }, async () => {
+// Crontab form: every hour at :00, except in the quiet hours 01:00–06:00 Kyiv time (the 00:00 snapshot stays until 07:00;
+// same quiet hours as the market, lib/market.js isQuietHour). The Firebase CLI writes these values into the Cloud
+// Scheduler job on every deploy, so the schedule must be set here, not in the console. retryCount must stay an explicit
+// 0: if it is omitted, the CLI leaves the value already stored in the job unchanged.
+exports.hourlyPodium = onSchedule({ schedule: "0 0,7-23 * * *", timeZone: "Europe/Kyiv", retryCount: 0 }, async () => {
   await buildPodiumSnapshot();
 });

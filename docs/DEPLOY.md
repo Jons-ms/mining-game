@@ -128,16 +128,16 @@ Eventarc для `firebase-deployer`: документація описує ке�
 (підставте номер проєкту) → роль **Workload Identity User** (`roles/iam.workloadIdentityUser`) → Save.
 
 ### 1.5 Розклад `hourlyPodium` у Cloud Scheduler
-Функція `hourlyPodium` раз на годину перебудовує Подіум (документ `podium/current`). Вона не викликається грою: її запускає завдання Cloud Scheduler `firebase-schedule-hourlyPodium-europe-west1`, яке надсилає HTTP-запит на сервіс Cloud Run `hourlypodium` з підписаним токеном (OIDC). У цьому проєкті завдання налаштоване вручну, має статус **Enabled**, і перший запуск пройшов успішно.
+Функція `hourlyPodium` раз на годину (крім 01:00–06:00 за Києвом) перебудовує Подіум (документ `podium/current`). Вона не викликається грою: її запускає завдання Cloud Scheduler `firebase-schedule-hourlyPodium-europe-west1`, яке надсилає HTTP-запит на сервіс Cloud Run `hourlypodium` з підписаним токеном (OIDC). У цьому проєкті завдання налаштоване вручну, має статус **Enabled**, і перший запуск пройшов успішно.
 
 **Розклад задається в коді.** Кожен `deploy-functions` оновлює це саме завдання значеннями з `functions/index.js` того коміту, який ви розгортаєте. Правки розкладу в консолі після розгортання не зберігаються. Firebase CLI 15.37.0 шукає завдання за повним іменем `projects/cryp-togame/locations/europe-west1/jobs/firebase-schedule-hourlyPodium-europe-west1`, тому друге не створює.
 
-Потрібні значення (щогодини рівно о `:00`, без повторів) задає [PR #15](https://github.com/Jons-ms/mining-game/pull/15) у гілці `server-migration`: `schedule: "0 * * * *"`, `timeZone: "Europe/Kyiv"`, `retryCount: 0`. **Перед розгортанням переконайтеся, що `commit_sha` це `69a4ff98e4418ed4947538d44573c119bda3965f` (злиття PR #15) або новіший коміт `server-migration`.** Старіший коміт виставить `every 60 minutes` і `1` повтор.
+Потрібні значення (щогодини рівно о `:00`, крім тихих годин 01:00–06:00 за Києвом, без повторів): `schedule: "0 0,7-23 * * *"` (до грудня 2026 було `0 * * * *`, [PR #15](https://github.com/Jons-ms/mining-game/pull/15)), `timeZone: "Europe/Kyiv"`, `retryCount: 0`. **Перед розгортанням переконайтеся, що `commit_sha` це `69a4ff98e4418ed4947538d44573c119bda3965f` (злиття PR #15) або новіший коміт `server-migration`.** Старіший коміт виставить `every 60 minutes` і `1` повтор.
 
 | Параметр | Після розгортання коміту зі зміною з PR #15 |
 |---|---|
 | Назва і регіон | `firebase-schedule-hourlyPodium-europe-west1`, `europe-west1` |
-| Розклад | `0 * * * *` |
+| Розклад | `0 0,7-23 * * *` (знімок о 00:00 тримається до 07:00) |
 | Часовий пояс | `Europe/Kyiv` |
 | Повтори після збою (`retryCount`) | `0`: якщо запуск не вдався, Подіум оновиться наступної години. `0` має бути заданий у коді явно, інакше CLI лишає попереднє значення |
 | Ціль | HTTP `POST` на URL, який повертає Cloud Functions для цієї функції |
@@ -164,7 +164,7 @@ gcloud scheduler jobs list --project=cryp-togame --location=europe-west1
 gcloud scheduler jobs describe firebase-schedule-hourlyPodium-europe-west1 --project=cryp-togame --location=europe-west1
 gcloud scheduler jobs run firebase-schedule-hourlyPodium-europe-west1 --project=cryp-togame --location=europe-west1
 ```
-Очікувано: у політиці сервісу є ваш акаунт завдання з роллю `roles/run.invoker`; у `describe` стан `ENABLED`, метод `POST`, URL сервісу, `oidcToken` з compute-акаунтом, розклад `0 * * * *` і часовий пояс `Europe/Kyiv`; після запуску в [Firestore](https://console.firebase.google.com/project/cryp-togame/firestore) оновлюється поле `updatedAt` у `podium/current`, а в журналі сервісу немає відповіді `403`.
+Очікувано: у політиці сервісу є ваш акаунт завдання з роллю `roles/run.invoker`; у `describe` стан `ENABLED`, метод `POST`, URL сервісу, `oidcToken` з compute-акаунтом, розклад `0 0,7-23 * * *` і часовий пояс `Europe/Kyiv`; після запуску в [Firestore](https://console.firebase.google.com/project/cryp-togame/firestore) оновлюється поле `updatedAt` у `podium/current`, а в журналі сервісу немає відповіді `403`.
 
 > **Увага: до `migrate-apply` Подіум може бути неповним.** Force run (як і звичайний щогодинний запуск) враховує лише гравців, чиї документи вже ведуть функції (`serverManaged`). До кроку `migrate-apply` (розділ 4) він може записати в `podium/current` неповний або порожній список. Поле `updatedAt` при цьому оновиться: це перевіряє роботу розкладу, а не повноту рейтингу. Повний знімок робить `migrate-apply`.
 

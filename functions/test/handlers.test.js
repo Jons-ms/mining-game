@@ -27,9 +27,20 @@ function makeFirestore() {
     id: docPath.split("/")[1],
     data: () => clone(docs.get(docPath))
   });
+  // Like Firestore: set with { merge: true } merges nested maps field by field.
+  const isMap = (value) => value && typeof value === "object" && !Array.isArray(value) && !(value instanceof Date);
+  const deepMerge = (target, source) => {
+    const result = { ...target };
+    for (const [key, value] of Object.entries(source)) {
+      result[key] = isMap(value) && isMap(result[key]) ? deepMerge(result[key], value) : value;
+    }
+    return result;
+  };
+  const writeCount = { value: 0 };
   const apply = (writes) => {
     for (const { docPath, data, merge } of writes) {
-      docs.set(docPath, merge ? { ...(docs.get(docPath) || {}), ...clone(data) } : clone(data));
+      writeCount.value += 1;
+      docs.set(docPath, merge ? deepMerge(docs.get(docPath) || {}, clone(data)) : clone(data));
     }
   };
   const ref = (docPath) => ({
@@ -43,12 +54,21 @@ function makeFirestore() {
       doc: (id) => ref(`${name}/${id}`),
       where: (field, operator, value) => ({
         get: async () => {
-          assert.equal(operator, "==");
-          const list = [...docs.keys()].filter((key) => key.startsWith(name + "/") && docs.get(key)[field] === value).map(snapshot);
+          assert.ok(operator === "==" || operator === ">=", operator);
+          const match = (data) => (operator === "==" ? data[field] === value : data[field] >= value);
+          const list = [...docs.keys()].filter((key) => key.startsWith(name + "/") && match(docs.get(key))).map(snapshot);
           return { docs: list, size: list.length };
         }
       })
     }),
+    batch: () => {
+      const writes = [];
+      return {
+        set: (target, data, options) => writes.push({ docPath: target.path, data, merge: Boolean(options && options.merge) }),
+        commit: async () => apply(writes)
+      };
+    },
+    writeCount,
     runTransaction: async (callback) => {
       const writes = [];
       const transaction = {
@@ -430,16 +450,32 @@ test("marketClock runs every minute, without retries, with time for a minute of 
   assert.deepEqual(fns.marketClock.__options, { schedule: "* * * * *", timeZone: "Europe/Kyiv", retryCount: 0, timeoutSeconds: 90 });
 });
 
+const NEW = { client: 2 };
+
 test("login and heartbeats mark somebody as online (one shared document, at most every 30 s)", async () => {
   const { db, exports: fns } = setup();
-  await fns.initPlayer(as("u1"));
+  await fns.initPlayer(as("u1", NEW));
   assert.deepEqual(db.read("market/presence"), { lastPlayerAt: NOW });
   clock = NOW + 10000;
-  await fns.heartbeat(as("u1"));
+  await fns.heartbeat(as("u1", NEW));
   assert.deepEqual(db.read("market/presence"), { lastPlayerAt: NOW }, "not rewritten within 30 s");
   clock = NOW + 40000;
-  await fns.heartbeat(as("u1"));
+  await fns.heartbeat(as("u1", NEW));
   assert.deepEqual(db.read("market/presence"), { lastPlayerAt: NOW + 40000 });
+});
+
+test("a tab with the old game.js (no { client: 2 }) is also marked as an old tab, by the same 30 s rule", async () => {
+  const { db, exports: fns } = setup();
+  await fns.initPlayer(as("u2", NEW));
+  await fns.initPlayer(as("u1"));
+  assert.deepEqual(db.read("market/presence"), { lastPlayerAt: NOW, lastLegacyAt: NOW });
+  clock = NOW + 10000;
+  await fns.heartbeat(as("u2", NEW));
+  await fns.heartbeat(as("u1"));
+  assert.deepEqual(db.read("market/presence"), { lastPlayerAt: NOW, lastLegacyAt: NOW }, "not rewritten within 30 s");
+  clock = NOW + 40000;
+  await fns.heartbeat(as("u2", NEW));
+  assert.deepEqual(db.read("market/presence"), { lastPlayerAt: NOW + 40000, lastLegacyAt: NOW }, "a new tab keeps the old mark");
 });
 
 test("marketClock: with a player online it steps the market every 10 s by itself", async () => {
@@ -468,11 +504,12 @@ test("marketClock: with nobody online, one step per 5 minutes and nothing at nig
   const start = clock;
   clock = start + 60000;
   await fns.marketClock();
-  assert.equal(db.read("market/exchangeRate").lastPriceAt, start, "a minute after a step: nothing to do");
+  assert.equal(db.read("market/rates").cryp.lastPriceAt, start, "a minute after a step: nothing to do");
   clock = start + 300000;
   await fns.marketClock();
-  assert.equal(db.read("market/exchangeRate").lastPriceAt, start + 300000, "5 minutes: one step");
-  assert.ok(db.read(`marketHistory/h-cryp-${Math.floor(clock / 3600000)}`), "with its chart point");
+  assert.equal(db.read("market/rates").cryp.lastPriceAt, start + 300000, "5 minutes: one step");
+  assert.ok(db.read(`marketHistory/h2-${Math.floor(clock / 3600000)}`).blue, "with its chart point");
+  assert.equal(db.read("market/exchangeRate"), undefined, "no old tab: the old documents are not written");
 
   clock = Date.UTC(2026, 10, 29, 23, 30, 0); // 01:30 Kyiv
   const before = clone([...db.docs.entries()]);
@@ -480,12 +517,98 @@ test("marketClock: with nobody online, one step per 5 minutes and nothing at nig
   assert.deepEqual([...db.docs.entries()], before, "nothing is written at night");
   clock = Date.UTC(2026, 10, 30, 5, 0, 0); // 07:00 Kyiv
   await fns.marketClock();
-  assert.equal(db.read("market/exchangeRate").lastPriceAt, clock);
+  assert.equal(db.read("market/rates").cryp.lastPriceAt, clock);
 });
 
-test("hourlyPodium is scheduled every hour at :00 Kyiv time, without retries", () => {
+const KYIV_NOON = Date.UTC(2026, 10, 29, 10, 0, 0); // 12:00 Kyiv
+async function runClock(fns) {
+  const clockLib = require("../lib/market-clock.js");
+  const original = { ...clockLib.defaults };
+  clockLib.defaults.sleep = async (ms) => { clock += ms; };
+  try {
+    await fns.marketClock();
+  } finally {
+    Object.assign(clockLib.defaults, original);
+  }
+}
+
+test("the first market step after the deploy carries the old rates over and copies the chart history of the last days", async () => {
+  const { db, exports: fns } = setup(null);
+  clock = KYIV_NOON;
+  const hour = Math.floor(clock / 3600000);
+  const day = Math.floor(clock / 86400000);
+  db.put("market/exchangeRate", { price: 3, trendDirection: 1, trendTicksLeft: 5, lastPriceAt: clock - 300000 });
+  db.put("market/blueExchangeRate", { price: 8, trendDirection: -1, trendTicksLeft: 2, lastPriceAt: clock - 300000 });
+  db.put(`marketHistory/h-cryp-${hour - 1}`, { cur: "cryp", start: (hour - 1) * 3600000, t5: 2.9, t6: 2.95 });
+  db.put(`marketHistory/h-blue-${hour - 1}`, { cur: "blue", start: (hour - 1) * 3600000, t5: 8.1 });
+  db.put(`marketHistory/d-blue-${day - 2}`, { cur: "blue", start: (day - 2) * 86400000, t3: 7.5 });
+  db.put(`marketHistory/h-cryp-${hour - 200}`, { cur: "cryp", start: (hour - 200) * 3600000, t1: 1 }); // 8 days old
+
+  await runClock(fns); // nobody online: one idle step
+
+  const rates = db.read("market/rates");
+  assert.ok(rates.cryp.price > 3 && rates.cryp.price <= 3 * 1.045 + 1e-9, "CRYP goes on from 3 (one step up)");
+  assert.ok(rates.blue.price < 8 && rates.blue.price >= 8 * 0.97 - 1e-9, "Blue goes on from 8 (one step down)");
+  assert.equal(rates.cryp.trendTicksLeft, 4, "the trend goes on as well");
+  assert.equal(rates.cryp.lastPriceAt, clock);
+  const copied = db.read(`marketHistory/h2-${hour - 1}`).cryp;
+  assert.equal(copied.t5, 2.9);
+  assert.equal(copied.t6, 2.95);
+  assert.equal(copied.t660 ?? copied.t661, 3, "plus the held rate at the start of the 5-minute break, as before");
+  assert.equal(db.read(`marketHistory/h2-${hour - 1}`).blue.t5, 8.1);
+  assert.equal(db.read(`marketHistory/h2-${hour - 1}`).start, (hour - 1) * 3600000);
+  assert.equal(db.read(`marketHistory/d2-${day - 2}`).blue.t3, 7.5);
+  assert.equal(db.read(`marketHistory/h2-${hour - 200}`), undefined, "nothing older than the 3 days the chart keeps");
+  assert.ok(db.read(`marketHistory/h2-${hour}`).cryp, "the new step has its point too");
+  assert.equal(db.read("market/exchangeRate").price, 3, "with no old tab around, the old documents are left as they were");
+});
+
+test("while a tab with the old game.js is in the game the old documents move too; without one only market/rates is written", async () => {
+  const CrypMarketHistory = require("../../market-history.js");
+  const runs = {};
+  for (const kind of ["old", "new"]) {
+    const { db, exports: fns } = setup(null);
+    clock = KYIV_NOON;
+    await fns.initPlayer(as("u1", kind === "old" ? {} : NEW));
+    await runClock(fns); // creates the rates, then a step every 10 s
+    const before = db.writeCount.value;
+    const from = db.read("market/rates").cryp.lastPriceAt;
+    await runClock(fns);
+    const steps = Math.round((db.read("market/rates").cryp.lastPriceAt - from) / 10000);
+    runs[kind] = { db, steps, writes: db.writeCount.value - before };
+  }
+  const old = runs.old.db;
+  const rates = old.read("market/rates");
+  assert.equal(old.read("market/exchangeRate").price, rates.cryp.price, "the old tab sees the same CRYP rate");
+  assert.equal(old.read("market/exchangeRate").lastPriceAt, rates.cryp.lastPriceAt);
+  assert.equal(old.read("market/blueExchangeRate").price, rates.blue.price, "and the same Blue rate");
+  const hour = Math.floor(rates.cryp.lastPriceAt / 3600000);
+  const legacyPoints = CrypMarketHistory.parseDocument("fine", old.read(`marketHistory/h-cryp-${hour}`));
+  const combinedDoc = old.read(`marketHistory/h2-${hour}`);
+  const combinedPoints = CrypMarketHistory.parseDocument("fine", { start: combinedDoc.start, ...combinedDoc.cryp });
+  assert.ok(legacyPoints.length >= 5, "the old chart keeps its 10 s points");
+  assert.deepEqual(combinedPoints, legacyPoints, "the combined history holds the same points");
+
+  assert.equal(runs.new.db.read("market/exchangeRate"), undefined, "no old tab: the old documents are not written");
+  assert.ok(runs.new.steps >= 5 && runs.old.steps >= 5);
+  assert.ok(runs.new.writes <= runs.new.steps * 2 + 2, `2 writes per step (rates + history): ${runs.new.writes} for ${runs.new.steps}`);
+  assert.ok(runs.old.writes >= runs.old.steps * 6, "with an old tab: the 4 old writes per step as before, plus the 2 new");
+});
+
+test("sellCurrency uses market/rates once it exists", async () => {
+  const { db, exports: fns } = setup({ cryp: 2, blue: 10 });
+  db.put("market/rates", { cryp: { price: 3, trendDirection: 1, trendTicksLeft: 2, lastPriceAt: NOW }, blue: { price: 9, trendDirection: 1, trendTicksLeft: 2, lastPriceAt: NOW } });
+  await fns.initPlayer(as("u1", NEW));
+  db.put("players/u1", { ...db.read("players/u1"), cryp: 4, blue: 1 });
+  const sold = await fns.gameAction(as("u1", { type: "sellCurrency", payload: { currency: "cryp", amount: 4 }, opId: opId() }));
+  assert.equal(sold.state.cash, 502);
+  const blue = await fns.gameAction(as("u1", { type: "sellCurrency", payload: { currency: "blue", all: true }, opId: opId() }));
+  assert.equal(blue.state.cash, 511);
+});
+
+test("hourlyPodium is scheduled every hour at :00 Kyiv time except 01:00–06:00 (the market's quiet hours), without retries", () => {
   const { exports: fns } = setup();
-  assert.deepEqual(fns.hourlyPodium.__options, { schedule: "0 * * * *", timeZone: "Europe/Kyiv", retryCount: 0 });
+  assert.deepEqual(fns.hourlyPodium.__options, { schedule: "0 0,7-23 * * *", timeZone: "Europe/Kyiv", retryCount: 0 });
 });
 
 test("hourlyPodium writes podium/current in the format the browser's Podium reads, without any UID", async () => {

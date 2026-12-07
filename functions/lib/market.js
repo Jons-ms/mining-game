@@ -184,6 +184,62 @@ function tickMarket(stored, nowMs, random = Math.random, interval = PRICE_UPDATE
   return { rates, rateWrites, historyWrites: history };
 }
 
+// ---- Combined documents: both currencies in one rate document and one history document per bucket ----
+// One write per step for the rates and one per bucket for the history, instead of one per currency; and the browser listens
+// to one document instead of two. The per-currency documents above (market/exchangeRate, market/blueExchangeRate,
+// marketHistory/h-cryp-…) are the old ("legacy") format: written only while a browser tab with the old game.js is around.
+const COMBINED_RATES_DOC_ID = "rates"; // market/rates: { cryp: {price, trendDirection, trendTicksLeft, lastPriceAt}, blue: {…} }
+const COMBINED_PREFIX = { fine: "h2", coarse: "d2" };
+const LEGACY_ID = /^(h|d)-(cryp|blue)-(\d+)$/;
+
+// market/rates as the `stored` argument of tickMarket ({ cryp, blue }, undefined when missing).
+function storedFromCombined(data) {
+  const stored = {};
+  for (const currency of CURRENCIES) {
+    if (data && data[currency] && typeof data[currency] === "object") stored[currency] = data[currency];
+  }
+  return stored;
+}
+
+// The combined rate document for `rates` (both currencies), or null when one is missing.
+function combinedRates(rates) {
+  const doc = {};
+  for (const currency of CURRENCIES) {
+    const rate = rates && rates[currency];
+    if (!rate) return null;
+    doc[currency] = {
+      price: rate.price, trendDirection: rate.trendDirection, trendTicksLeft: rate.trendTicksLeft, lastPriceAt: rate.lastPriceAt
+    };
+  }
+  return doc;
+}
+
+function combinedHistoryId(kind, index) {
+  return `${COMBINED_PREFIX[kind]}-${index}`;
+}
+
+// Legacy history writes ({ id: "h-cryp-123", data: { cur, start, expireAt, t5 } }) as combined writes
+// ({ id: "h2-123", data: { start, expireAt, cryp: { t5 } } }), one per document, to be merged ({ merge: true }).
+function combinedHistoryWrites(legacyWrites) {
+  const byId = new Map();
+  for (const write of legacyWrites) {
+    const match = LEGACY_ID.exec(write.id);
+    if (!match) continue;
+    const kind = match[1] === "h" ? "fine" : "coarse";
+    const currency = match[2];
+    const id = combinedHistoryId(kind, match[3]);
+    const start = Number(write.data.start);
+    if (!Number.isFinite(start)) continue;
+    const points = {};
+    for (const [key, value] of Object.entries(write.data)) if (/^t\d+$/.test(key)) points[key] = value;
+    if (!Object.keys(points).length) continue;
+    const entry = byId.get(id) || { id, data: { start, expireAt: write.data.expireAt || new Date(start + RETENTION_MS) } };
+    entry.data[currency] = { ...(entry.data[currency] || {}), ...points };
+    byId.set(id, entry);
+  }
+  return [...byId.values()];
+}
+
 // ---- Idle schedule (nobody online) ----
 // While players are online the scheduled marketClock steps the market every 10 s (tickMarket). When nobody is, it
 // makes one step per 5 minutes, and none in the quiet hours (saves Firestore quota).
@@ -213,5 +269,6 @@ module.exports = {
   IDLE_STEP_INTERVAL, isQuietHour, tickIdleMarket,
   PRICE_UPDATE_INTERVAL, RATES, CURRENCIES, HISTORY_COLLECTION, RETENTION_MS, KINDS,
   nextCrypPrice, nextBluePrice, normalizeRate, initialRate, startsNewStep, pointWrite, gapAnchorWrite, historyWrites,
-  tickMarket
+  tickMarket,
+  COMBINED_RATES_DOC_ID, COMBINED_PREFIX, storedFromCombined, combinedRates, combinedHistoryId, combinedHistoryWrites
 };

@@ -140,3 +140,23 @@ test("tickIdleMarket steps only after 4.5 min of stillness and never in the quie
   assert.deepEqual(result.rateWrites, {});
   assert.deepEqual(result.historyWrites, []);
 });
+
+test("combined documents: both currencies of a step go into one rate document and one history document per bucket", () => {
+  const at = Date.UTC(2026, 11, 5, 10, 0, 0);
+  const step = market.tickMarket({ cryp: { price: 2, lastPriceAt: at - 10000 }, blue: { price: 5, lastPriceAt: at - 10000 } }, at, sequence(0.5));
+  assert.deepEqual(market.combinedRates(step.rates), {
+    cryp: { ...step.rates.cryp }, blue: { ...step.rates.blue }
+  });
+  assert.equal(market.combinedRates({ cryp: step.rates.cryp }), null, "never a document with one currency missing");
+  const writes = market.combinedHistoryWrites(step.historyWrites);
+  const hour = Math.floor(at / 3600000);
+  const day = Math.floor(at / 86400000);
+  assert.deepEqual(writes.map((write) => write.id).sort(), [`d2-${day}`, `h2-${hour}`]);
+  const fine = writes.find((write) => write.id === `h2-${hour}`).data;
+  assert.deepEqual(fine.cryp, { t0: step.rates.cryp.price });
+  assert.deepEqual(fine.blue, { t0: step.rates.blue.price });
+  assert.equal(fine.start, hour * 3600000);
+  assert.equal(fine.expireAt.getTime(), fine.start + 3 * 86400000);
+  assert.deepEqual(market.storedFromCombined({ cryp: { price: 2 }, updatedAt: 1 }), { cryp: { price: 2 } });
+  assert.deepEqual(market.combinedHistoryWrites([{ id: "h2-1", data: { start: 1, cryp: { t0: 1 } } }]), [], "only old ids are converted");
+});
