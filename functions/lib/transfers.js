@@ -1,0 +1,50 @@
+"use strict";
+/* CRYP BANK transfers: the owner's rules as pure functions (no Firebase), see functions/test/transfers.test.js. */
+const engine = require("./engine.js");
+
+const RULES = {
+  // hard: the daily limit cannot be exceeded. Otherwise the part above the limit pays the fee, which leaves the game.
+  uah: { balanceKey: "cash", digits: 2, dailyLimit: 50000, hard: false, label: "₴" },
+  cryp: { balanceKey: "cryp", digits: 6, dailyLimit: 10000, hard: true, label: "CRYP" },
+  blue: { balanceKey: "blue", digits: 6, dailyLimit: 1000, hard: true, label: "Blue" }
+};
+const FEE_RATE = 0.05;
+const MIN_AMOUNT = 0.01;
+const HOLD_MS = 10000; // the sender may cancel during this time
+const GRACE_MS = 2000; // network delay allowed to a "cancel" pressed at the last moment
+const LOOKUPS_PER_MINUTE = 20; // card-number lookups per player, against guessing numbers
+
+const kyivDate = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Kyiv", year: "numeric", month: "2-digit", day: "2-digit" });
+const dayKey = (nowMs) => kyivDate.format(new Date(nowMs));
+
+const fail = (code, message) => { throw new engine.GameError(code, message); };
+
+function ruleOf(currency) {
+  if (!Object.prototype.hasOwnProperty.call(RULES, currency)) fail("invalid-argument", "Невідома валюта.");
+  return RULES[currency];
+}
+
+// How much was already sent today (Kyiv day) in this currency.
+function usedToday(limits, currency, day) {
+  return limits && limits.day === day ? Number(limits[currency]) || 0 : 0;
+}
+
+// Checks the amount against the minimum and the daily limit. Returns { amount, fee, receive }.
+function price(currency, value, used) {
+  const rule = ruleOf(currency);
+  const amount = Number(value);
+  if (!Number.isFinite(amount) || amount < MIN_AMOUNT) fail("invalid-argument", "Мінімальна сума переказу: 0,01.");
+  if (Math.abs(engine.round(amount, rule.digits) - amount) > 1e-9) fail("invalid-argument", `Не більше ${rule.digits} знаків після коми.`);
+  const total = engine.round(used + amount, rule.digits);
+  if (rule.hard && total > rule.dailyLimit) {
+    const left = Math.max(0, engine.round(rule.dailyLimit - used, rule.digits));
+    fail("failed-precondition", `Добовий ліміт ${rule.dailyLimit} ${rule.label}. Сьогодні ще можна переказати: ${left}.`);
+  }
+  const excess = Math.max(0, total - rule.dailyLimit) - Math.max(0, used - rule.dailyLimit);
+  const fee = rule.hard ? 0 : engine.roundCash(excess * FEE_RATE);
+  return { amount, fee, receive: engine.round(amount - fee, rule.digits) };
+}
+
+const addBalance = (currency, balance, delta) => engine.round((Number(balance) || 0) + delta, RULES[currency].digits);
+
+module.exports = { RULES, FEE_RATE, MIN_AMOUNT, HOLD_MS, GRACE_MS, LOOKUPS_PER_MINUTE, dayKey, ruleOf, usedToday, price, addBalance };

@@ -20,6 +20,7 @@ const { getFirestore, FieldValue } = require("firebase-admin/firestore");
 const engine = require("./lib/engine.js");
 const bank = require("./lib/bank.js");
 const podium = require("./lib/podium.js");
+const transferService = require("./lib/transfer-service.js");
 const market = require("./lib/market.js");
 const marketClock = require("./lib/market-clock.js");
 const { errorCode } = require("./lib/errors.js");
@@ -271,6 +272,27 @@ exports.openBankAccount = onCall(async (request) => {
   }
 });
 
+// CRYP BANK transfers (lib/transfer-service.js). One callable: quote -> create -> complete | cancel, and history.
+const transfers = () => transferService.createService(getDb(), FieldValue);
+exports.bankTransfer = onCall(async (request) => {
+  const uid = requireUid(request);
+  const data = request.data || {};
+  try {
+    const service = transfers();
+    let result;
+    if (data.action === "quote") result = await service.quote(uid, data);
+    else if (data.action === "create") result = await service.create(uid, data);
+    else if (data.action === "complete") result = await service.finish(String(data.id || ""), "done", uid);
+    else if (data.action === "cancel") result = await service.finish(String(data.id || ""), "cancelled", uid);
+    else if (data.action === "history") result = await service.history(uid);
+    else throw new HttpsError("invalid-argument", "Невідома дія.");
+    const { state, ...rest } = result;
+    return { ...rest, ...(state ? { state: publicState(state) } : {}), serverNow: Date.now() };
+  } catch (error) {
+    throw wrap(error);
+  }
+});
+
 // Shared rates. The server decides everything (its own clock, the random move, the chart history points). Callers:
 //  - marketClock (scheduled, below): the only driver of the market;
 //  - marketTick: kept only for browser tabs still running an older game.js (they asked for steps themselves); at most
@@ -345,6 +367,12 @@ exports.marketTick = onCall(async (request) => {
 exports.marketClock = onSchedule(
   { schedule: "* * * * *", timeZone: "Europe/Kyiv", retryCount: 0, timeoutSeconds: 90 },
   async () => {
+    // Bank transfers left pending (the sender closed the game). A failure here never stops the market.
+    try {
+      await transfers().settleDue();
+    } catch (error) {
+      console.error("transfers not settled:", errorCode(error) || error);
+    }
     await marketClock.runMarketClock({
       runStep: (step, options) => runMarketStep(step, options),
       readPresence: async () => {
