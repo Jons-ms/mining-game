@@ -123,6 +123,9 @@ function createGame({ firebase = null } = {}) {
       getState: () => state,
       setState: (value) => { state = value; },
       newState,
+      nicknameToLogin,
+      loginToNickname,
+      NICK_PATTERN,
       normalizeSavedState,
       GPU_TYPES,
       totalRate,
@@ -741,4 +744,21 @@ test('after a normal sign-in the server is connected: actions, and heartbeats re
 
   // Rate steps are never requested by the browser: only the server moves the market.
   assert.ok(!calls.includes('marketTick'), 'no rate step is requested by the browser');
+});
+
+test('nicknames may use Ukrainian letters: the login e-mail stays ASCII, unique and reversible', () => {
+  const { api } = createGame();
+  const t = api;
+  assert.equal(t.nicknameToLogin('Ann_1'), 'ann_1', 'Latin nicknames keep the old login');
+  for (const name of ['Олена', 'Дм\'ян', 'ҐРИЦЬ-7', 'Миша_ua', 'ЄвгеніЯ']) {
+    assert.ok(t.NICK_PATTERN.test(name), name);
+    const login = t.nicknameToLogin(name);
+    assert.match(login, /^u\.[a-z0-9]+$/, 'ASCII login');
+    assert.ok(login.length <= 42, 'short enough for an e-mail');
+    assert.equal(t.loginToNickname(login), name.toLowerCase());
+  }
+  assert.equal(t.nicknameToLogin('ОЛЕНА'), t.nicknameToLogin('олена'), 'case does not matter');
+  assert.notEqual(t.nicknameToLogin('олена'), t.nicknameToLogin('олень'));
+  assert.ok(!t.NICK_PATTERN.test('Ол'), 'too short');
+  assert.ok(!t.NICK_PATTERN.test('Ты'.repeat(3)), 'Russian-only letters are not accepted');
 });

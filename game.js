@@ -1091,6 +1091,25 @@
     serverAction("setPlayerName", { name }).then(() => { els.playerName.value = state.playerName; });
   });
 
+  // Nicknames may use Ukrainian letters. Firebase logs in by e-mail and an e-mail cannot hold Cyrillic, so a nickname with
+  // Ukrainian letters is turned into an ASCII login "u.<2 base-36 chars per symbol>" (the "." cannot appear in a plain
+  // Latin nickname, so the two kinds never collide). Case does not matter for the login, as before.
+  const NICK_ALPHABET = "абвгґдеєжзиіїйклмнопрстуфхцчшщьюя'abcdefghijklmnopqrstuvwxyz0123456789_-";
+  const NICK_PATTERN = /^[A-Za-z0-9_\-АБВГҐДЕЄЖЗИІЇЙКЛМНОПРСТУФХЦЧШЩЬЮЯабвгґдеєжзиіїйклмнопрстуфхцчшщьюя']{3,20}$/;
+  function normalizeNickname(name) {
+    return String(name).trim().replace(/[’ʼ`´]/g, "'");
+  }
+  function nicknameToLogin(name) {
+    const lower = normalizeNickname(name).toLowerCase();
+    if (/^[a-z0-9_-]+$/.test(lower)) return lower;
+    return "u." + Array.from(lower).map((ch) => NICK_ALPHABET.indexOf(ch).toString(36).padStart(2, "0")).join("");
+  }
+  function loginToNickname(login) {
+    if (!login.startsWith("u.")) return login;
+    const chars = login.slice(2).match(/../g) || [];
+    return chars.map((pair) => NICK_ALPHABET[parseInt(pair, 36)] || "").join("");
+  }
+
   // Firebase Authentication: local saves are separated by Firebase UID.
   const firebase = window.crypFirebase;
   const authScreen = $("authScreen");
@@ -1167,16 +1186,15 @@
     authForm.addEventListener("submit", async (event) => {
       event.preventDefault();
       authMessage.textContent = "";
-      const username = authUsername.value.trim();
-      const normalized = username.toLowerCase();
+      const username = normalizeNickname(authUsername.value);
       const password = authPassword.value;
       sessionPassword = password;
 
-      if (!/^[A-Za-z0-9_-]{3,20}$/.test(username)) {
-        authMessage.textContent = "Нікнейм: 3–20 символів, лише латинські літери, цифри, _ або -.";
+      if (!NICK_PATTERN.test(normalizeNickname(username))) {
+        authMessage.textContent = "Нікнейм: 3–20 символів: українські чи латинські літери, цифри, _ або -.";
         return;
       }
-      const syntheticEmail = normalized + "@players.cryp-togame.firebaseapp.com";
+      const syntheticEmail = nicknameToLogin(username) + "@players.cryp-togame.firebaseapp.com";
       authSubmit.disabled = true;
       showLogin.disabled = true;
       showRegister.disabled = true;
@@ -1243,7 +1261,7 @@
       if (user.displayName) return user.displayName.slice(0, 20);
       if (pendingRegistration && pendingRegistration.email === user.email) return pendingRegistration.username;
       const match = /^(.+)@players\.cryp-togame\.firebaseapp\.com$/.exec(user.email || "");
-      return match ? match[1].slice(0, 20) : "";
+      return match ? loginToNickname(match[1]).slice(0, 20) : "";
     }
 
     // Change password from the Information page. Firebase never returns a stored password, so a forgotten one

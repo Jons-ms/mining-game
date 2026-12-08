@@ -27,7 +27,7 @@
         if (!window.__crypAuthHandlersReady) box.textContent = "Сторінка натиснення бачить, але код входу не запустився. Онови сторінку; якщо повториться — повідом мене.";
       }, true);
       if (form && box) form.addEventListener("invalid", function (event) {
-        if (event.target === username) box.textContent = "Перевір нікнейм: 3–20 символів, лише латинські літери, цифри, _ або -.";
+        if (event.target === username) box.textContent = "Перевір нікнейм: 3–20 символів, українські чи латинські літери, цифри, _ або -.";
         if (event.target === password) box.textContent = "Введи пароль довжиною щонайменше 6 символів.";
       }, true);
       window.setTimeout(function () {
@@ -45,7 +45,7 @@
   <script src="market-history.js?v=20261207-1" defer></script>
   <script src="market-chart.js?v=20261207-2" defer></script>
   <script src="bank.js?v=20261119-1" defer></script>
-  <script src="game.js?v=20261208-1" defer></script>
+  <script src="game.js?v=20261208-2" defer></script>
 </head>
 <body>
 
@@ -59,7 +59,7 @@
         </div>
         <form id="authForm" class="auth-form">
           <label for="authUsername">Нікнейм</label>
-          <input id="authUsername" required minlength="3" maxlength="20" autocomplete="username" pattern="[A-Za-z0-9_\-]+" placeholder="3–20 символів: a-z, 0-9, _ або -">
+          <input id="authUsername" required minlength="3" maxlength="20" autocomplete="username" pattern="[A-Za-z0-9_\-АБВГҐДЕЄЖЗИІЇЙКЛМНОПРСТУФХЦЧШЩЬЮЯабвгґдеєжзиіїйклмнопрстуфхцчшщьюя&#39;]+" placeholder="3–20 символів: літери, цифри, _ або -">
           <label for="authPassword">Пароль</label>
           <input id="authPassword" type="password" required minlength="6" autocomplete="current-password" placeholder="Щонайменше 6 символів">
           <button class="primary-button full-width" id="authSubmit" type="submit">Увійти</button>
