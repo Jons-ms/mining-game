@@ -153,10 +153,30 @@ function createService(db, FieldValue) {
 
   // Completed transfers of this player, newest first. A counterparty without a save (deleted account) is left out.
   // The browser never receives UIDs or the fee.
+  // Reads at most HISTORY_SIZE transfers per side, whatever the player's total: the composite indexes in
+  // firestore.indexes.json (from|to + status + createdAt). Until they are built (right after the first deploy) Firestore
+  // refuses such a query; then the old full read is used, so the history keeps working.
+  const rows = (list) => list.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
+  async function recentDone(uid) {
+    const transfers = db.collection("transfers");
+    try {
+      const lists = await Promise.all(["from", "to"].map((field) => transfers.where(field, "==", uid).where("status", "==", "done")
+        .orderBy("createdAt", "desc").limit(HISTORY_SIZE).get()));
+      return lists.flatMap(rows);
+    } catch (error) {
+      if (!(error && (error.code === 9 || error.code === "failed-precondition"))) throw error;
+      console.warn("transfer history: index not ready, reading every transfer of the player");
+      const lists = await Promise.all(["from", "to"].map((field) => transfers.where(field, "==", uid).get()));
+      return lists.flatMap(rows).filter((item) => item.status === "done");
+    }
+  }
+
   async function history(uid) {
-    const lists = await Promise.all(["from", "to"].map((field) => db.collection("transfers").where(field, "==", uid).get()));
-    const all = lists.flatMap((list) => list.docs.map((doc) => ({ id: doc.id, ...doc.data() })));
-    const done = all.filter((item) => item.status === "done").sort((a, b) => b.createdAt - a.createdAt).slice(0, HISTORY_SIZE);
+    const [recent, waitingList] = await Promise.all([
+      recentDone(uid),
+      db.collection("transfers").where("from", "==", uid).where("status", "==", "pending").get() // equality only: no index
+    ]);
+    const done = recent.sort((a, b) => b.createdAt - a.createdAt).slice(0, HISTORY_SIZE);
     const names = new Map();
     for (const item of done) {
       const other = item.from === uid ? item.to : item.from;
@@ -169,7 +189,7 @@ function createService(db, FieldValue) {
       const outgoing = item.from === uid;
       return { outgoing, currency: item.currency, amount: outgoing ? item.amount : item.receive, nickname: names.get(outgoing ? item.to : item.from), at: item.createdAt };
     }).filter((item) => item.nickname !== null);
-    const waiting = all.find((item) => item.from === uid && item.status === "pending");
+    const waiting = rows(waitingList)[0];
     return { items, pending: waiting ? { id: waiting.id, currency: waiting.currency, amount: waiting.amount, executeAt: waiting.executeAt } : null };
   }
 

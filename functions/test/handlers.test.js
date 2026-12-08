@@ -20,6 +20,18 @@ const read = (file) => fs.readFileSync(path.join(ROOT, file), "utf8");
 const clone = (value) => JSON.parse(JSON.stringify(value));
 
 // ---- in-memory stand-ins for Firestore and the Firebase SDK ----
+// The composite indexes the project declares: a query with orderBy must match one exactly (equality fields, then the order).
+const INDEXES = JSON.parse(read("firestore.indexes.json")).indexes;
+function requireIndex(collection, filters, order) {
+  const want = [...filters.map(([field]) => field + ":ASCENDING"), order[0] + ":" + (order[1] === "desc" ? "DESCENDING" : "ASCENDING")].join(",");
+  const found = INDEXES.some((index) => index.collectionGroup === collection
+    && index.fields.map((field) => field.fieldPath + ":" + field.order).join(",") === want);
+  if (!found) {
+    const error = new Error("FAILED_PRECONDITION: The query requires an index.");
+    error.code = 9;
+    throw error;
+  }
+}
 function makeFirestore() {
   const docs = new Map();
   const snapshot = (docPath) => ({
@@ -37,6 +49,7 @@ function makeFirestore() {
     return result;
   };
   const writeCount = { value: 0 };
+  const queryReads = { value: 0 };
   const apply = (writes) => {
     for (const { docPath, data, merge, remove } of writes) {
       writeCount.value += 1;
@@ -53,14 +66,29 @@ function makeFirestore() {
     docs,
     collection: (name) => ({
       doc: (id) => ref(`${name}/${id}`),
-      where: (field, operator, value) => ({
-        get: async () => {
-          assert.ok(operator === "==" || operator === ">=", operator);
-          const match = (data) => (operator === "==" ? data[field] === value : data[field] >= value);
-          const list = [...docs.keys()].filter((key) => key.startsWith(name + "/") && match(docs.get(key))).map(snapshot);
-          return { docs: list, size: list.length };
-        }
-      })
+      // A query: where(...).where(...).orderBy(field, "desc").limit(n).get(). Without an index in
+      // firestore.indexes.json, a query that combines where with orderBy fails like the real Firestore.
+      where: function where(field, operator, value) {
+        const query = (filters, order, max) => ({
+          where: (f, op, v) => query([...filters, [f, op, v]], order, max),
+          orderBy: (f, direction) => query(filters, [f, direction || "asc"], max),
+          limit: (n) => query(filters, order, n),
+          get: async () => {
+            if (order) requireIndex(name, filters, order);
+            const match = (data) => filters.every(([f, op, v]) => {
+              assert.ok(op === "==" || op === ">=", op);
+              return op === "==" ? data[f] === v : data[f] >= v;
+            });
+            let keys = [...docs.keys()].filter((key) => key.startsWith(name + "/") && match(docs.get(key)));
+            if (order) keys.sort((a, b) => (docs.get(a)[order[0]] - docs.get(b)[order[0]]) * (order[1] === "desc" ? -1 : 1));
+            if (max !== undefined) keys = keys.slice(0, max);
+            queryReads.value += keys.length;
+            const list = keys.map(snapshot);
+            return { docs: list, size: list.length };
+          }
+        });
+        return query([[field, operator, value]], null, undefined);
+      }
     }),
     batch: () => {
       const writes = [];
@@ -70,6 +98,7 @@ function makeFirestore() {
       };
     },
     writeCount,
+    queryReads,
     runTransaction: async (callback) => {
       const writes = [];
       const transaction = {
@@ -781,6 +810,31 @@ test("bankTransfer: the market clock job completes an abandoned transfer; histor
   assert.equal(mine.pending, null);
   db.docs.delete("players/u2"); // deleted account disappears from the other player's history
   assert.equal((await call("u1", "history")).items.length, 0);
+});
+
+test("bankTransfer: history reads at most 30 transfers per side, whatever the total; works before the index is built", async () => {
+  const { db, call } = await twoPlayers();
+  for (let i = 0; i < 80; i += 1) {
+    const status = i % 10 === 0 ? "cancelled" : "done";
+    db.put(`transfers/u1_old${i}`, { from: "u1", to: "u2", currency: "uah", amount: i + 1, fee: 0, receive: i + 1, status, createdAt: 1000 + i, executeAt: 0 });
+  }
+  db.queryReads.value = 0;
+  const mine = await call("u1", "history");
+  assert.equal(mine.items.length, 30);
+  assert.equal(mine.items[0].amount, 80, "newest first");
+  assert.ok(mine.items.every((item) => item.amount % 10 !== 1), "cancelled transfers are not shown");
+  assert.ok(db.queryReads.value <= 60, `query reads: ${db.queryReads.value}`);
+
+  // Right after the deploy the index may still be building: Firestore refuses the query, the full read is used.
+  const indexes = JSON.parse(fs.readFileSync(path.join(ROOT, "firestore.indexes.json"), "utf8")).indexes;
+  assert.equal(indexes.length, 2);
+  const saved = INDEXES.splice(0);
+  try {
+    const fallback = await call("u1", "history");
+    assert.deepEqual(fallback.items, mine.items);
+  } finally {
+    INDEXES.push(...saved);
+  }
 });
 
 test("bankTransfer: if the recipient is gone, the money returns to the sender", async () => {

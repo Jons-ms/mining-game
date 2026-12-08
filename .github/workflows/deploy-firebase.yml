@@ -235,7 +235,10 @@ jobs:
               # that cleanup policy and cannot touch functions or Firestore data. Needs the extra role from docs/DEPLOY.md.
               firebase functions:artifacts:setpolicy --days 7 --location "$FUNCTIONS_REGION" --force --project "$PROJECT_ID" --non-interactive ;;
             deploy-rules)
-              firebase deploy --only firestore:rules --project "$PROJECT_ID" --non-interactive ;;
+              # Rules, and the composite indexes when the commit has firestore.indexes.json (a rules rollback to an older
+              # commit has none: then rules only). Without --force the CLI never deletes an index missing from the file.
+              if [ -f firestore.indexes.json ]; then ONLY="firestore:rules,firestore:indexes"; else ONLY="firestore:rules"; fi
+              firebase deploy --only "$ONLY" --project "$PROJECT_ID" --non-interactive ;;
             migrate-apply)
               # Checks EVERY player first; if anything is wrong it exits with code 1 before the first write.
               node scripts/migrate-players.js --apply ;;
