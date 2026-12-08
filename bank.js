@@ -9,7 +9,7 @@
   /*
    * CRYP BANK (beta): the "Банк" page shows one card per currency with the player's balance.
    *
-   * Scope of the beta: view balances and open accounts. There are no transfers, no history and no EURO.
+   * Scope: view balances and open accounts; transfers and history live in bank-transfer.js. There is no EURO.
    *
    * The card shows the balance that already exists in the game (players/{uid}: cash, cryp, blue). Opening an
    * account only creates a card; it never creates money, moves money or touches the player's save, the
@@ -86,6 +86,7 @@
     let accounts = {};
     let balances = { cash: 0, cryp: 0, blue: 0 };
     let opening = {};
+    let listener = null; // bank-transfer.js: told which accounts are open
 
     const element = (id) => (doc ? doc.getElementById(id) : null);
 
@@ -125,6 +126,11 @@
     }
 
     function render() {
+      draw();
+      if (listener) listener({ ...accounts });
+    }
+
+    function draw() {
       const list = element("bankCards");
       const statusNode = element("bankStatus");
       if (statusNode) {
@@ -139,9 +145,13 @@
         list.replaceChildren();
         return;
       }
-      list.replaceChildren(...CURRENCIES.map((currency) => (
-        accounts[currency.id] ? buildCard(currency, accounts[currency.id]) : buildEmptyCard(currency)
-      )));
+      const scrolled = list.scrollLeft; // balances change while the player is on a swiped card: keep the position
+      list.replaceChildren(...CURRENCIES.map((currency) => {
+        const card = accounts[currency.id] ? buildCard(currency, accounts[currency.id]) : buildEmptyCard(currency);
+        if (card.dataset) card.dataset.currency = currency.id;
+        return card;
+      }));
+      list.scrollLeft = scrolled;
     }
 
     function setBalances(next) {
@@ -236,6 +246,7 @@
 
     return {
       start, stop, setBalances, render, openAccount,
+      subscribe: (next) => { listener = next; },
       _state: () => ({ status, message, accounts: { ...accounts }, balances: { ...balances } })
     };
   }

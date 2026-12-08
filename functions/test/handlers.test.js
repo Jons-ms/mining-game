@@ -20,6 +20,18 @@ const read = (file) => fs.readFileSync(path.join(ROOT, file), "utf8");
 const clone = (value) => JSON.parse(JSON.stringify(value));
 
 // ---- in-memory stand-ins for Firestore and the Firebase SDK ----
+// The composite indexes the project declares: a query with orderBy must match one exactly (equality fields, then the order).
+const INDEXES = JSON.parse(read("firestore.indexes.json")).indexes;
+function requireIndex(collection, filters, order) {
+  const want = [...filters.map(([field]) => field + ":ASCENDING"), order[0] + ":" + (order[1] === "desc" ? "DESCENDING" : "ASCENDING")].join(",");
+  const found = INDEXES.some((index) => index.collectionGroup === collection
+    && index.fields.map((field) => field.fieldPath + ":" + field.order).join(",") === want);
+  if (!found) {
+    const error = new Error("FAILED_PRECONDITION: The query requires an index.");
+    error.code = 9;
+    throw error;
+  }
+}
 function makeFirestore() {
   const docs = new Map();
   const snapshot = (docPath) => ({
@@ -37,6 +49,7 @@ function makeFirestore() {
     return result;
   };
   const writeCount = { value: 0 };
+  const queryReads = { value: 0 };
   const apply = (writes) => {
     for (const { docPath, data, merge, remove } of writes) {
       writeCount.value += 1;
@@ -53,14 +66,29 @@ function makeFirestore() {
     docs,
     collection: (name) => ({
       doc: (id) => ref(`${name}/${id}`),
-      where: (field, operator, value) => ({
-        get: async () => {
-          assert.ok(operator === "==" || operator === ">=", operator);
-          const match = (data) => (operator === "==" ? data[field] === value : data[field] >= value);
-          const list = [...docs.keys()].filter((key) => key.startsWith(name + "/") && match(docs.get(key))).map(snapshot);
-          return { docs: list, size: list.length };
-        }
-      })
+      // A query: where(...).where(...).orderBy(field, "desc").limit(n).get(). Without an index in
+      // firestore.indexes.json, a query that combines where with orderBy fails like the real Firestore.
+      where: function where(field, operator, value) {
+        const query = (filters, order, max) => ({
+          where: (f, op, v) => query([...filters, [f, op, v]], order, max),
+          orderBy: (f, direction) => query(filters, [f, direction || "asc"], max),
+          limit: (n) => query(filters, order, n),
+          get: async () => {
+            if (order) requireIndex(name, filters, order);
+            const match = (data) => filters.every(([f, op, v]) => {
+              assert.ok(op === "==" || op === ">=", op);
+              return op === "==" ? data[f] === v : data[f] >= v;
+            });
+            let keys = [...docs.keys()].filter((key) => key.startsWith(name + "/") && match(docs.get(key)));
+            if (order) keys.sort((a, b) => (docs.get(a)[order[0]] - docs.get(b)[order[0]]) * (order[1] === "desc" ? -1 : 1));
+            if (max !== undefined) keys = keys.slice(0, max);
+            queryReads.value += keys.length;
+            const list = keys.map(snapshot);
+            return { docs: list, size: list.length };
+          }
+        });
+        return query([[field, operator, value]], null, undefined);
+      }
     }),
     batch: () => {
       const writes = [];
@@ -70,6 +98,7 @@ function makeFirestore() {
       };
     },
     writeCount,
+    queryReads,
     runTransaction: async (callback) => {
       const writes = [];
       const transaction = {
@@ -168,19 +197,19 @@ test("a callable works when firebase-functions already created its own named app
   assert.equal(calls.initializeApp, 1);
 });
 
-test("exports exactly the seven deployable functions the workflow publishes, in the region the browser uses", () => {
+test("exports exactly the eight deployable functions the workflow publishes, in the region the browser uses", () => {
   const { exports: fns, calls } = setup();
   const deployable = Object.keys(fns).filter((name) => fns[name].__endpoint).sort();
-  assert.deepEqual(deployable, ["gameAction", "heartbeat", "hourlyPodium", "initPlayer", "marketClock", "marketTick", "openBankAccount"]);
+  assert.deepEqual(deployable, ["bankTransfer", "gameAction", "heartbeat", "hourlyPodium", "initPlayer", "marketClock", "marketTick", "openBankAccount"]);
   const region = /app\.functions\("([a-z0-9-]+)"\)/.exec(read("firebase-config.js"))[1];
   assert.equal(calls.globalOptions.region, region, "functions region == region in firebase-config.js");
 });
 
 test("every function the browser calls exists, and every action type it sends is known to the server", () => {
   const { exports: fns } = setup();
-  const source = read("game.js") + "\n" + read("bank.js");
+  const source = read("game.js") + "\n" + read("bank.js") + "\n" + read("bank-transfer.js");
   const called = [...new Set([...source.matchAll(/httpsCallable\("([A-Za-z]+)"\)/g)].map((match) => match[1]))].sort();
-  assert.deepEqual(called, ["gameAction", "heartbeat", "initPlayer", "openBankAccount"]);
+  assert.deepEqual(called, ["bankTransfer", "gameAction", "heartbeat", "initPlayer", "openBankAccount"]);
   for (const name of called) assert.equal(typeof fns[name], "function", name);
   const sent = [...new Set([...read("game.js").matchAll(/serverAction\("([A-Za-z]+)"/g)].map((match) => match[1]))].sort();
   assert.deepEqual(sent, [...engine.ACTION_TYPES].sort(), "the browser uses every server action and nothing else");
@@ -188,7 +217,7 @@ test("every function the browser calls exists, and every action type it sends is
 
 test("every function refuses a caller who is not signed in", async () => {
   const { exports: fns } = setup();
-  for (const name of ["initPlayer", "gameAction", "heartbeat", "openBankAccount", "marketTick"]) {
+  for (const name of ["initPlayer", "gameAction", "heartbeat", "openBankAccount", "marketTick", "bankTransfer"]) {
     await rejects(fns[name]({ data: {} }), "unauthenticated");
   }
 });
@@ -680,4 +709,138 @@ test("nicknames: renaming to a name another player has is refused; the old name 
   assert.equal(renamed.state.playerName, "Zed");
   const taken = await fns.gameAction(as("u2", { type: "setPlayerName", payload: { name: "Ann" }, opId: opId() }));
   assert.equal(taken.state.playerName, "Ann");
+});
+
+// ---- CRYP BANK transfers ----
+async function twoPlayers() {
+  const context = setup();
+  const { db, exports: fns } = context;
+  const cards = {};
+  for (const uid of ["u1", "u2"]) {
+    await fns.initPlayer(as(uid, { name: uid === "u1" ? "Ann" : "Bob" }));
+    db.put("players/" + uid, { ...db.read("players/" + uid), cash: 200000, cryp: 20000, blue: 5000 });
+    for (const currency of ["uah", "cryp", "blue"]) {
+      cards[uid + currency] = (await fns.openBankAccount(as(uid, { currency }))).cardNumber;
+    }
+  }
+  const call = (uid, action, data = {}) => fns.bankTransfer(as(uid, { action, ...data }));
+  const send = async (currency, amount, extra = {}) => {
+    const input = { currency, amount, cardNumber: cards["u2" + currency] };
+    const quoted = await call("u1", "quote", input);
+    return call("u1", "create", { ...input, fee: quoted.fee, opId: opId(), ...extra });
+  };
+  return { ...context, cards, call, send };
+}
+
+test("bankTransfer: money is held for 10 s, then reaches the recipient exactly once", async () => {
+  const { db, call, send, cards } = await twoPlayers();
+  const quoted = await call("u1", "quote", { currency: "uah", amount: 100, cardNumber: cards.u2uah });
+  assert.deepEqual([quoted.nickname, quoted.fee, quoted.receive], ["Bob", 0, 100]);
+  const created = await send("uah", 100);
+  assert.equal(created.status, "pending");
+  assert.equal(created.executeAt, NOW + 10000);
+  assert.equal(created.state.cash, 199900);
+  assert.equal(db.read("players/u2").cash, 200000);
+  await call("u1", "complete", { id: created.id });
+  await call("u1", "complete", { id: created.id });
+  assert.equal(db.read("players/u2").cash, 200100);
+  assert.equal(db.read("players/u1").cash, 199900);
+});
+
+test("bankTransfer: cancel returns the money and the limit; too late is refused", async () => {
+  const { db, call, send } = await twoPlayers();
+  const first = await send("blue", 1000);
+  assert.equal((await call("u1", "cancel", { id: first.id })).status, "cancelled");
+  assert.equal(db.read("players/u1").blue, 5000);
+  const second = await send("blue", 1000); // the whole daily limit is free again
+  clock += 13000;
+  await rejects(call("u1", "cancel", { id: second.id }), "failed-precondition");
+  await rejects(call("u2", "cancel", { id: second.id }), "not-found");
+});
+
+test("bankTransfer: a repeated create takes the money once; only one transfer may be pending", async () => {
+  const { db, send } = await twoPlayers();
+  const id = opId();
+  await send("uah", 10, { opId: id });
+  await send("uah", 10, { opId: id });
+  assert.equal(db.read("players/u1").cash, 199990);
+  await rejects(send("uah", 10), "failed-precondition");
+});
+
+test("bankTransfer: crypto limits are hard; UAH pays 5% above the limit; limits reset at Kyiv midnight", async () => {
+  const { db, call, send } = await twoPlayers();
+  const finish = async (promise) => call("u1", "complete", { id: (await promise).id });
+  await rejects(send("cryp", 10000.01), "failed-precondition");
+  await finish(send("cryp", 9000));
+  await rejects(send("cryp", 1000.5), "failed-precondition");
+  await finish(send("cryp", 1000));
+  await rejects(send("cryp", 0.01), "failed-precondition");
+  await finish(send("uah", 49000));
+  await finish(send("uah", 2000)); // 1000 above the limit: fee 50
+  assert.equal(db.read("players/u2").cash, 200000 + 49000 + 1950);
+  clock += 10 * 3600_000; // NOW is 14:00 Kyiv, so this is 00:00 of the next day
+  await finish(send("cryp", 5));
+});
+
+test("bankTransfer: refuses bad amounts, own card, another currency, unknown card and guessing", async () => {
+  const { call, cards } = await twoPlayers();
+  const quote = (data) => call("u1", "quote", { currency: "uah", amount: 1, cardNumber: cards.u2uah, ...data });
+  await rejects(quote({ amount: 0.009 }), "invalid-argument");
+  await rejects(quote({ amount: 1.005 }), "invalid-argument");
+  await rejects(quote({ amount: 300000 }), "failed-precondition");
+  await rejects(quote({ cardNumber: cards.u1uah }), "failed-precondition");
+  await rejects(quote({ cardNumber: cards.u2blue }), "failed-precondition");
+  await rejects(quote({ cardNumber: "1234567812345678" }), "invalid-argument");
+  for (let index = 0; index < 14; index += 1) await quote({});
+  await rejects(quote({}), "resource-exhausted");
+});
+
+test("bankTransfer: the market clock job completes an abandoned transfer; history for both, without UIDs or fee", async () => {
+  const { db, exports: fns, call, send } = await twoPlayers();
+  const created = await send("uah", 25);
+  assert.equal((await call("u1", "history")).pending.id, created.id);
+  clock += 60000;
+  db.put("market/presence", {});
+  const service = require("../lib/transfer-service.js").createService(db, { serverTimestamp: () => 0 });
+  assert.equal(await service.settleDue(), 1);
+  assert.equal(db.read("players/u2").cash, 200025);
+  const [mine, theirs] = [await call("u1", "history"), await call("u2", "history")];
+  assert.deepEqual(Object.keys(mine.items[0]).sort(), ["amount", "at", "currency", "nickname", "outgoing"]);
+  assert.deepEqual([mine.items[0].nickname, mine.items[0].outgoing, theirs.items[0].nickname, theirs.items[0].outgoing], ["Bob", true, "Ann", false]);
+  assert.equal(mine.pending, null);
+  db.docs.delete("players/u2"); // deleted account disappears from the other player's history
+  assert.equal((await call("u1", "history")).items.length, 0);
+});
+
+test("bankTransfer: history reads at most 30 transfers per side, whatever the total; works before the index is built", async () => {
+  const { db, call } = await twoPlayers();
+  for (let i = 0; i < 80; i += 1) {
+    const status = i % 10 === 0 ? "cancelled" : "done";
+    db.put(`transfers/u1_old${i}`, { from: "u1", to: "u2", currency: "uah", amount: i + 1, fee: 0, receive: i + 1, status, createdAt: 1000 + i, executeAt: 0 });
+  }
+  db.queryReads.value = 0;
+  const mine = await call("u1", "history");
+  assert.equal(mine.items.length, 30);
+  assert.equal(mine.items[0].amount, 80, "newest first");
+  assert.ok(mine.items.every((item) => item.amount % 10 !== 1), "cancelled transfers are not shown");
+  assert.ok(db.queryReads.value <= 60, `query reads: ${db.queryReads.value}`);
+
+  // Right after the deploy the index may still be building: Firestore refuses the query, the full read is used.
+  const indexes = JSON.parse(fs.readFileSync(path.join(ROOT, "firestore.indexes.json"), "utf8")).indexes;
+  assert.equal(indexes.length, 2);
+  const saved = INDEXES.splice(0);
+  try {
+    const fallback = await call("u1", "history");
+    assert.deepEqual(fallback.items, mine.items);
+  } finally {
+    INDEXES.push(...saved);
+  }
+});
+
+test("bankTransfer: if the recipient is gone, the money returns to the sender", async () => {
+  const { db, call, send } = await twoPlayers();
+  const created = await send("uah", 25);
+  db.docs.delete("players/u2");
+  assert.equal((await call("u1", "complete", { id: created.id })).status, "cancelled");
+  assert.equal(db.read("players/u1").cash, 200000);
 });

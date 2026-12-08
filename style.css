@@ -405,6 +405,33 @@ footer { color: #69758b; font-size: 10px; margin-top: 22px; justify-content: fle
   .bank-card-number { font-size: 15px; }
 }
 
+/* CRYP BANK transfers */
+.bank-actions { display: none; }
+.bank-action[hidden], .transfer-box[hidden], .transfer-choose[hidden] { display: none; }
+.transfer-choose { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.transfer-box { display: grid; gap: 10px; max-width: 420px; margin-top: 12px; padding: 14px; border-radius: 14px; background: var(--panel-soft); }
+.transfer-box h3, .transfer-box p { margin: 0; }
+.transfer-box label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
+.transfer-box input { min-width: 0; padding: 10px 12px; border-radius: 10px; border: 1px solid rgba(255, 255, 255, .15); background: var(--panel); color: var(--text); font-size: 16px; }
+.transfer-box dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; margin: 0; }
+.transfer-box dt { color: var(--muted); }
+.transfer-box dd { margin: 0; text-align: right; font-weight: 700; overflow-wrap: anywhere; }
+.transfer-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.transfer-actions button:disabled { opacity: .55; cursor: default; }
+.transfer-history { list-style: none; margin: 0; padding: 0; }
+.transfer-history li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 0; border-top: 1px solid rgba(255, 255, 255, .08); }
+.transfer-history small { display: block; color: var(--muted); }
+.transfer-out { color: #ff7a8a; white-space: nowrap; }
+.transfer-in { color: #80f0bd; white-space: nowrap; }
+@media (max-width: 760px) {
+  .bank-actions { display: flex; justify-content: center; gap: 24px; margin-top: 14px; }
+  .bank-action { display: grid; justify-items: center; gap: 8px; width: 112px; padding: 0; border: 0; background: none; color: var(--text); font: inherit; font-size: 13px; cursor: pointer; }
+  .bank-action-icon { display: grid; place-items: center; width: 60px; height: 60px; border-radius: 50%; background: var(--panel-soft); border: 1px solid rgba(255, 255, 255, .12); }
+  .bank-note { display: none; }
+  .bank-history { margin-top: 18px; padding: 14px; border-radius: 18px; background: var(--panel-soft); }
+  .transfer-desktop { display: none; }
+}
+
 .password-card { display:grid; gap:7px; width:min(320px, 100%); margin:14px 0; }
 .password-card h3 { margin:0; }
 .password-card input { min-width:0; }
