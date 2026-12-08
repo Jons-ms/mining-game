@@ -150,12 +150,9 @@ function createGame({ firebase = null } = {}) {
       setActionSlotIndex: (value) => { actionSlotIndex = value; },
       setUID: (value) => { currentUserUID = value; },
       setDatabase: (db) => { window.crypFirebase = { db }; },
-      setSaveKey: (key) => { SAVE_KEY = key; },
       setServer: (functions) => { window.crypFirebase = { db: null, functions }; serverReady = true; currentUserUID = 'test-user'; },
       sendHeartbeat,
       applyServerState,
-      save,
-      loadState,
       setBlueMarket: (price, ready = true, lastPriceAt = Date.now()) => {
         blueMarketState = { ...INITIAL_BLUE_MARKET_STATE, price, lastPriceAt };
         blueMarketReady = ready;
@@ -168,7 +165,7 @@ function createGame({ firebase = null } = {}) {
       getCrypMarket: () => ({ ...marketState, ready: marketReady }),
       setPodiumEntries: (entries) => { podiumEntries = entries; },
       renderPodium,
-      setRenderNoop: () => { render = () => {}; save = () => {}; },
+      setRenderNoop: () => { render = () => {}; },
       getElement: (id) => document.getElementById(id),
       showPage,
       syncChartVisibility,
