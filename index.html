@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#10131d">
   <title>Майнінг-гра</title>
-  <link rel="stylesheet" href="style.css?v=20261208-3">
+  <link rel="stylesheet" href="style.css?v=20261208-4">
   <script>
     // Diagnostics for login issues, including browser-native form validation.
     window.addEventListener("error", function (event) {
@@ -45,7 +45,7 @@
   <script src="market-history.js?v=20261207-1" defer></script>
   <script src="market-chart.js?v=20261207-2" defer></script>
   <script src="bank.js?v=20261208-3" defer></script>
-  <script src="bank-transfer.js?v=20261208-3" defer></script>
+  <script src="bank-transfer.js?v=20261208-4" defer></script>
   <script src="game.js?v=20261208-3" defer></script>
 </head>
 <body>
@@ -216,7 +216,12 @@
         <h3 class="bank-subtitle">Мої рахунки</h3>
         <p class="small-note" id="bankStatus" role="status" aria-live="polite"></p>
         <div class="bank-cards" id="bankCards"></div>
-        <button type="button" class="primary-button transfer-phone" id="transferSwipeButton" hidden>Переказати</button>
+        <div class="bank-actions">
+          <button type="button" class="bank-action" id="transferSwipeButton" hidden>
+            <span class="bank-action-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h15m-4-4 4 4-4 4M20 16H5m4-4-4 4 4 4"/></svg></span>
+            <span id="transferSwipeLabel">Переказати</span>
+          </button>
+        </div>
         <div class="transfer-desktop">
           <button type="button" class="primary-button" id="transferOpenButton" hidden>Переказ коштів</button>
           <div class="transfer-choose" id="transferChoose" hidden></div>
@@ -242,9 +247,11 @@
         </div>
         <p class="small-note" id="transferMessage" role="status" aria-live="polite"></p>
         <p class="small-note bank-note">Картка показує твій поточний баланс у грі. Відкриття рахунку не змінює й не створює гроші.</p>
+        <div class="bank-history">
         <h3 class="bank-subtitle">Історія операцій</h3>
         <p class="small-note" id="transferHistoryEmpty">Переказів ще немає.</p>
         <ul class="transfer-history" id="transferHistory"></ul>
+        </div>
       </section>
     </section>
 

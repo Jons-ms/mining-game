@@ -406,8 +406,8 @@ footer { color: #69758b; font-size: 10px; margin-top: 22px; justify-content: fle
 }
 
 /* CRYP BANK transfers */
-.transfer-phone { display: none; width: 100%; margin-top: 10px; }
-.transfer-phone[hidden], .transfer-box[hidden], .transfer-choose[hidden] { display: none; }
+.bank-actions { display: none; }
+.bank-action[hidden], .transfer-box[hidden], .transfer-choose[hidden] { display: none; }
 .transfer-choose { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .transfer-box { display: grid; gap: 10px; max-width: 420px; margin-top: 12px; padding: 14px; border-radius: 14px; background: var(--panel-soft); }
 .transfer-box h3, .transfer-box p { margin: 0; }
@@ -424,7 +424,11 @@ footer { color: #69758b; font-size: 10px; margin-top: 22px; justify-content: fle
 .transfer-out { color: #ff7a8a; white-space: nowrap; }
 .transfer-in { color: #80f0bd; white-space: nowrap; }
 @media (max-width: 760px) {
-  .transfer-phone { display: block; }
+  .bank-actions { display: flex; justify-content: center; gap: 24px; margin-top: 14px; }
+  .bank-action { display: grid; justify-items: center; gap: 8px; width: 112px; padding: 0; border: 0; background: none; color: var(--text); font: inherit; font-size: 13px; cursor: pointer; }
+  .bank-action-icon { display: grid; place-items: center; width: 60px; height: 60px; border-radius: 50%; background: var(--panel-soft); border: 1px solid rgba(255, 255, 255, .12); }
+  .bank-note { display: none; }
+  .bank-history { margin-top: 18px; padding: 14px; border-radius: 18px; background: var(--panel-soft); }
   .transfer-desktop { display: none; }
 }
 
