@@ -226,7 +226,17 @@
     accounts = next;
     show();
   });
-  $("bankCards").addEventListener("scroll", show, { passive: true });
+  // Phone: swiping to another card while the form is open switches the form to that card's currency
+  // (owner's decision). The confirmation step and the countdown are not changed by a swipe.
+  function followSwipe() {
+    const centred = centredCurrency();
+    if (selected && !draft && !pending && centred !== selected && accounts[centred]) {
+      selected = centred;
+      say("");
+    }
+    show();
+  }
+  $("bankCards").addEventListener("scroll", followSwipe, { passive: true });
   $("transferSwipeButton").addEventListener("click", () => open(centredCurrency()));
   $("transferOpenButton").addEventListener("click", () => {
     const choose = $("transferChoose");
