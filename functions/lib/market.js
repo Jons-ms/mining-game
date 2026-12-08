@@ -3,8 +3,8 @@
  * Shared CRYP and Blue exchange rates, moved from the browser to the server ("server rates" stage).
  * Pure functions only (no Firebase), so every rule can be unit-tested.
  *
- * The algorithms are the ones the browser used before (game.js nextPriceState / nextBluePriceState and
- * market-history.js), carried over unchanged (except the step interval, now 10 s): multi-step trends of 4–10 steps, CRYP 0.25–7 UAH
+ * Blue keeps the algorithm the browser used before (game.js nextBluePriceState): multi-step trends of 4–10 steps. CRYP has
+ * its own time-scaled model since 2026-12-08 (nextCrypPrice below). CRYP 0.25–7 UAH
  * (starts at 1), Blue 4.25–13.75 UAH (starts at 4.25). Only the server moves the market (lib/market-clock.js, run by the
  * scheduled function marketClock): a step every 10 s of SERVER time while somebody is in the game, one step per 5 minutes
  * when nobody is (tickIdleMarket below), one per hour 01:00–07:00 Kyiv time when nobody is. One step per call, never a replay. Do not change the numbers without the owner's approval.
@@ -20,29 +20,76 @@ function clampTo(min, max, fallback) {
   };
 }
 
-// CRYP: waves whose direction favours recovery at low prices and a decline near the ceiling, steps of 2.5–4.5%.
-function nextCrypPrice(previous, random) {
-  const { min, max } = RATES.cryp;
-  const currentPrice = RATES.cryp.clamp(previous.price);
-  let direction = Number(previous.trendDirection);
-  let ticksLeft = Number(previous.trendTicksLeft);
-  const upwardChance = currentPrice < 0.75 ? 0.78
-    : currentPrice < 1.5 ? 0.72
-    : currentPrice < 2.5 ? 0.66
-    : currentPrice < 4 ? 0.60
-    : currentPrice < 5.25 ? 0.53
-    : currentPrice < 6.25 ? 0.43
-    : 0.30;
-  if (currentPrice >= max) { direction = -1; ticksLeft = 1; } else if (currentPrice <= min) { direction = 1; ticksLeft = 1; }
-  if ((direction !== -1 && direction !== 1) || !Number.isFinite(ticksLeft) || ticksLeft <= 0) {
-    direction = random() < upwardChance ? 1 : -1;
-    ticksLeft = 4 + Math.floor(random() * 7); // 4–10 steps
+// CRYP (new model, owner's request 2026-12-08: the old fixed 4–10-step waves drew near-regular parabolas). Works on the
+// logarithm of the price; every part scales with the time since the previous step, so a 10 s step, a 5 min step and a
+// 1 h step all describe the same market at a different resolution:
+//  - noise: a random move with standard deviation SIGMA per 10 s, growing with √time;
+//  - momentum: a slowly changing drift (stored as `momentum`), so moves cluster into trends of random length and strength;
+//  - pull to the middle (≈4 UAH, the old algorithm's average) and soft walls near 0.25 and 7 UAH, so it stays in range
+//    without hard bounces;
+//  - rare jumps of 5–14% up or down ("news").
+// Typical moves: ≈0.7% per 10 s, ≈5% per 5 min, ≈22% per hour; the price spends most of the time between 2.5 and 5.7 UAH.
+const CRYP_MODEL = {
+  unitMs: 10000,        // the noise and momentum below are per 10 s
+  maxUnits: 360,        // a step never covers more than 1 h (a longer break moves like 1 h)
+  subUnits: 6,          // long steps are computed in 1-minute parts, so the pulls never overshoot
+  sigma: 0.0065,        // noise per 10 s (log units)
+  rho: 0.98,            // momentum kept per 10 s
+  momentumSd: 0.00025,  // momentum change per 10 s
+  center: 1.42,         // ln(≈4.1 UAH)
+  kappa: 0.0006,        // pull to the center per 10 s
+  wallLow: 0.35,        // the soft wall starts this far (log) above 0.25 UAH …
+  wallHigh: 0.15,       // … and this far below 7 UAH
+  wallPull: 0.02,       // strength of the walls per 10 s at the limit
+  jumpRate: 1 / 1500,   // chance of a jump per 10 s (≈2.4 per hour)
+  jumpMin: 0.05,
+  jumpMax: 0.14
+};
+
+function gaussian(random) {
+  let u = 0;
+  while (u <= 1e-12) u = random();
+  return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * random());
+}
+
+function crypPart(x, momentum, units, random) {
+  const p = CRYP_MODEL;
+  const lo = Math.log(RATES.cryp.min);
+  const hi = Math.log(RATES.cryp.max);
+  const kept = Math.pow(p.rho, units);
+  const drift = momentum * (1 - kept) / (1 - p.rho);
+  let m = momentum * kept + p.momentumSd * Math.sqrt((1 - kept * kept) / (1 - p.rho * p.rho)) * gaussian(random);
+  let pull = -p.kappa * (x - p.center) * units;
+  if (x - lo < p.wallLow) pull += p.wallPull * units * (1 - (x - lo) / p.wallLow);
+  if (hi - x < p.wallHigh) pull -= p.wallPull * units * (1 - (hi - x) / p.wallHigh);
+  let dx = drift + pull + p.sigma * Math.sqrt(units) * gaussian(random);
+  if (random() < 1 - Math.pow(1 - p.jumpRate, units)) {
+    dx += (random() < 0.5 ? -1 : 1) * (p.jumpMin + random() * (p.jumpMax - p.jumpMin));
   }
-  const change = 0.025 + random() * 0.02; // 2.5–4.5%
-  const price = RATES.cryp.clamp(currentPrice * (direction === 1 ? 1 + change : 1 - change));
-  ticksLeft -= 1;
-  if (price >= max || price <= min) ticksLeft = 0;
-  return { price: Number(price.toFixed(4)), trendDirection: direction, trendTicksLeft: ticksLeft };
+  let next = x + dx;
+  if (next <= lo || next >= hi) {
+    next = Math.max(lo, Math.min(hi, next));
+    m = -0.5 * m; // turned back at a limit
+  }
+  return { x: next, momentum: m };
+}
+
+function nextCrypPrice(previous, random, elapsedMs = CRYP_MODEL.unitMs) {
+  const p = CRYP_MODEL;
+  let units = Math.max(1, Math.min(p.maxUnits, Number(elapsedMs) / p.unitMs || 1));
+  let state = { x: Math.log(RATES.cryp.clamp(previous.price)), momentum: Number(previous.momentum) || 0 };
+  while (units > 1e-9) {
+    const part = Math.min(p.subUnits, units);
+    units -= part;
+    state = crypPart(state.x, state.momentum, part, random);
+  }
+  const momentum = Number(state.momentum.toFixed(6));
+  return {
+    price: Number(RATES.cryp.clamp(Math.exp(state.x)).toFixed(4)),
+    trendDirection: momentum > 0 ? 1 : momentum < 0 ? -1 : 0,
+    trendTicksLeft: 0,
+    momentum
+  };
 }
 
 // Blue: the chance to rise falls linearly across its range, steps of 1.25–3%.
@@ -86,12 +133,15 @@ function normalizeRate(currency, data, nowMs) {
     price: spec.clamp(data && data.price),
     trendDirection: direction === -1 || direction === 1 ? direction : 0,
     trendTicksLeft: Number.isFinite(ticksLeft) ? Math.max(0, Math.min(10, Math.floor(ticksLeft))) : 0,
+    ...(currency === "cryp" ? { momentum: Number.isFinite(Number(data && data.momentum)) ? Math.max(-0.05, Math.min(0.05, Number(data.momentum))) : 0 } : {}),
     lastPriceAt: Number.isFinite(lastPriceAt) && lastPriceAt > 0 && lastPriceAt <= nowMs + 60000 ? lastPriceAt : 0
   };
 }
 
 function initialRate(currency, nowMs) {
-  return { price: RATES[currency].initial, trendDirection: 0, trendTicksLeft: 0, lastPriceAt: nowMs };
+  return {
+    price: RATES[currency].initial, trendDirection: 0, trendTicksLeft: 0, ...(currency === "cryp" ? { momentum: 0 } : {}), lastPriceAt: nowMs
+  };
 }
 
 // ---- Shared history for the Exchange chart (same document layout the browser wrote and market-chart.js reads) ----
@@ -174,7 +224,7 @@ function tickMarket(stored, nowMs, random = Math.random, interval = PRICE_UPDATE
       rates[currency] = previous;
       continue;
     }
-    const next = { ...RATES[currency].next(previous, random), lastPriceAt: nowMs };
+    const next = { ...RATES[currency].next(previous, random, nowMs - previous.lastPriceAt), lastPriceAt: nowMs };
     rates[currency] = next;
     rateWrites[currency] = next;
     history.push(...historyWrites(currency, {
@@ -210,6 +260,7 @@ function combinedRates(rates) {
     doc[currency] = {
       price: rate.price, trendDirection: rate.trendDirection, trendTicksLeft: rate.trendTicksLeft, lastPriceAt: rate.lastPriceAt
     };
+    if (Number.isFinite(rate.momentum)) doc[currency].momentum = rate.momentum;
   }
   return doc;
 }
@@ -290,7 +341,7 @@ function tickIdleMarket(stored, nowMs, random = Math.random) {
 module.exports = {
   IDLE_STEP_INTERVAL, isQuietHour, tickIdleMarket,
   PRICE_UPDATE_INTERVAL, RATES, CURRENCIES, HISTORY_COLLECTION, RETENTION_MS, KINDS,
-  nextCrypPrice, nextBluePrice, normalizeRate, initialRate, startsNewStep, pointWrite, gapAnchorWrite, historyWrites,
+  CRYP_MODEL, nextCrypPrice, nextBluePrice, normalizeRate, initialRate, startsNewStep, pointWrite, gapAnchorWrite, historyWrites,
   tickMarket,
   COMBINED_RATES_DOC_ID, COMBINED_PREFIX, storedFromCombined, combinedRates, combinedHistoryId, combinedHistoryWrites
 };
