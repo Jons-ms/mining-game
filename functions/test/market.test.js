@@ -128,17 +128,25 @@ test("quiet hours are 01:00–07:00 Kyiv time (winter UTC+2, summer UTC+3)", () 
   assert.equal(at("2026-07-01T22:00:00Z"), true, "01:00 in summer");
 });
 
-test("tickIdleMarket steps only after 4.5 min of stillness and never in the quiet hours", () => {
+test("tickIdleMarket steps only after 4.5 min of stillness, and once per clock hour in the quiet hours", () => {
   const day = Date.UTC(2026, 11, 2, 10, 0, 0);
   const stored = { cryp: { price: 2, trendDirection: 1, trendTicksLeft: 5, lastPriceAt: day },
     blue: { price: 6, trendDirection: -1, trendTicksLeft: 5, lastPriceAt: day } };
   assert.deepEqual(market.tickIdleMarket(stored, day + 269999, sequence(0.5)).rateWrites, {});
   assert.deepEqual(Object.keys(market.tickIdleMarket(stored, day + 270000, sequence(0.5)).rateWrites).sort(), ["blue", "cryp"]);
   const night = Date.UTC(2026, 11, 2, 0, 0, 0); // 02:00 Kyiv
+  // Last moved at 01:00: due at 02:00, not before.
   const old = { cryp: { ...stored.cryp, lastPriceAt: night - 3600000 }, blue: { ...stored.blue, lastPriceAt: night - 3600000 } };
+  assert.deepEqual(market.tickIdleMarket(old, night - 60000, sequence(0.5)).rateWrites, {}, "01:59: same clock hour");
   const result = market.tickIdleMarket(old, night, sequence(0.5));
-  assert.deepEqual(result.rateWrites, {});
-  assert.deepEqual(result.historyWrites, []);
+  assert.deepEqual(Object.keys(result.rateWrites).sort(), ["blue", "cryp"]);
+  assert.ok(result.historyWrites.length > 0, "with its chart points");
+  // Moved at 02:00: nothing more until 03:00, and only the currency that is due moves.
+  const moved = { cryp: result.rateWrites.cryp, blue: old.blue };
+  const later = market.tickIdleMarket(moved, night + 1800000, sequence(0.5));
+  assert.deepEqual(Object.keys(later.rateWrites), ["blue"]);
+  assert.equal(later.rates.cryp.price, result.rateWrites.cryp.price);
+  assert.ok(later.historyWrites.every((write) => !write.id.includes("-cryp-")));
 });
 
 test("combined documents: both currencies of a step go into one rate document and one history document per bucket", () => {

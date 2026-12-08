@@ -7,7 +7,7 @@
  * market-history.js), carried over unchanged (except the step interval, now 10 s): multi-step trends of 4–10 steps, CRYP 0.25–7 UAH
  * (starts at 1), Blue 4.25–13.75 UAH (starts at 4.25). Only the server moves the market (lib/market-clock.js, run by the
  * scheduled function marketClock): a step every 10 s of SERVER time while somebody is in the game, one step per 5 minutes
- * when nobody is (tickIdleMarket below), none 01:00–07:00 Kyiv time when nobody is. One step per call, never a replay. Do not change the numbers without the owner's approval.
+ * when nobody is (tickIdleMarket below), one per hour 01:00–07:00 Kyiv time when nobody is. One step per call, never a replay. Do not change the numbers without the owner's approval.
  */
 
 const PRICE_UPDATE_INTERVAL = 10000; // one step per 10 s while somebody is in the game (owner's choice, was 5 s)
@@ -242,7 +242,7 @@ function combinedHistoryWrites(legacyWrites) {
 
 // ---- Idle schedule (nobody online) ----
 // While players are online the scheduled marketClock steps the market every 10 s (tickMarket). When nobody is, it
-// makes one step per 5 minutes, and none in the quiet hours (saves Firestore quota).
+// makes one step per 5 minutes, and one per clock hour in the quiet hours (saves Firestore quota).
 const IDLE_STEP_INTERVAL = 270000; // a scheduled step is due when the last step is older than 4.5 min (cron every 5 min)
 const QUIET_TIME_ZONE = "Europe/Kyiv";
 const QUIET_FROM_HOUR = 1; // quiet from 01:00 …
@@ -258,11 +258,33 @@ function isQuietHour(nowMs) {
   return hour >= QUIET_FROM_HOUR && hour < QUIET_TO_HOUR;
 }
 
-// One scheduled step: nothing in the quiet hours; otherwise a step only if the market has stood still for 4.5 min
-// (so it never adds to the steps online players already make). Same result shape as tickMarket.
+const HOUR_STEP_MS = 3600000;
+
+// One scheduled step when nobody is online. Daytime: a step only if the market has stood still for 4.5 min (so one per
+// 5 minutes, never on top of the steps online players already get). Quiet hours: one step per clock hour (01:00, 02:00 …
+// 06:00), so the 24-hour chart keeps moving through the night at a fraction of the writes. Same result shape as tickMarket.
 function tickIdleMarket(stored, nowMs, random = Math.random) {
-  if (isQuietHour(nowMs)) return { rates: {}, rateWrites: {}, historyWrites: [] };
-  return tickMarket(stored, nowMs, random, IDLE_STEP_INTERVAL);
+  if (!isQuietHour(nowMs)) return tickMarket(stored, nowMs, random, IDLE_STEP_INTERVAL);
+  const hour = Math.floor(nowMs / HOUR_STEP_MS); // Kyiv is a whole number of hours from UTC
+  const due = new Set(CURRENCIES.filter((currency) => {
+    const data = stored && stored[currency];
+    const last = Number(data && data.lastPriceAt);
+    // A missing rate, or one last moved in an earlier clock hour, steps now; one already moved this hour waits.
+    return !data || !Number.isFinite(last) || last <= 0 || Math.floor(last / HOUR_STEP_MS) < hour;
+  }));
+  const step = tickMarket(stored, nowMs, random, 0);
+  const rates = {};
+  const rateWrites = {};
+  for (const currency of CURRENCIES) {
+    if (due.has(currency)) {
+      rates[currency] = step.rates[currency];
+      if (step.rateWrites[currency]) rateWrites[currency] = step.rateWrites[currency];
+    } else {
+      rates[currency] = normalizeRate(currency, stored[currency], nowMs);
+    }
+  }
+  const historyWrites = step.historyWrites.filter((write) => [...due].some((currency) => write.id.includes(`-${currency}-`)));
+  return { rates, rateWrites, historyWrites };
 }
 
 module.exports = {

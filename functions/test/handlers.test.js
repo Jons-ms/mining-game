@@ -497,7 +497,7 @@ test("marketClock: with a player online it steps the market every 10 s by itself
   assert.ok(points.length >= 5, "a chart point for every 10 s step");
 });
 
-test("marketClock: with nobody online, one step per 5 minutes and nothing at night", async () => {
+test("marketClock: with nobody online, one step per 5 minutes, and one per hour at night", async () => {
   const { db, exports: fns } = setup(null);
   clock = Date.UTC(2026, 10, 29, 10, 0, 0); // 12:00 Kyiv, nobody online
   await fns.marketClock(); // creates the rates
@@ -511,10 +511,16 @@ test("marketClock: with nobody online, one step per 5 minutes and nothing at nig
   assert.ok(db.read(`marketHistory/h2-${Math.floor(clock / 3600000)}`).blue, "with its chart point");
   assert.equal(db.read("market/exchangeRate"), undefined, "no old tab: the old documents are not written");
 
+  clock = Date.UTC(2026, 10, 29, 23, 0, 0); // 01:00 Kyiv: the first night step
+  await fns.marketClock();
+  assert.equal(db.read("market/rates").cryp.lastPriceAt, clock, "01:00: one step");
   clock = Date.UTC(2026, 10, 29, 23, 30, 0); // 01:30 Kyiv
   const before = clone([...db.docs.entries()]);
   await fns.marketClock();
-  assert.deepEqual([...db.docs.entries()], before, "nothing is written at night");
+  assert.deepEqual([...db.docs.entries()], before, "nothing more within the same hour");
+  clock = Date.UTC(2026, 10, 30, 0, 0, 0); // 02:00 Kyiv
+  await fns.marketClock();
+  assert.equal(db.read("market/rates").cryp.lastPriceAt, clock, "02:00: the next hourly step");
   clock = Date.UTC(2026, 10, 30, 5, 0, 0); // 07:00 Kyiv
   await fns.marketClock();
   assert.equal(db.read("market/rates").cryp.lastPriceAt, clock);
