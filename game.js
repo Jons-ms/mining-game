@@ -1107,6 +1107,15 @@
   let authMode = "login";
   let pendingRegistration = null;
   let sessionPassword = null;
+  // The player's password is remembered on THIS device only (localStorage, per account), so it can be shown on the
+  // Information page later. It is never sent to the game server or Firestore; Firebase itself keeps only a hash.
+  const PASSWORD_KEY = "crypPassword:";
+  function rememberPassword(uid, password) {
+    try { if (uid && password) window.localStorage.setItem(PASSWORD_KEY + uid, password); } catch (error) { /* storage blocked */ }
+  }
+  function rememberedPassword(uid) {
+    try { return uid ? window.localStorage.getItem(PASSWORD_KEY + uid) : null; } catch (error) { return null; }
+  }
 
   function setAuthMode(mode) {
     authMode = mode;
@@ -1178,6 +1187,7 @@
         if (authMode === "register") {
           pendingRegistration = { email: syntheticEmail, username };
           const credential = await auth.createUserWithEmailAndPassword(syntheticEmail, password);
+          rememberPassword(credential.user && credential.user.uid, password);
           authMessage.textContent = "Акаунт створено. Відкриваємо гру…";
           try {
             await credential.user.updateProfile({ displayName: username });
@@ -1185,7 +1195,8 @@
             console.warn("Не вдалося зберегти нікнейм у профілі Firebase:", profileError);
           }
         } else {
-          await auth.signInWithEmailAndPassword(syntheticEmail, password);
+          const signedIn = await auth.signInWithEmailAndPassword(syntheticEmail, password);
+          rememberPassword(signedIn.user && signedIn.user.uid, password);
         }
       } catch (error) {
         sessionPassword = null;
@@ -1257,9 +1268,11 @@
         passwordForm.hidden = true;
         message.textContent = "";
         if (!shown.hidden) { shown.hidden = true; showButton.textContent = "Показати пароль"; return; }
-        shown.textContent = sessionPassword
-          ? "Твій пароль: " + sessionPassword
-          : "Пароль не зберігається, тому після перезавантаження сторінки його не видно. Натисни «Змінити пароль» і задай новий.";
+        const user = auth.currentUser;
+        const password = (user && rememberedPassword(user.uid)) || sessionPassword;
+        if (password) shown.textContent = "Твій пароль: " + password;
+        else if (user && !user.email) shown.textContent = "Ти входиш через Google, окремого пароля в грі немає.";
+        else shown.textContent = "На цьому пристрої пароль ще не збережено. Увійди з паролем ще раз або натисни «Змінити пароль».";
         shown.hidden = false;
         showButton.textContent = "Сховати пароль";
       });
@@ -1280,6 +1293,7 @@
           await user.reauthenticateWithCredential(credential);
           await user.updatePassword(newField.value);
           sessionPassword = newField.value;
+          rememberPassword(user.uid, newField.value);
           currentField.value = newField.value = "";
           passwordForm.hidden = true;
           message.textContent = "Пароль змінено.";

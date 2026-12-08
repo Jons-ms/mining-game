@@ -456,7 +456,8 @@ test('the browser never writes players or podium data directly: only Cloud Funct
   const source = fs.readFileSync(path.join(__dirname, '..', 'game.js'), 'utf8');
   assert.ok(!/collection\("players"\)/.test(source), 'no direct access to players/{uid}');
   assert.ok(!/podiumPlayers/.test(source));
-  assert.ok(!/localStorage\.setItem/.test(source), 'progress is not stored in the browser any more');
+  const writes = source.match(/localStorage\.setItem\([^,]*/g) || [];
+  assert.ok(writes.every((call) => /PASSWORD_KEY/.test(call)), 'progress is not stored in the browser any more (only the password on this device)');
   assert.match(source, /httpsCallable\("gameAction"\)/);
   assert.match(source, /httpsCallable\("heartbeat"\)/);
   assert.match(source, /httpsCallable\("initPlayer"\)/);
