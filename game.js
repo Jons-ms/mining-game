@@ -1105,6 +1105,7 @@
   const googleSignIn = $("googleSignIn");
   const signOutButton = $("signOutButton");
   let authMode = "login";
+  let pendingRegistration = null;
 
   function setAuthMode(mode) {
     authMode = mode;
@@ -1173,6 +1174,7 @@
 
       try {
         if (authMode === "register") {
+          pendingRegistration = { email: syntheticEmail, username };
           const credential = await auth.createUserWithEmailAndPassword(syntheticEmail, password);
           authMessage.textContent = "Акаунт створено. Відкриваємо гру…";
           try {
@@ -1220,6 +1222,15 @@
       });
     }
 
+    // The nickname typed at registration. updateProfile may not be finished when this callback runs, so the
+    // name is also taken from the pending registration and from the login e-mail (nickname@players...).
+    function wishedName(user) {
+      if (user.displayName) return user.displayName.slice(0, 20);
+      if (pendingRegistration && pendingRegistration.email === user.email) return pendingRegistration.username;
+      const match = /^(.+)@players\.cryp-togame\.firebaseapp\.com$/.exec(user.email || "");
+      return match ? match[1].slice(0, 20) : "";
+    }
+
     auth.onAuthStateChanged(async (user) => {
       const version = ++authStateVersion;
       const isStale = () => version !== authStateVersion || !user || currentUserUID !== user.uid;
@@ -1247,7 +1258,7 @@
         const functions = firebase.functions;
         if (!functions) throw new Error("Cloud Functions недоступні");
         // The server creates the player (490 UAH) or returns the saved one. The browser sends nothing about progress.
-        const init = await functions.httpsCallable("initPlayer")({ client: CLIENT_VERSION });
+        const init = await functions.httpsCallable("initPlayer")({ client: CLIENT_VERSION, name: wishedName(user) });
         // Signed out or switched account while initPlayer was pending: this callback has started nothing yet,
         // so it just stops here without applying the old player's state.
         if (isStale()) return;
@@ -1266,9 +1277,6 @@
 
         els.playerName.value = state.playerName;
         render();
-        if (user.displayName && (!state.playerName || state.playerName === "Гравець 1")) {
-          serverAction("setPlayerName", { name: user.displayName.slice(0, 20) }).then(() => { els.playerName.value = state.playerName; });
-        }
 
         authScreen.hidden = true;
         gameApp.hidden = false;
