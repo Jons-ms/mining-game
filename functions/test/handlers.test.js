@@ -381,7 +381,7 @@ test("marketTick: creates missing rate documents at their start values; an early
   assert.deepEqual(first.advanced.sort(), ["blue", "cryp"]);
   assert.equal(first.serverNow, NOW);
   assert.deepEqual(db.read("market/exchangeRate"),
-    { price: 1, trendDirection: 0, trendTicksLeft: 0, lastPriceAt: NOW, updatedAt: { __serverTimestamp: true } });
+    { price: 1, trendDirection: 0, trendTicksLeft: 0, momentum: 0, lastPriceAt: NOW, updatedAt: { __serverTimestamp: true } });
   assert.equal(db.read("market/blueExchangeRate").price, 4.25);
   assert.equal([...db.docs.keys()].filter((key) => key.startsWith("marketHistory/")).length, 0, "creating a rate is not a chart point");
 
@@ -423,14 +423,14 @@ test("marketTick: one step per 10 s of server time for both rates, in range, wit
   assert.equal(coarse.length, 2, "600 s of play from 12:00:00 crosses two 5-minute boundaries (12:05, 12:10)");
 });
 
-test("marketTick: after a long break the rate moves by one step only and the chart keeps the held rate", async () => {
+test("marketTick: after a long break the rate moves by one step (at most an hour's move) and the chart keeps the held rate", async () => {
   const { db, exports: fns } = setup(null);
   db.put("market/exchangeRate", { price: 3, trendDirection: 1, trendTicksLeft: 5, lastPriceAt: NOW - 3 * 3600000 - 12000 });
   db.put("market/blueExchangeRate", { price: 8, trendDirection: -1, trendTicksLeft: 2, lastPriceAt: NOW - 1000 });
   const response = await fns.marketTick(as("u1"));
   assert.deepEqual(response.advanced, ["cryp"], "Blue is not due yet");
   const price = db.read("market/exchangeRate").price;
-  assert.ok(price > 3 && price <= 3 * 1.045 + 1e-9, "one step up (2.5–4.5%), no replay of missed steps");
+  assert.ok(price >= 0.25 && price <= 7 && price !== 3, "one step, no replay of missed steps");
   assert.equal(db.read("market/blueExchangeRate").price, 8);
   const anchorAt = (Math.floor((NOW - 3 * 3600000 - 12000) / 5000) + 1) * 5000;
   const anchor = db.read(`marketHistory/h-cryp-${Math.floor(anchorAt / 3600000)}`);
@@ -499,7 +499,7 @@ test("marketClock: with a player online it steps the market every 10 s by itself
   assert.ok(points.length >= 5, "a chart point for every 10 s step");
 });
 
-test("marketClock: with nobody online, one step per 5 minutes and nothing at night", async () => {
+test("marketClock: with nobody online, one step per 5 minutes, and one per hour at night", async () => {
   const { db, exports: fns } = setup(null);
   clock = Date.UTC(2026, 10, 29, 10, 0, 0); // 12:00 Kyiv, nobody online
   await fns.marketClock(); // creates the rates
@@ -513,10 +513,16 @@ test("marketClock: with nobody online, one step per 5 minutes and nothing at nig
   assert.ok(db.read(`marketHistory/h2-${Math.floor(clock / 3600000)}`).blue, "with its chart point");
   assert.equal(db.read("market/exchangeRate"), undefined, "no old tab: the old documents are not written");
 
+  clock = Date.UTC(2026, 10, 29, 23, 0, 0); // 01:00 Kyiv: the first night step
+  await fns.marketClock();
+  assert.equal(db.read("market/rates").cryp.lastPriceAt, clock, "01:00: one step");
   clock = Date.UTC(2026, 10, 29, 23, 30, 0); // 01:30 Kyiv
   const before = clone([...db.docs.entries()]);
   await fns.marketClock();
-  assert.deepEqual([...db.docs.entries()], before, "nothing is written at night");
+  assert.deepEqual([...db.docs.entries()], before, "nothing more within the same hour");
+  clock = Date.UTC(2026, 10, 30, 0, 0, 0); // 02:00 Kyiv
+  await fns.marketClock();
+  assert.equal(db.read("market/rates").cryp.lastPriceAt, clock, "02:00: the next hourly step");
   clock = Date.UTC(2026, 10, 30, 5, 0, 0); // 07:00 Kyiv
   await fns.marketClock();
   assert.equal(db.read("market/rates").cryp.lastPriceAt, clock);
@@ -549,9 +555,8 @@ test("the first market step after the deploy carries the old rates over and copi
   await runClock(fns); // nobody online: one idle step
 
   const rates = db.read("market/rates");
-  assert.ok(rates.cryp.price > 3 && rates.cryp.price <= 3 * 1.045 + 1e-9, "CRYP goes on from 3 (one step up)");
+  assert.ok(Math.abs(rates.cryp.price / 3 - 1) < 0.3, "CRYP goes on from 3 (one 5-minute move)");
   assert.ok(rates.blue.price < 8 && rates.blue.price >= 8 * 0.97 - 1e-9, "Blue goes on from 8 (one step down)");
-  assert.equal(rates.cryp.trendTicksLeft, 4, "the trend goes on as well");
   assert.equal(rates.cryp.lastPriceAt, clock);
   const copied = db.read(`marketHistory/h2-${hour - 1}`).cryp;
   assert.equal(copied.t5, 2.9);

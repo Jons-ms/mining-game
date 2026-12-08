@@ -9,7 +9,7 @@ const sequence = (...values) => { let i = 0; return () => values[i++ % values.le
 
 test("missing rate documents start at 1 UAH (CRYP) and 4.25 UAH (Blue), with no history point", () => {
   const step = market.tickMarket({}, 1000);
-  assert.deepEqual(step.rates.cryp, { price: 1, trendDirection: 0, trendTicksLeft: 0, lastPriceAt: 1000 });
+  assert.deepEqual(step.rates.cryp, { price: 1, trendDirection: 0, trendTicksLeft: 0, momentum: 0, lastPriceAt: 1000 });
   assert.deepEqual(step.rates.blue, { price: 4.25, trendDirection: 0, trendTicksLeft: 0, lastPriceAt: 1000 });
   assert.deepEqual(Object.keys(step.rateWrites).sort(), ["blue", "cryp"]);
   assert.deepEqual(step.historyWrites, []);
@@ -24,39 +24,59 @@ test("a rate moves only when 10 s of server time have passed, and by exactly one
   assert.deepEqual(early.historyWrites, []);
   assert.equal(early.rates.cryp.price, 2);
 
-  const due = market.tickMarket(stored, 15000, sequence(0.5));
+  const due = market.tickMarket(stored, 15000, sequence(0.3, 0.7));
   assert.deepEqual(Object.keys(due.rateWrites), ["cryp"], "only CRYP is due");
-  assert.equal(due.rates.cryp.price, Number((2 * 1.035).toFixed(4)), "an ongoing up-trend: +2.5% + 0.5 × 2%");
-  assert.equal(due.rates.cryp.trendTicksLeft, 2);
+  assert.ok(Math.abs(due.rates.cryp.price / 2 - 1) < 0.03, "a 10 s CRYP step is small");
   assert.equal(due.rates.cryp.lastPriceAt, 15000);
 
-  // A break of a whole day still moves the rate by one step only.
-  const later = market.tickMarket(stored, 5000 + 86400000, sequence(0.5));
-  assert.equal(later.rates.cryp.price, due.rates.cryp.price);
+  // A break longer than an hour moves CRYP like one hour, never more.
+  const day = market.tickMarket(stored, 5000 + 86400000, sequence(0.3, 0.7));
+  const hour = market.tickMarket(stored, 5000 + 3600000, sequence(0.3, 0.7));
+  assert.equal(day.rates.cryp.price, hour.rates.cryp.price);
 });
 
-test("CRYP: trends of 4–10 steps, steps of 2.5–4.5%, always inside 0.25–7 and turning away from the limits", () => {
-  for (const [random, expectDirection, expectTicks] of [[sequence(0.1, 0, 0), 1, 3], [sequence(0.99, 0.999, 0), -1, 9]]) {
-    const next = market.nextCrypPrice({ price: 1, trendDirection: 0, trendTicksLeft: 0 }, random);
-    assert.equal(next.trendDirection, expectDirection);
-    assert.equal(next.trendTicksLeft, expectTicks);
-  }
-  const top = market.nextCrypPrice({ price: 7, trendDirection: 1, trendTicksLeft: 5 }, sequence(0.5));
-  assert.equal(top.trendDirection, -1);
-  assert.ok(top.price < 7);
-  const bottom = market.nextCrypPrice({ price: 0.25, trendDirection: -1, trendTicksLeft: 5 }, sequence(0.5));
-  assert.equal(bottom.trendDirection, 1);
-  assert.ok(bottom.price > 0.25);
+test("CRYP: moves scale with time, stay inside 0.25–7, hover around the old average and are not regular waves", () => {
+  const random = (() => { let seed = 12345; return () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648); })();
+  const sd = (values) => {
+    const mean = values.reduce((a, b) => a + b, 0) / values.length;
+    return Math.sqrt(values.reduce((a, b) => a + (b - mean) ** 2, 0) / values.length);
+  };
+  const run = (stepMs, steps) => {
+    let rate = { price: 4, momentum: 0 };
+    const prices = [];
+    for (let i = 0; i < steps; i += 1) {
+      rate = market.nextCrypPrice(rate, random, stepMs);
+      assert.ok(rate.price >= 0.25 && rate.price <= 7, `in range: ${rate.price}`);
+      assert.equal(rate.trendDirection, Math.sign(rate.momentum) || 0);
+      prices.push(rate.price);
+    }
+    return prices;
+  };
+  const moves = (prices) => prices.slice(1).map((price, i) => Math.log(price / prices[i]));
+  const tenSeconds = run(10000, 200000);   // ≈23 days of live play
+  const fiveMinutes = run(300000, 20000);  // ≈70 days with nobody online
+  const s10 = sd(moves(tenSeconds));
+  const s5m = sd(moves(fiveMinutes));
+  assert.ok(s10 > 0.005 && s10 < 0.01, `≈0.7% per 10 s, got ${s10}`);
+  assert.ok(s5m > 0.035 && s5m < 0.07, `≈5% per 5 min, got ${s5m}`);
+  // The same market at another resolution: 30 ten-second steps move about as much as one 5-minute step.
+  const grouped = [];
+  for (let i = 30; i < tenSeconds.length; i += 30) grouped.push(Math.log(tenSeconds[i] / tenSeconds[i - 30]));
+  assert.ok(Math.abs(sd(grouped) / s5m - 1) < 0.25, `consistent: ${sd(grouped)} vs ${s5m}`);
+  const mean = tenSeconds.reduce((a, b) => a + b, 0) / tenSeconds.length;
+  assert.ok(mean > 3 && mean < 5, `average near the old ≈4 UAH, got ${mean}`);
+  // No fixed waves: the direction of the next 10 s move is close to a coin toss.
+  const signs = moves(tenSeconds).map(Math.sign);
+  let same = 0;
+  for (let i = 1; i < signs.length; i += 1) if (signs[i] === signs[i - 1]) same += 1;
+  assert.ok(same / (signs.length - 1) < 0.6, `direction persistence ${same / (signs.length - 1)}`);
+});
 
-  let rate = { price: 1, trendDirection: 0, trendTicksLeft: 0 };
-  for (let i = 0; i < 5000; i += 1) {
-    const next = market.nextCrypPrice(rate, Math.random);
-    const change = Math.abs(next.price / market.RATES.cryp.clamp(rate.price) - 1);
-    assert.ok(next.price >= 0.25 && next.price <= 7);
-    assert.ok(change <= 0.0451 || next.price === 0.25 || next.price === 7, `step ${change}`);
-    assert.ok(next.trendTicksLeft >= 0 && next.trendTicksLeft <= 9);
-    rate = next;
-  }
+test("CRYP: at a limit it turns back instead of sticking", () => {
+  const top = market.nextCrypPrice({ price: 7, momentum: 0.01 }, sequence(0.5, 0.25), 10000);
+  assert.ok(top.price < 7 && top.momentum < 0.01);
+  const bottom = market.nextCrypPrice({ price: 0.25, momentum: -0.01 }, sequence(0.5, 0.25), 10000);
+  assert.ok(bottom.price > 0.25 && bottom.momentum > -0.01);
 });
 
 test("Blue: steps of 1.25–3%, always inside 4.25–13.75 and turning away from the limits", () => {
@@ -77,7 +97,7 @@ test("Blue: steps of 1.25–3%, always inside 4.25–13.75 and turning away from
 test("a broken or poisoned stored rate is repaired instead of freezing or escaping the range", () => {
   const now = 1_800_000_000_000;
   assert.deepEqual(market.normalizeRate("cryp", { price: "x", trendDirection: 5, trendTicksLeft: -2, lastPriceAt: now + 86400000 }, now),
-    { price: 1, trendDirection: 0, trendTicksLeft: 0, lastPriceAt: 0 });
+    { price: 1, trendDirection: 0, trendTicksLeft: 0, momentum: 0, lastPriceAt: 0 });
   assert.equal(market.normalizeRate("blue", { price: 99 }, now).price, 13.75);
   assert.equal(market.normalizeRate("blue", { price: -1 }, now).price, 4.25);
   // A timestamp up to 60 s ahead (allowed for old clients) is kept: it only delays the next step.
@@ -128,17 +148,25 @@ test("quiet hours are 01:00–07:00 Kyiv time (winter UTC+2, summer UTC+3)", () 
   assert.equal(at("2026-07-01T22:00:00Z"), true, "01:00 in summer");
 });
 
-test("tickIdleMarket steps only after 4.5 min of stillness and never in the quiet hours", () => {
+test("tickIdleMarket steps only after 4.5 min of stillness, and once per clock hour in the quiet hours", () => {
   const day = Date.UTC(2026, 11, 2, 10, 0, 0);
   const stored = { cryp: { price: 2, trendDirection: 1, trendTicksLeft: 5, lastPriceAt: day },
     blue: { price: 6, trendDirection: -1, trendTicksLeft: 5, lastPriceAt: day } };
   assert.deepEqual(market.tickIdleMarket(stored, day + 269999, sequence(0.5)).rateWrites, {});
   assert.deepEqual(Object.keys(market.tickIdleMarket(stored, day + 270000, sequence(0.5)).rateWrites).sort(), ["blue", "cryp"]);
   const night = Date.UTC(2026, 11, 2, 0, 0, 0); // 02:00 Kyiv
+  // Last moved at 01:00: due at 02:00, not before.
   const old = { cryp: { ...stored.cryp, lastPriceAt: night - 3600000 }, blue: { ...stored.blue, lastPriceAt: night - 3600000 } };
+  assert.deepEqual(market.tickIdleMarket(old, night - 60000, sequence(0.5)).rateWrites, {}, "01:59: same clock hour");
   const result = market.tickIdleMarket(old, night, sequence(0.5));
-  assert.deepEqual(result.rateWrites, {});
-  assert.deepEqual(result.historyWrites, []);
+  assert.deepEqual(Object.keys(result.rateWrites).sort(), ["blue", "cryp"]);
+  assert.ok(result.historyWrites.length > 0, "with its chart points");
+  // Moved at 02:00: nothing more until 03:00, and only the currency that is due moves.
+  const moved = { cryp: result.rateWrites.cryp, blue: old.blue };
+  const later = market.tickIdleMarket(moved, night + 1800000, sequence(0.5));
+  assert.deepEqual(Object.keys(later.rateWrites), ["blue"]);
+  assert.equal(later.rates.cryp.price, result.rateWrites.cryp.price);
+  assert.ok(later.historyWrites.every((write) => !write.id.includes("-cryp-")));
 });
 
 test("combined documents: both currencies of a step go into one rate document and one history document per bucket", () => {

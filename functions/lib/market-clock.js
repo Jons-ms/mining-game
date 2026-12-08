@@ -5,8 +5,8 @@
  *
  *  - Somebody is in the game (a heartbeat or a login in the last ONLINE_WINDOW_MS): the run keeps stepping the market
  *    every 10 s for about a minute (LIVE_BUDGET_MS), until the next run takes over.
- *  - Nobody is: one step when the market has stood still for 4.5 min (so one step per 5 minutes), and none from 01:00 to
- *    07:00 Kyiv time (market.tickIdleMarket), to save Firestore quota.
+ *  - Nobody is: one step when the market has stood still for 4.5 min (so one step per 5 minutes), and one per clock hour
+ *    from 01:00 to 07:00 Kyiv time (market.tickIdleMarket), to save Firestore quota.
  *
  * No Firebase here: the caller passes the step runner, the presence check, the clock and sleep, so this is unit-tested.
  */

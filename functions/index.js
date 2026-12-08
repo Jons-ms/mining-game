@@ -341,7 +341,7 @@ exports.marketTick = onCall(async (request) => {
 });
 
 // The market clock (lib/market-clock.js): only the server moves the rates. Every minute: while somebody is in the game,
-// a step every 10 s for about a minute; when nobody is, one step per 5 minutes, and none from 01:00 to 07:00 Kyiv time.
+// a step every 10 s for about a minute; when nobody is, one step per 5 minutes, and one per hour from 01:00 to 07:00 Kyiv time.
 exports.marketClock = onSchedule(
   { schedule: "* * * * *", timeZone: "Europe/Kyiv", retryCount: 0, timeoutSeconds: 90 },
   async () => {
