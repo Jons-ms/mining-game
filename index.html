@@ -226,6 +226,19 @@
           <div class="profile-avatar" aria-hidden="true">👾</div>
           <div class="profile-name-editor"><label class="profile-label" for="playerName">Ім’я гравця</label><input id="playerName" maxlength="20" value="Гравець 1" autocomplete="off" aria-label="Ім’я гравця"></div>
         </div>
+        <form class="password-card" id="passwordForm" autocomplete="off">
+          <h3>Пароль</h3>
+          <p class="profile-label">Забув пароль? Задай новий тут, поки ти у грі.</p>
+          <label class="profile-label" for="currentPassword">Поточний пароль</label>
+          <input id="currentPassword" type="password" autocomplete="current-password" aria-label="Поточний пароль">
+          <label class="profile-label" for="newPassword">Новий пароль (мін. 6 символів)</label>
+          <input id="newPassword" type="password" autocomplete="new-password" aria-label="Новий пароль">
+          <div class="password-actions">
+            <button type="button" class="secondary-button" id="togglePassword">Показати пароль</button>
+            <button type="submit" class="secondary-button" id="changePasswordButton">Змінити пароль</button>
+          </div>
+          <p class="profile-label" id="passwordMessage" role="status"></p>
+        </form>
         <div class="profile-grid">
           <article class="profile-stat"><span>Баланс</span><strong id="infoCash">490 ₴</strong></article>
           <article class="profile-stat"><span>Криптовалюта</span><strong id="infoCryp">0.000 CRYP</strong></article>

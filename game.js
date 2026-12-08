@@ -1105,6 +1105,7 @@
   const googleSignIn = $("googleSignIn");
   const signOutButton = $("signOutButton");
   let authMode = "login";
+  let pendingRegistration = null;
 
   function setAuthMode(mode) {
     authMode = mode;
@@ -1173,6 +1174,7 @@
 
       try {
         if (authMode === "register") {
+          pendingRegistration = { email: syntheticEmail, username };
           const credential = await auth.createUserWithEmailAndPassword(syntheticEmail, password);
           authMessage.textContent = "Акаунт створено. Відкриваємо гру…";
           try {
@@ -1220,6 +1222,47 @@
       });
     }
 
+    // The nickname typed at registration. updateProfile may not be finished when this callback runs, so the
+    // name is also taken from the pending registration and from the login e-mail (nickname@players...).
+    function wishedName(user) {
+      if (user.displayName) return user.displayName.slice(0, 20);
+      if (pendingRegistration && pendingRegistration.email === user.email) return pendingRegistration.username;
+      const match = /^(.+)@players\.cryp-togame\.firebaseapp\.com$/.exec(user.email || "");
+      return match ? match[1].slice(0, 20) : "";
+    }
+
+    // Change password from the Information page. Firebase never returns a stored password, so a forgotten one
+    // cannot be shown; instead the signed-in player sets a new one (re-checking the current one first).
+    const passwordForm = $("passwordForm");
+    if (passwordForm) {
+      const currentField = $("currentPassword");
+      const newField = $("newPassword");
+      const toggle = $("togglePassword");
+      const message = $("passwordMessage");
+      toggle.addEventListener("click", () => {
+        const show = newField.type === "password";
+        newField.type = currentField.type = show ? "text" : "password";
+        toggle.textContent = show ? "Сховати пароль" : "Показати пароль";
+      });
+      passwordForm.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const user = auth.currentUser;
+        if (!user || !user.email) { message.textContent = "Для цього акаунта пароль не використовується."; return; }
+        if (newField.value.length < 6) { message.textContent = "Пароль має містити щонайменше 6 символів."; return; }
+        message.textContent = "Зберігаємо…";
+        try {
+          const credential = window.firebase.auth.EmailAuthProvider.credential(user.email, currentField.value);
+          await user.reauthenticateWithCredential(credential);
+          await user.updatePassword(newField.value);
+          currentField.value = newField.value = "";
+          message.textContent = "Пароль змінено.";
+        } catch (error) {
+          message.textContent = ["auth/wrong-password", "auth/invalid-credential"].includes(error && error.code)
+            ? "Поточний пароль неправильний." : authErrorMessage(error);
+        }
+      });
+    }
+
     auth.onAuthStateChanged(async (user) => {
       const version = ++authStateVersion;
       const isStale = () => version !== authStateVersion || !user || currentUserUID !== user.uid;
@@ -1247,7 +1290,7 @@
         const functions = firebase.functions;
         if (!functions) throw new Error("Cloud Functions недоступні");
         // The server creates the player (490 UAH) or returns the saved one. The browser sends nothing about progress.
-        const init = await functions.httpsCallable("initPlayer")({ client: CLIENT_VERSION });
+        const init = await functions.httpsCallable("initPlayer")({ client: CLIENT_VERSION, name: wishedName(user) });
         // Signed out or switched account while initPlayer was pending: this callback has started nothing yet,
         // so it just stops here without applying the old player's state.
         if (isStale()) return;
@@ -1266,9 +1309,6 @@
 
         els.playerName.value = state.playerName;
         render();
-        if (user.displayName && (!state.playerName || state.playerName === "Гравець 1")) {
-          serverAction("setPlayerName", { name: user.displayName.slice(0, 20) }).then(() => { els.playerName.value = state.playerName; });
-        }
 
         authScreen.hidden = true;
         gameApp.hidden = false;
