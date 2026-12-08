@@ -456,7 +456,8 @@ test('the browser never writes players or podium data directly: only Cloud Funct
   const source = fs.readFileSync(path.join(__dirname, '..', 'game.js'), 'utf8');
   assert.ok(!/collection\("players"\)/.test(source), 'no direct access to players/{uid}');
   assert.ok(!/podiumPlayers/.test(source));
-  assert.ok(!/localStorage\.setItem/.test(source), 'progress is not stored in the browser any more');
+  const writes = source.match(/localStorage\.setItem\([^,]*/g) || [];
+  assert.ok(writes.every((call) => /PASSWORD_KEY/.test(call)), 'progress is not stored in the browser any more (only the password on this device)');
   assert.match(source, /httpsCallable\("gameAction"\)/);
   assert.match(source, /httpsCallable\("heartbeat"\)/);
   assert.match(source, /httpsCallable\("initPlayer"\)/);
@@ -719,11 +720,11 @@ test('after a normal sign-in the server is connected: actions, and heartbeats re
   const functions = {
     httpsCallable: (name) => async (data) => {
       calls.push(name);
-      if (name === 'initPlayer') return { data: { state: engine.newState(0), serverNow: Date.now() } };
-      if (name === 'gameAction') return { data: { state: { ...engine.newState(0), playerName: data.payload.name }, serverNow: Date.now() } };
+      if (name === 'initPlayer') { initData = data; return { data: { state: { ...engine.newState(0), playerName: data.name || 'Гравець 1' }, serverNow: Date.now() } }; }
       return { data: { serverNow: Date.now() } };
     }
   };
+  let initData = null;
   const { database } = makeDatabase();
   const firebase = { ready: true, db: database, functions, auth: { onAuthStateChanged: (callback) => { authCallback = callback; }, signOut: async () => {} } };
   const { api, elements } = createGame({ firebase });
@@ -731,7 +732,7 @@ test('after a normal sign-in the server is connected: actions, and heartbeats re
   await settle();
 
   assert.equal(elements.get('gameApp').hidden, false, 'the game is open');
-  assert.ok(calls.includes('gameAction'), 'the Google name is saved through the server right after sign-in');
+  assert.equal(initData.name, 'Miner', 'the chosen nickname is sent with initPlayer');
   assert.equal(api.getState().playerName, 'Miner');
 
   const before = calls.length;

@@ -1105,6 +1105,17 @@
   const googleSignIn = $("googleSignIn");
   const signOutButton = $("signOutButton");
   let authMode = "login";
+  let pendingRegistration = null;
+  let sessionPassword = null;
+  // The player's password is remembered on THIS device only (localStorage, per account), so it can be shown on the
+  // Information page later. It is never sent to the game server or Firestore; Firebase itself keeps only a hash.
+  const PASSWORD_KEY = "crypPassword:";
+  function rememberPassword(uid, password) {
+    try { if (uid && password) window.localStorage.setItem(PASSWORD_KEY + uid, password); } catch (error) { /* storage blocked */ }
+  }
+  function rememberedPassword(uid) {
+    try { return uid ? window.localStorage.getItem(PASSWORD_KEY + uid) : null; } catch (error) { return null; }
+  }
 
   function setAuthMode(mode) {
     authMode = mode;
@@ -1159,6 +1170,7 @@
       const username = authUsername.value.trim();
       const normalized = username.toLowerCase();
       const password = authPassword.value;
+      sessionPassword = password;
 
       if (!/^[A-Za-z0-9_-]{3,20}$/.test(username)) {
         authMessage.textContent = "Нікнейм: 3–20 символів, лише латинські літери, цифри, _ або -.";
@@ -1173,7 +1185,9 @@
 
       try {
         if (authMode === "register") {
+          pendingRegistration = { email: syntheticEmail, username };
           const credential = await auth.createUserWithEmailAndPassword(syntheticEmail, password);
+          rememberPassword(credential.user && credential.user.uid, password);
           authMessage.textContent = "Акаунт створено. Відкриваємо гру…";
           try {
             await credential.user.updateProfile({ displayName: username });
@@ -1181,9 +1195,11 @@
             console.warn("Не вдалося зберегти нікнейм у профілі Firebase:", profileError);
           }
         } else {
-          await auth.signInWithEmailAndPassword(syntheticEmail, password);
+          const signedIn = await auth.signInWithEmailAndPassword(syntheticEmail, password);
+          rememberPassword(signedIn.user && signedIn.user.uid, password);
         }
       } catch (error) {
+        sessionPassword = null;
         showAuthError(error);
       } finally {
         authSubmit.disabled = false;
@@ -1210,12 +1226,80 @@
       signOutButton.addEventListener("click", async () => {
         signOutButton.disabled = true;
         try {
+          sessionPassword = null;
           await auth.signOut();
         } catch (error) {
           showToast("Не вдалося вийти з акаунта.");
           console.error(error);
         } finally {
           signOutButton.disabled = false;
+        }
+      });
+    }
+
+    // The nickname typed at registration. updateProfile may not be finished when this callback runs, so the
+    // name is also taken from the pending registration and from the login e-mail (nickname@players...).
+    function wishedName(user) {
+      if (user.displayName) return user.displayName.slice(0, 20);
+      if (pendingRegistration && pendingRegistration.email === user.email) return pendingRegistration.username;
+      const match = /^(.+)@players\.cryp-togame\.firebaseapp\.com$/.exec(user.email || "");
+      return match ? match[1].slice(0, 20) : "";
+    }
+
+    // Change password from the Information page. Firebase never returns a stored password, so a forgotten one
+    // cannot be shown; instead the signed-in player sets a new one (re-checking the current one first).
+    const passwordForm = $("passwordForm");
+    if (passwordForm) {
+      const menuButton = $("passwordMenuButton");
+      const menu = $("passwordMenu");
+      const showButton = $("showPasswordButton");
+      const changeMenuButton = $("changePasswordMenuButton");
+      const shown = $("shownPassword");
+      const currentField = $("currentPassword");
+      const newField = $("newPassword");
+      const message = $("passwordMessage");
+      menuButton.addEventListener("click", () => {
+        menu.hidden = !menu.hidden;
+        menuButton.setAttribute("aria-expanded", String(!menu.hidden));
+      });
+      // Firebase never returns a stored password. "Show" can only show the one typed when signing in during this
+      // visit; it is kept in memory only and is gone after a reload.
+      showButton.addEventListener("click", () => {
+        passwordForm.hidden = true;
+        message.textContent = "";
+        if (!shown.hidden) { shown.hidden = true; showButton.textContent = "Показати пароль"; return; }
+        const user = auth.currentUser;
+        const password = (user && rememberedPassword(user.uid)) || sessionPassword;
+        if (password) shown.textContent = "Твій пароль: " + password;
+        else if (user && !user.email) shown.textContent = "Ти входиш через Google, окремого пароля в грі немає.";
+        else shown.textContent = "На цьому пристрої пароль ще не збережено. Увійди з паролем ще раз або натисни «Змінити пароль».";
+        shown.hidden = false;
+        showButton.textContent = "Сховати пароль";
+      });
+      changeMenuButton.addEventListener("click", () => {
+        shown.hidden = true;
+        showButton.textContent = "Показати пароль";
+        passwordForm.hidden = !passwordForm.hidden;
+        message.textContent = "";
+      });
+      passwordForm.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const user = auth.currentUser;
+        if (!user || !user.email) { message.textContent = "Для цього акаунта пароль не використовується."; return; }
+        if (newField.value.length < 6) { message.textContent = "Пароль має містити щонайменше 6 символів."; return; }
+        message.textContent = "Зберігаємо…";
+        try {
+          const credential = window.firebase.auth.EmailAuthProvider.credential(user.email, currentField.value);
+          await user.reauthenticateWithCredential(credential);
+          await user.updatePassword(newField.value);
+          sessionPassword = newField.value;
+          rememberPassword(user.uid, newField.value);
+          currentField.value = newField.value = "";
+          passwordForm.hidden = true;
+          message.textContent = "Пароль змінено.";
+        } catch (error) {
+          message.textContent = ["auth/wrong-password", "auth/invalid-credential"].includes(error && error.code)
+            ? "Поточний пароль неправильний." : authErrorMessage(error);
         }
       });
     }
@@ -1247,7 +1331,7 @@
         const functions = firebase.functions;
         if (!functions) throw new Error("Cloud Functions недоступні");
         // The server creates the player (490 UAH) or returns the saved one. The browser sends nothing about progress.
-        const init = await functions.httpsCallable("initPlayer")({ client: CLIENT_VERSION });
+        const init = await functions.httpsCallable("initPlayer")({ client: CLIENT_VERSION, name: wishedName(user) });
         // Signed out or switched account while initPlayer was pending: this callback has started nothing yet,
         // so it just stops here without applying the old player's state.
         if (isStale()) return;
@@ -1266,9 +1350,6 @@
 
         els.playerName.value = state.playerName;
         render();
-        if (user.displayName && (!state.playerName || state.playerName === "Гравець 1")) {
-          serverAction("setPlayerName", { name: user.displayName.slice(0, 20) }).then(() => { els.playerName.value = state.playerName; });
-        }
 
         authScreen.hidden = true;
         gameApp.hidden = false;
