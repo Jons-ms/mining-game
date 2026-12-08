@@ -43,13 +43,6 @@ function getDb() {
 setGlobalOptions({ region: "europe-west1", maxInstances: 5, memory: "256MiB" });
 
 const PLAYERS = "players";
-// Unique nicknames: playerNames/{key} = { uid }. The key is the lower-cased name, so "Ann" and "ann" are one name.
-const NAMES = "playerNames";
-const DEFAULT_NAME = "Гравець 1";
-const nameKey = (name) => "n_" + encodeURIComponent(String(name).trim().toLowerCase());
-const cleanName = (value) => String(value == null ? "" : value).trim().slice(0, 20);
-const isDefaultName = (name) => !name || name === DEFAULT_NAME;
-const nameRef = (name) => getDb().collection(NAMES).doc(nameKey(name));
 
 function requireUid(request) {
   if (!request.auth || !request.auth.uid) throw new HttpsError("unauthenticated", "Потрібен вхід в акаунт.");
@@ -128,45 +121,26 @@ exports.initPlayer = onCall(async (request) => {
   const uid = requireUid(request);
   try {
     const ref = getDb().collection(PLAYERS).doc(uid);
-    // The nickname chosen at registration (or the Google name) is only a wish: it is used while the player still has the
-    // default name, and only if nobody else already has it (otherwise a number is added).
-    const wished = cleanName((request.data && request.data.name) || (request.auth.token && request.auth.token.name));
     const result = await getDb().runTransaction(async (transaction) => {
       const nowMs = Date.now();
       const snapshot = await transaction.get(ref);
-      let state;
-      let dirty = false;
       if (snapshot.exists && snapshot.data().serverManaged === true) {
         const existing = engine.normalizeState(snapshot.data(), nowMs);
         // Logging in is a return after an absence: the same rule as a heartbeat applies (at most 60 s of background
         // mining, never more than the real time away), and the mining clock restarts now, so the first heartbeat pays
         // exactly the time since login. No write when nothing changes (a very recent heartbeat, or no cards installed).
         const beat = engine.applyHeartbeat(existing, nowMs);
-        state = beat.state;
-        dirty = beat.changed;
+        if (beat.changed) transaction.set(ref, storedDoc(beat.state), { merge: true });
+        return beat.state;
+      }
+      let state;
+      if (!snapshot.exists) {
+        state = engine.newState(nowMs);
       } else {
-        if (!snapshot.exists) {
-          state = engine.newState(nowMs);
-        } else {
-          state = engine.normalizeState(snapshot.data(), 0);
-          state.lastMiningAt = nowMs; // no mining credit for the time before the migration
-        }
-        dirty = true;
+        state = engine.normalizeState(snapshot.data(), 0);
+        state.lastMiningAt = nowMs; // no mining credit for the time before the migration
       }
-      let claimed = null;
-      if (wished && !isDefaultName(wished) && isDefaultName(state.playerName)) {
-        for (let attempt = 0; attempt < 6 && !claimed; attempt += 1) {
-          const candidate = attempt === 0 ? wished : wished.slice(0, 16) + "_" + String(Math.floor(Math.random() * 1000)).padStart(3, "0");
-          const taken = await transaction.get(nameRef(candidate));
-          if (!taken.exists || taken.data().uid === uid) claimed = candidate;
-        }
-        if (claimed) {
-          state.playerName = claimed;
-          dirty = true;
-        }
-      }
-      if (dirty) transaction.set(ref, storedDoc(state), { merge: true });
-      if (claimed) transaction.set(nameRef(claimed), { uid });
+      transaction.set(ref, storedDoc(state), { merge: true });
       return state;
     });
     await notePlayerOnline(isLegacyClient(request));
@@ -189,27 +163,8 @@ exports.gameAction = onCall(async (request) => {
       const nowMs = Date.now();
       const state = engine.normalizeState(snapshot.data(), nowMs);
       const rates = data.type === "sellCurrency" ? await readRates(transaction) : {};
-      // A nickname must be unique: look at who holds the new name and the old one before anything is written.
-      const renaming = data.type === "setPlayerName";
-      const newName = renaming ? cleanName(data.payload && data.payload.name) || DEFAULT_NAME : null;
-      let newHolder = null;
-      let oldHolder = null;
-      if (renaming) {
-        if (!isDefaultName(newName)) newHolder = await transaction.get(nameRef(newName));
-        if (!isDefaultName(state.playerName)) oldHolder = await transaction.get(nameRef(state.playerName));
-      }
-      const oldName = state.playerName;
       const applied = engine.applyAction(state, { type: data.type, payload: data.payload, opId: data.opId },
         { nowMs, rates, random: Math.random });
-      if (renaming && !applied.duplicate) {
-        if (newHolder && newHolder.exists && newHolder.data().uid !== uid) {
-          throw new engine.GameError("already-exists", "Цей нікнейм уже зайнятий. Обери інший.");
-        }
-        if (nameKey(newName) !== nameKey(oldName)) {
-          if (oldHolder && oldHolder.exists && oldHolder.data().uid === uid) transaction.delete(nameRef(oldName));
-        }
-        if (newHolder) transaction.set(nameRef(newName), { uid });
-      }
       if (!applied.duplicate) transaction.set(ref, storedDoc(applied.state));
       return applied;
     });

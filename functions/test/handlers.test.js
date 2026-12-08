@@ -38,9 +38,8 @@ function makeFirestore() {
   };
   const writeCount = { value: 0 };
   const apply = (writes) => {
-    for (const { docPath, data, merge, remove } of writes) {
+    for (const { docPath, data, merge } of writes) {
       writeCount.value += 1;
-      if (remove) { docs.delete(docPath); continue; }
       docs.set(docPath, merge ? deepMerge(docs.get(docPath) || {}, clone(data)) : clone(data));
     }
   };
@@ -74,8 +73,7 @@ function makeFirestore() {
       const writes = [];
       const transaction = {
         get: async (target) => snapshot(target.path),
-        set: (target, data, options) => writes.push({ docPath: target.path, data, merge: Boolean(options && options.merge) }),
-        delete: (target) => writes.push({ docPath: target.path, remove: true })
+        set: (target, data, options) => writes.push({ docPath: target.path, data, merge: Boolean(options && options.merge) })
       };
       const result = await callback(transaction);
       apply(writes);
@@ -651,28 +649,4 @@ test("an unexpected Firestore error reaches the browser as internal with its cod
   assert.equal(errorCode({ code: "app/invalid-credential" }), "app/invalid-credential");
   assert.equal(errorCode(new TypeError("x")), "TypeError");
   assert.equal(errorCode({ code: "has spaces and <html>" }), "");
-});
-
-test("nicknames: the registration name is used at first login and is unique", async () => {
-  const { db, exports: fns } = setup();
-  const a = await fns.initPlayer(as("u1", { client: 2, name: "Ann" }));
-  assert.equal(a.state.playerName, "Ann");
-  const b = await fns.initPlayer(as("u2", { client: 2, name: "ann" }));
-  assert.notEqual(b.state.playerName.toLowerCase(), "ann");
-  assert.match(b.state.playerName, /^ann_\d{3}$/);
-  // A later login keeps the saved name.
-  const again = await fns.initPlayer(as("u1", { client: 2, name: "Other" }));
-  assert.equal(again.state.playerName, "Ann");
-  assert.equal(db.read("players/u1").playerName, "Ann");
-});
-
-test("nicknames: renaming to a name another player has is refused; the old name is released", async () => {
-  const { exports: fns } = setup();
-  await fns.initPlayer(as("u1", { client: 2, name: "Ann" }));
-  await fns.initPlayer(as("u2", { client: 2, name: "Bob" }));
-  await rejects(fns.gameAction(as("u2", { type: "setPlayerName", payload: { name: " ANN " }, opId: opId() })), "already-exists");
-  const renamed = await fns.gameAction(as("u1", { type: "setPlayerName", payload: { name: "Zed" }, opId: opId() }));
-  assert.equal(renamed.state.playerName, "Zed");
-  const taken = await fns.gameAction(as("u2", { type: "setPlayerName", payload: { name: "Ann" }, opId: opId() }));
-  assert.equal(taken.state.playerName, "Ann");
 });
