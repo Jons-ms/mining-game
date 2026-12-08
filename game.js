@@ -1106,6 +1106,7 @@
   const signOutButton = $("signOutButton");
   let authMode = "login";
   let pendingRegistration = null;
+  let sessionPassword = null;
 
   function setAuthMode(mode) {
     authMode = mode;
@@ -1160,6 +1161,7 @@
       const username = authUsername.value.trim();
       const normalized = username.toLowerCase();
       const password = authPassword.value;
+      sessionPassword = password;
 
       if (!/^[A-Za-z0-9_-]{3,20}$/.test(username)) {
         authMessage.textContent = "Нікнейм: 3–20 символів, лише латинські літери, цифри, _ або -.";
@@ -1186,6 +1188,7 @@
           await auth.signInWithEmailAndPassword(syntheticEmail, password);
         }
       } catch (error) {
+        sessionPassword = null;
         showAuthError(error);
       } finally {
         authSubmit.disabled = false;
@@ -1212,6 +1215,7 @@
       signOutButton.addEventListener("click", async () => {
         signOutButton.disabled = true;
         try {
+          sessionPassword = null;
           await auth.signOut();
         } catch (error) {
           showToast("Не вдалося вийти з акаунта.");
@@ -1235,14 +1239,35 @@
     // cannot be shown; instead the signed-in player sets a new one (re-checking the current one first).
     const passwordForm = $("passwordForm");
     if (passwordForm) {
+      const menuButton = $("passwordMenuButton");
+      const menu = $("passwordMenu");
+      const showButton = $("showPasswordButton");
+      const changeMenuButton = $("changePasswordMenuButton");
+      const shown = $("shownPassword");
       const currentField = $("currentPassword");
       const newField = $("newPassword");
-      const toggle = $("togglePassword");
       const message = $("passwordMessage");
-      toggle.addEventListener("click", () => {
-        const show = newField.type === "password";
-        newField.type = currentField.type = show ? "text" : "password";
-        toggle.textContent = show ? "Сховати пароль" : "Показати пароль";
+      menuButton.addEventListener("click", () => {
+        menu.hidden = !menu.hidden;
+        menuButton.setAttribute("aria-expanded", String(!menu.hidden));
+      });
+      // Firebase never returns a stored password. "Show" can only show the one typed when signing in during this
+      // visit; it is kept in memory only and is gone after a reload.
+      showButton.addEventListener("click", () => {
+        passwordForm.hidden = true;
+        message.textContent = "";
+        if (!shown.hidden) { shown.hidden = true; showButton.textContent = "Показати пароль"; return; }
+        shown.textContent = sessionPassword
+          ? "Твій пароль: " + sessionPassword
+          : "Пароль не зберігається, тому після перезавантаження сторінки його не видно. Натисни «Змінити пароль» і задай новий.";
+        shown.hidden = false;
+        showButton.textContent = "Сховати пароль";
+      });
+      changeMenuButton.addEventListener("click", () => {
+        shown.hidden = true;
+        showButton.textContent = "Показати пароль";
+        passwordForm.hidden = !passwordForm.hidden;
+        message.textContent = "";
       });
       passwordForm.addEventListener("submit", async (event) => {
         event.preventDefault();
@@ -1254,7 +1279,9 @@
           const credential = window.firebase.auth.EmailAuthProvider.credential(user.email, currentField.value);
           await user.reauthenticateWithCredential(credential);
           await user.updatePassword(newField.value);
+          sessionPassword = newField.value;
           currentField.value = newField.value = "";
+          passwordForm.hidden = true;
           message.textContent = "Пароль змінено.";
         } catch (error) {
           message.textContent = ["auth/wrong-password", "auth/invalid-credential"].includes(error && error.code)
