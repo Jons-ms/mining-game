@@ -1,7 +1,6 @@
 (() => {
   "use strict";
 
-  let SAVE_KEY = null;
   let currentUserUID = null;
   // Bumped on every auth state change, so an older onAuthStateChanged callback that is still awaiting
   // (initPlayer, shared rates) can tell it is stale and must not open the game or start timers.
@@ -243,11 +242,7 @@
   let podiumRenderKey = "";
 
   // Progress lives on the server. The local state is only what is shown until the server answers.
-  function loadState() {
-    return newState();
-  }
-
-  let state = loadState();
+  let state = newState();
   let targetSlotIndex = null;
   let actionSlotIndex = null;
   let activeFarm = 0;
@@ -276,12 +271,6 @@
   function totalRate(currency = "cryp") {
     return allGPUs().reduce((sum, gpu) => sum + (gpu.currency === currency ? (gpu.rate || 0) : 0), 0);
   }
-
-  // save() always writes locally. Cloud writes happen shortly after player actions; the
-  // once-per-5-seconds timer passes { periodic: true }, which is throttled and skips unchanged state.
-  // The browser no longer stores or writes progress: balances live in Firestore and change only through
-  // Cloud Functions. Kept as a no-op so older call sites stay harmless.
-  function save() {}
 
   // ---- Server-authoritative game: every change goes through Cloud Functions. ----
   const HEARTBEAT_INTERVAL_MS = 60000;
@@ -1243,7 +1232,6 @@
 
       if (!user) {
 
-        SAVE_KEY = null;
         currentUserUID = null;
         authScreen.hidden = false;
         gameApp.hidden = true;
@@ -1253,8 +1241,7 @@
 
       try {
         currentUserUID = user.uid;
-        SAVE_KEY = "cryp-mining-v01-" + user.uid;
-        state = loadState();
+        state = newState();
 
         const db = firebase.db;
         const functions = firebase.functions;
@@ -1301,8 +1288,7 @@
 
   window.__crypAuthHandlersReady = Boolean(firebase && firebase.ready && firebase.auth);
   setAuthMode("login");
-  // Run mining, price updates, and periodic saves once per second.
+  // Run the on-screen mining display and price updates once per second.
   window.setInterval(tick, 1000);
-  window.addEventListener("beforeunload", save);
 })();
 
