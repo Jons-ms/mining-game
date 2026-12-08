@@ -143,6 +143,8 @@
     } catch (error) {
       say(errorText(error));
       if (String(error.code).endsWith("aborted")) draft = null;
+      // The answer was lost, but the server may have created the transfer (money already left): show its countdown.
+      if (mine === session) loadHistory();
     } finally {
       busy = false;
       show();
