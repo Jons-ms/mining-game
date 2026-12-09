@@ -92,7 +92,7 @@
     $("depositForm").hidden = !form || Boolean(draft);
     $("depositRules").hidden = !draft;
     $("depositWithdraw").hidden = !withdrawing;
-    $("depositListBox").hidden = !functions;
+    $("depositListBox").hidden = true;
   }
 
   function renderBadge() {
