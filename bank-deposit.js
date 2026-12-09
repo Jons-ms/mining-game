@@ -35,6 +35,8 @@
   let form = null; // { currency, term } while the form is open
   let draft = null; // checked deposit waiting for the rules screen
   let withdrawing = null; // deposit waiting for the early-withdrawal confirmation
+  let menu = null; // currency chosen with «Депозит», while the choice menu is open
+  let listing = false; // «Наявні депозити» is open
   let busy = false;
   let badgeTimer = null;
 
@@ -54,7 +56,7 @@
     return node;
   };
 
-  function say(text) { $("depositMessage").textContent = text || ""; $("depositListMessage").textContent = text || ""; }
+  function say(text) { $("depositMessage").textContent = text || ""; }
 
   function errorText(error) {
     const code = String((error && error.code) || "").replace("functions/", "");
@@ -86,13 +88,14 @@
 
   function show() {
     const opened = Object.keys(CURRENCIES).filter((currency) => accounts[currency]);
-    const busyScreen = Boolean(form || draft || withdrawing);
+    const busyScreen = Boolean(form || draft || withdrawing || menu || listing);
     $("depositSwipeButton").hidden = !functions || !accounts[centredCurrency()] || busyScreen;
     $("depositOpenButton").hidden = !functions || !opened.length || busyScreen;
     $("depositForm").hidden = !form || Boolean(draft);
     $("depositRules").hidden = !draft;
     $("depositWithdraw").hidden = !withdrawing;
-    $("depositsNav").hidden = !functions;
+    $("depositMenu").hidden = !functions || !menu;
+    $("depositListBox").hidden = !functions || !listing;
   }
 
   function renderBadge() {
@@ -196,6 +199,8 @@
     form = { currency, term: form ? form.term : "w1" };
     draft = null;
     withdrawing = null;
+    menu = null;
+    listing = false;
     $("depositAmount").value = "";
     say(data.items.length >= (data.limit || LIMIT) ? "Уже відкрито " + LIMIT + " депозитів. Забери або зніми один із них." : "");
     renderForm();
@@ -203,8 +208,28 @@
     load(); // fresh counter and balances check
   }
 
-  function closeAll() {
+  function openMenu(currency) {
+    if (!functions || !currency) return;
     form = draft = withdrawing = null;
+    listing = false;
+    menu = currency;
+    say("");
+    show();
+  }
+
+  function openList() {
+    if (!functions) return;
+    form = draft = withdrawing = menu = null;
+    listing = true;
+    say("");
+    renderList();
+    show();
+    load();
+  }
+
+  function closeAll() {
+    form = draft = withdrawing = menu = null;
+    listing = false;
     show();
   }
 
@@ -277,7 +302,7 @@
   function askWithdraw(item) {
     if (busy) return;
     withdrawing = item;
-    form = draft = null;
+    form = draft = menu = null;
     $("depositWithdrawReturn").textContent = money(item.amount, item.currency);
     $("depositWithdrawLost").textContent = money(item.interest, item.currency);
     say("");
@@ -341,7 +366,8 @@
     functions = null;
     onState = null;
     data = { items: [], history: [], activeCount: 0, limit: LIMIT };
-    form = draft = withdrawing = null;
+    form = draft = withdrawing = menu = null;
+    listing = false;
     busy = false;
     say("");
     $("depositList").replaceChildren();
@@ -356,8 +382,12 @@
     show();
   });
   $("bankCards").addEventListener("scroll", show, { passive: true });
-  $("depositSwipeButton").addEventListener("click", () => openForm(centredCurrency()));
-  $("depositOpenButton").addEventListener("click", () => openForm(Object.keys(CURRENCIES).find((currency) => accounts[currency])));
+  $("depositSwipeButton").addEventListener("click", () => openMenu(centredCurrency()));
+  $("depositOpenButton").addEventListener("click", () => openMenu(Object.keys(CURRENCIES).find((currency) => accounts[currency])));
+  $("depositMenuNew").addEventListener("click", () => openForm(menu));
+  $("depositMenuList").addEventListener("click", openList);
+  $("depositMenuClose").addEventListener("click", closeAll);
+  $("depositListClose").addEventListener("click", closeAll);
   $("depositForm").addEventListener("submit", next);
   $("depositAmount").addEventListener("input", renderForm);
   $("depositMax").addEventListener("click", () => {
@@ -372,7 +402,6 @@
   $("depositBack").addEventListener("click", () => { draft = null; say(""); renderForm(); show(); });
   $("depositWithdrawConfirm").addEventListener("click", () => { if (withdrawing) settle("withdraw", withdrawing); });
   $("depositWithdrawCancel").addEventListener("click", () => { withdrawing = null; show(); });
-  doc.querySelector('.nav-button[data-page="deposits"]').addEventListener("click", () => { say(""); load(); setTimeout(show, 50); });
   doc.querySelector('.nav-button[data-page="bank"]').addEventListener("click", () => { load(); setTimeout(() => { show(); checkRead(); }, 50); });
 
   root.CrypDeposits = { start, stop };

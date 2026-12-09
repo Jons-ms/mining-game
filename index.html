@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#10131d">
   <title>Майнінг-гра</title>
-  <link rel="stylesheet" href="style.css?v=20261209-2">
+  <link rel="stylesheet" href="style.css?v=20261209-3">
   <script>
     // Diagnostics for login issues, including browser-native form validation.
     window.addEventListener("error", function (event) {
@@ -46,7 +46,7 @@
   <script src="market-chart.js?v=20261207-2" defer></script>
   <script src="bank.js?v=20261209-1" defer></script>
   <script src="bank-transfer.js?v=20261209-1" defer></script>
-  <script src="bank-deposit.js?v=20261209-2" defer></script>
+  <script src="bank-deposit.js?v=20261209-3" defer></script>
   <script src="game.js?v=20261209-1" defer></script>
 </head>
 <body>
@@ -90,8 +90,7 @@
       <button class="nav-button" type="button" data-page="exchange">Біржа</button>
       <button class="nav-button" type="button" data-page="shop">Магазин</button>
       <button class="nav-button" type="button" data-page="podium">Подіум</button>
-      <button class="nav-button" type="button" data-page="bank">Банк</button>
-      <button class="nav-button" type="button" data-page="deposits" id="depositsNav" hidden>Депозити<span class="nav-badge" id="bankBadge" hidden></span></button>
+      <button class="nav-button" type="button" data-page="bank">Банк<span class="nav-badge" id="bankBadge" hidden></span></button>
       <button class="nav-button" type="button" data-page="info">Інформація</button>
     </nav>
 
@@ -300,20 +299,11 @@
           <p class="small-note" id="depositSignHint">Прокрути правила до кінця, щоб підписати.</p>
           <div class="transfer-actions"><button type="button" class="primary-button" id="depositSubmit" disabled>Відкрити депозит</button><button type="button" class="secondary-button" id="depositBack">Назад</button></div>
         </div>
-        <p class="small-note" id="depositMessage" role="status" aria-live="polite"></p>
-        <p class="small-note bank-note">Картка показує твій поточний баланс у грі. Відкриття рахунку не змінює й не створює гроші.</p>
-        <div class="bank-history">
-        <h3 class="bank-subtitle">Історія операцій</h3>
-        <p class="small-note" id="transferHistoryEmpty">Операцій ще немає.</p>
-        <ul class="transfer-history" id="transferHistory"></ul>
+        <div class="transfer-box deposit-box" id="depositMenu" hidden>
+          <h3>Депозит</h3>
+          <div class="transfer-actions"><button type="button" class="primary-button" id="depositMenuNew">Новий депозит</button><button type="button" class="secondary-button" id="depositMenuList">Наявні депозити</button><button type="button" class="secondary-button" id="depositMenuClose">Закрити</button></div>
         </div>
-      </section>
-    </section>
-
-    <section class="page-section" id="page-deposits" hidden>
-      <section class="panel">
-        <div class="section-heading"><h2>Мої депозити</h2></div>
-        <p class="small-note" id="depositListMessage" role="status" aria-live="polite"></p>
+        <p class="small-note" id="depositMessage" role="status" aria-live="polite"></p>
         <div class="transfer-box deposit-box" id="depositWithdraw" hidden>
           <h3>Дострокове зняття</h3>
           <dl>
@@ -322,10 +312,17 @@
           </dl>
           <div class="transfer-actions"><button type="button" class="danger-button" id="depositWithdrawConfirm">Зняти, втративши відсотки</button><button type="button" class="secondary-button" id="depositWithdrawCancel">Скасувати</button></div>
         </div>
-        <div class="bank-history deposit-list-box" id="depositListBox">
-          <h3 class="bank-subtitle">Мої депозити <span class="small-note" id="depositListCount"></span></h3>
+        <div class="bank-history deposit-list-box" id="depositListBox" hidden>
+          <h3 class="bank-subtitle">Наявні депозити <span class="small-note" id="depositListCount"></span></h3>
           <p class="small-note" id="depositListEmpty">Депозитів ще немає.</p>
           <ul class="deposit-list" id="depositList"></ul>
+          <div class="transfer-actions"><button type="button" class="secondary-button" id="depositListClose">Закрити</button></div>
+        </div>
+        <p class="small-note bank-note">Картка показує твій поточний баланс у грі. Відкриття рахунку не змінює й не створює гроші.</p>
+        <div class="bank-history">
+        <h3 class="bank-subtitle">Історія операцій</h3>
+        <p class="small-note" id="transferHistoryEmpty">Операцій ще немає.</p>
+        <ul class="transfer-history" id="transferHistory"></ul>
         </div>
       </section>
     </section>
