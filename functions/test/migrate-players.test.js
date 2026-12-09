@@ -28,6 +28,7 @@ function fakeDb(initial, { beforeTransactionRead, failTransactionFor } = {}) {
     writes, state, store,
     collection: (name) => ({
       get: async () => {
+        if (name === "bankDeposits") return { docs: [], size: 0 }; // the Podium adds deposits; none in these tests
         assert.equal(name, "players");
         return { docs: [...store.keys()].map(snap), size: store.size };
       },

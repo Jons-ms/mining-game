@@ -44,9 +44,10 @@
   <script src="firebase-config.js?v=20261122-1" defer></script>
   <script src="market-history.js?v=20261207-1" defer></script>
   <script src="market-chart.js?v=20261207-2" defer></script>
-  <script src="bank.js?v=20261208-3" defer></script>
-  <script src="bank-transfer.js?v=20261208-4" defer></script>
-  <script src="game.js?v=20261208-3" defer></script>
+  <script src="bank.js?v=20261209-1" defer></script>
+  <script src="bank-transfer.js?v=20261209-1" defer></script>
+  <script src="bank-deposit.js?v=20261209-1" defer></script>
+  <script src="game.js?v=20261209-1" defer></script>
 </head>
 <body>
 
@@ -89,7 +90,7 @@
       <button class="nav-button" type="button" data-page="exchange">Біржа</button>
       <button class="nav-button" type="button" data-page="shop">Магазин</button>
       <button class="nav-button" type="button" data-page="podium">Подіум</button>
-      <button class="nav-button" type="button" data-page="bank">Банк</button>
+      <button class="nav-button" type="button" data-page="bank">Банк<span class="nav-badge" id="bankBadge" hidden></span></button>
       <button class="nav-button" type="button" data-page="info">Інформація</button>
     </nav>
 
@@ -221,9 +222,14 @@
             <span class="bank-action-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h15m-4-4 4 4-4 4M20 16H5m4-4-4 4 4 4"/></svg></span>
             <span id="transferSwipeLabel">Переказати</span>
           </button>
+          <button type="button" class="bank-action" id="depositSwipeButton" hidden>
+            <span class="bank-action-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v2"/></svg></span>
+            <span>Депозит</span>
+          </button>
         </div>
         <div class="transfer-desktop">
           <button type="button" class="primary-button" id="transferOpenButton" hidden>Переказ коштів</button>
+          <button type="button" class="primary-button" id="depositOpenButton" hidden>Депозит</button>
           <div class="transfer-choose" id="transferChoose" hidden></div>
         </div>
         <form class="transfer-box" id="transferForm" autocomplete="off" hidden>
@@ -246,10 +252,72 @@
           <div class="transfer-actions"><button type="button" class="primary-button" id="transferNow">Переказати зараз</button><button type="button" class="secondary-button" id="transferCancel">Скасувати операцію</button></div>
         </div>
         <p class="small-note" id="transferMessage" role="status" aria-live="polite"></p>
+        <form class="transfer-box deposit-box" id="depositForm" autocomplete="off" hidden>
+          <h3>Новий депозит</h3>
+          <div class="deposit-currencies" id="depositCurrencies" role="radiogroup" aria-label="Валюта депозиту"></div>
+          <p class="small-note">Доступно: <strong id="depositAvailable">—</strong></p>
+          <fieldset class="deposit-terms" id="depositTerms"><legend>Строк і ставка за весь строк</legend></fieldset>
+          <label>Сума
+            <span class="deposit-amount"><input id="depositAmount" inputmode="decimal" required><button type="button" class="secondary-button" id="depositMax">Максимум</button></span>
+          </label>
+          <dl>
+            <dt>Дата завершення</dt><dd id="depositEnds">—</dd>
+            <dt>Відсотки</dt><dd id="depositInterest">—</dd>
+            <dt>Сума на кінці строку</dt><dd id="depositPayout">—</dd>
+            <dt>Депозити</dt><dd id="depositCount">Активних: 0 з 8</dd>
+          </dl>
+          <p class="deposit-warning">Дострокове зняття: повертається вся сума, але <strong>усі відсотки втрачаються</strong>.</p>
+          <div class="transfer-actions"><button type="submit" class="primary-button" id="depositNext">Відкрити депозит</button><button type="button" class="secondary-button" id="depositFormClose">Закрити</button></div>
+        </form>
+        <div class="transfer-box deposit-box" id="depositRules" hidden>
+          <h3>Правила депозиту</h3>
+          <dl>
+            <dt>Валюта</dt><dd id="depositRulesCurrency"></dd>
+            <dt>Сума</dt><dd id="depositRulesAmount"></dd>
+            <dt>Строк</dt><dd id="depositRulesTerm"></dd>
+            <dt>Ставка</dt><dd id="depositRulesRate"></dd>
+            <dt>Дата завершення</dt><dd id="depositRulesEnds"></dd>
+            <dt>Сума на кінці</dt><dd id="depositRulesPayout"></dd>
+          </dl>
+          <p class="deposit-warning"><strong>Увага:</strong> якщо зняти депозит до завершення строку, повернеться лише сума депозиту, а <strong>усі відсотки буде втрачено</strong>.</p>
+          <div class="deposit-rules-text" id="depositRulesText" tabindex="0" aria-label="Повний текст правил депозиту">
+            <ol>
+              <li>Депозит — це сума однієї валюти (₴, CRYP або Blue), заблокована на фіксований строк під фіксовану ставку.</li>
+              <li>Строки: 1 день, 4 дні, 1 тиждень (7 діб), 1 місяць (30 діб). Строк рахується від часу відкриття на сервері.</li>
+              <li>Ставки за весь строк: ₴ — 0,8% / 3,2% / 6,5% / 35%; CRYP — 0,5% / 2,0% / 4,0% / 22%; Blue — 0,6% / 2,5% / 5,0% / 30%.</li>
+              <li>Ставка фіксується в момент відкриття. Пізніші зміни ставок не впливають на відкриті депозити.</li>
+              <li>Відсотки прості, за весь строк, без щоденного нарахування, у тій самій валюті, що й депозит.</li>
+              <li>Мінімальна сума — 0,01. Максимальна — доступний баланс цієї валюти. Депозит можна відкрити лише з відкритого рахунку.</li>
+              <li>Одночасно може бути не більше 8 депозитів сумарно по всіх картках. Завершений, але не забраний депозит теж займає місце.</li>
+              <li>Кошти на депозиті не можна витратити, продати чи переказати, доки депозит не знято або не забрано.</li>
+              <li>Дострокове зняття можливе будь-коли до завершення строку: повертається вся сума депозиту, усі відсотки втрачаються.</li>
+              <li>Після завершення строку гроші не зараховуються самі: депозит отримує позначку «Депозит завершено», і його треба забрати кнопкою «Забрати». Тоді сума депозиту разом із відсотками зараховується на баланс тієї ж валюти рівно один раз. Після завершення строку відсотки більше не нараховуються.</li>
+              <li>У капіталі Подіуму враховується сума депозитів (без відсотків), доки депозит не забрано.</li>
+              <li>Кредитів немає.</li>
+            </ol>
+          </div>
+          <label class="deposit-sign"><input type="checkbox" id="depositSign" disabled> <span>Підписую</span></label>
+          <p class="small-note" id="depositSignHint">Прокрути правила до кінця, щоб підписати.</p>
+          <div class="transfer-actions"><button type="button" class="primary-button" id="depositSubmit" disabled>Відкрити депозит</button><button type="button" class="secondary-button" id="depositBack">Назад</button></div>
+        </div>
+        <div class="transfer-box deposit-box" id="depositWithdraw" hidden>
+          <h3>Дострокове зняття</h3>
+          <dl>
+            <dt>Повернеться</dt><dd id="depositWithdrawReturn"></dd>
+            <dt>Буде втрачено відсотків</dt><dd id="depositWithdrawLost"></dd>
+          </dl>
+          <div class="transfer-actions"><button type="button" class="danger-button" id="depositWithdrawConfirm">Зняти, втративши відсотки</button><button type="button" class="secondary-button" id="depositWithdrawCancel">Скасувати</button></div>
+        </div>
+        <p class="small-note" id="depositMessage" role="status" aria-live="polite"></p>
+        <div class="bank-history deposit-list-box" id="depositListBox" hidden>
+          <h3 class="bank-subtitle">Мої депозити <span class="small-note" id="depositListCount"></span></h3>
+          <p class="small-note" id="depositListEmpty">Депозитів ще немає.</p>
+          <ul class="deposit-list" id="depositList"></ul>
+        </div>
         <p class="small-note bank-note">Картка показує твій поточний баланс у грі. Відкриття рахунку не змінює й не створює гроші.</p>
         <div class="bank-history">
         <h3 class="bank-subtitle">Історія операцій</h3>
-        <p class="small-note" id="transferHistoryEmpty">Переказів ще немає.</p>
+        <p class="small-note" id="transferHistoryEmpty">Операцій ще немає.</p>
         <ul class="transfer-history" id="transferHistory"></ul>
         </div>
       </section>

@@ -423,6 +423,41 @@ footer { color: #69758b; font-size: 10px; margin-top: 22px; justify-content: fle
 .transfer-history small { display: block; color: var(--muted); }
 .transfer-out { color: #ff7a8a; white-space: nowrap; }
 .transfer-in { color: #80f0bd; white-space: nowrap; }
+/* CRYP BANK deposits */
+.nav-badge { display: inline-grid; place-items: center; min-width: 18px; height: 18px; margin-left: 6px; padding: 0 5px; border-radius: 99px; background: #ff7a8a; color: #1a0a0e; font-size: 11px; font-weight: 800; vertical-align: 1px; }
+.nav-badge[hidden] { display: none; }
+.transfer-desktop { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; }
+.transfer-desktop .transfer-choose { flex-basis: 100%; margin-top: 0; }
+.transfer-desktop [hidden], .deposit-list-box[hidden] { display: none; }
+.deposit-box { max-width: 460px; }
+.deposit-currencies { display: flex; gap: 8px; }
+.deposit-chip { flex: 1; padding: 9px 10px; border-radius: 10px; border: 1px solid rgba(255, 255, 255, .15); background: var(--panel); color: var(--text); font: inherit; font-weight: 750; cursor: pointer; }
+.deposit-chip.active { color: var(--accent); border-color: #39705d; background: var(--accent-dark); }
+.deposit-chip:disabled { opacity: .4; cursor: default; }
+.deposit-terms { display: grid; gap: 6px; margin: 0; padding: 0; border: 0; }
+.deposit-terms legend { margin-bottom: 6px; padding: 0; font-size: 13px; color: var(--muted); }
+.transfer-box .deposit-term { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 10px; background: var(--panel); color: var(--text); font-size: 14px; cursor: pointer; }
+.deposit-term strong { margin-left: auto; color: var(--accent); }
+.transfer-box .deposit-term input, .transfer-box .deposit-sign input { flex: none; width: 20px; height: 20px; margin: 0; padding: 0; accent-color: var(--accent); }
+.deposit-term span { flex: 1; }
+.deposit-amount { display: flex; gap: 8px; }
+.deposit-amount input { flex: 1; }
+.deposit-warning { padding: 10px 12px; border-radius: 10px; background: rgba(255, 122, 138, .1); border: 1px solid rgba(255, 122, 138, .35); color: var(--text); font-size: 13px; line-height: 1.45; }
+.deposit-rules-text { max-height: 190px; overflow-y: auto; padding: 4px 12px; border-radius: 10px; background: var(--panel); border: 1px solid rgba(255, 255, 255, .1); font-size: 13px; line-height: 1.5; }
+.deposit-rules-text ol { margin: 8px 0; padding-left: 18px; display: grid; gap: 6px; }
+.transfer-box .deposit-sign { display: flex; align-items: center; gap: 10px; color: var(--text); font-size: 15px; font-weight: 750; }
+.deposit-sign input:disabled + span { opacity: .5; }
+.danger-button { border: 0; border-radius: 10px; padding: 11px 15px; font: inherit; font-weight: 800; color: #1a0a0e; background: #ff7a8a; cursor: pointer; }
+.danger-button:disabled { opacity: .55; cursor: default; }
+.deposit-list-box { margin-top: 16px; }
+.deposit-list { list-style: none; margin: 0; padding: 0; }
+.deposit-item { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 0; border-top: 1px solid rgba(255, 255, 255, .08); }
+.deposit-info { display: grid; gap: 2px; min-width: 0; }
+.deposit-info small { color: var(--muted); }
+.deposit-item-action { display: flex; align-items: center; gap: 10px; }
+.deposit-item-action button:disabled { opacity: .55; cursor: default; }
+.deposit-done { color: var(--accent); font-size: 13px; font-weight: 750; }
+.deposit-matured .deposit-info strong { color: var(--accent); }
 @media (max-width: 760px) {
   .bank-actions { display: flex; justify-content: center; gap: 24px; margin-top: 14px; }
   .bank-action { display: grid; justify-items: center; gap: 8px; width: 112px; padding: 0; border: 0; background: none; color: var(--text); font: inherit; font-size: 13px; cursor: pointer; }

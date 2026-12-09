@@ -5,7 +5,7 @@ const test = require("node:test");
 const { buildPodiumSnapshot } = require("../lib/podium.js");
 
 // `combined`: market/rates ({ cryp: {...}, blue: {...} }); `cryp` / `blue`: the old per-currency documents.
-function fakeDb({ players, cryp, blue, combined }) {
+function fakeDb({ players, cryp, blue, combined, deposits }) {
   const writes = [];
   const market = { rates: combined, exchangeRate: cryp, blueExchangeRate: blue };
   const doc = (collection, id) => ({
@@ -19,6 +19,11 @@ function fakeDb({ players, cryp, blue, combined }) {
     writes,
     collection: (name) => ({
       doc: (id) => doc(name, id),
+      get: async () => {
+        assert.equal(name, "bankDeposits");
+        const docs = (deposits || []).map(({ id, data }) => ({ id, data: () => data }));
+        return { docs, size: docs.length };
+      },
       where: (field, op, value) => ({
         get: async () => {
           assert.deepEqual([name, field, op, value], ["players", "serverManaged", "==", true]);

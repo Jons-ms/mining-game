@@ -86,7 +86,7 @@
     let accounts = {};
     let balances = { cash: 0, cryp: 0, blue: 0 };
     let opening = {};
-    let listener = null; // bank-transfer.js: told which accounts are open
+    const listeners = []; // bank-transfer.js and bank-deposit.js: told which accounts are open
 
     const element = (id) => (doc ? doc.getElementById(id) : null);
 
@@ -127,7 +127,7 @@
 
     function render() {
       draw();
-      if (listener) listener({ ...accounts });
+      listeners.forEach((listener) => listener({ ...accounts }));
     }
 
     function draw() {
@@ -246,7 +246,8 @@
 
     return {
       start, stop, setBalances, render, openAccount,
-      subscribe: (next) => { listener = next; },
+      subscribe: (next) => { listeners.push(next); },
+      balances: () => ({ ...balances }),
       _state: () => ({ status, message, accounts: { ...accounts }, balances: { ...balances } })
     };
   }

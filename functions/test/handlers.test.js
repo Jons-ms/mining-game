@@ -66,6 +66,12 @@ function makeFirestore() {
     docs,
     collection: (name) => ({
       doc: (id) => ref(`${name}/${id}`),
+      // A whole collection (the Podium reads bankDeposits this way).
+      get: async () => {
+        const list = [...docs.keys()].filter((key) => key.startsWith(name + "/")).map(snapshot);
+        queryReads.value += list.length;
+        return { docs: list, size: list.length };
+      },
       // A query: where(...).where(...).orderBy(field, "desc").limit(n).get(). Without an index in
       // firestore.indexes.json, a query that combines where with orderBy fails like the real Firestore.
       where: function where(field, operator, value) {
@@ -197,19 +203,19 @@ test("a callable works when firebase-functions already created its own named app
   assert.equal(calls.initializeApp, 1);
 });
 
-test("exports exactly the eight deployable functions the workflow publishes, in the region the browser uses", () => {
+test("exports exactly the nine deployable functions the workflow publishes, in the region the browser uses", () => {
   const { exports: fns, calls } = setup();
   const deployable = Object.keys(fns).filter((name) => fns[name].__endpoint).sort();
-  assert.deepEqual(deployable, ["bankTransfer", "gameAction", "heartbeat", "hourlyPodium", "initPlayer", "marketClock", "marketTick", "openBankAccount"]);
+  assert.deepEqual(deployable, ["bankDeposit", "bankTransfer", "gameAction", "heartbeat", "hourlyPodium", "initPlayer", "marketClock", "marketTick", "openBankAccount"]);
   const region = /app\.functions\("([a-z0-9-]+)"\)/.exec(read("firebase-config.js"))[1];
   assert.equal(calls.globalOptions.region, region, "functions region == region in firebase-config.js");
 });
 
 test("every function the browser calls exists, and every action type it sends is known to the server", () => {
   const { exports: fns } = setup();
-  const source = read("game.js") + "\n" + read("bank.js") + "\n" + read("bank-transfer.js");
+  const source = read("game.js") + "\n" + read("bank.js") + "\n" + read("bank-transfer.js") + "\n" + read("bank-deposit.js");
   const called = [...new Set([...source.matchAll(/httpsCallable\("([A-Za-z]+)"\)/g)].map((match) => match[1]))].sort();
-  assert.deepEqual(called, ["bankTransfer", "gameAction", "heartbeat", "initPlayer", "openBankAccount"]);
+  assert.deepEqual(called, ["bankDeposit", "bankTransfer", "gameAction", "heartbeat", "initPlayer", "openBankAccount"]);
   for (const name of called) assert.equal(typeof fns[name], "function", name);
   const sent = [...new Set([...read("game.js").matchAll(/serverAction\("([A-Za-z]+)"/g)].map((match) => match[1]))].sort();
   assert.deepEqual(sent, [...engine.ACTION_TYPES].sort(), "the browser uses every server action and nothing else");
@@ -217,7 +223,7 @@ test("every function the browser calls exists, and every action type it sends is
 
 test("every function refuses a caller who is not signed in", async () => {
   const { exports: fns } = setup();
-  for (const name of ["initPlayer", "gameAction", "heartbeat", "openBankAccount", "marketTick", "bankTransfer"]) {
+  for (const name of ["initPlayer", "gameAction", "heartbeat", "openBankAccount", "marketTick", "bankTransfer", "bankDeposit"]) {
     await rejects(fns[name]({ data: {} }), "unauthenticated");
   }
 });
@@ -843,4 +849,47 @@ test("bankTransfer: if the recipient is gone, the money returns to the sender", 
   db.docs.delete("players/u2");
   assert.equal((await call("u1", "complete", { id: created.id })).status, "cancelled");
   assert.equal(db.read("players/u1").cash, 200000);
+});
+
+// ---- CRYP BANK deposits ----
+test("bankDeposit: open -> claim through the real callable; the response has the browser's shape and no internals", async () => {
+  const { db, exports: fns } = setup();
+  await fns.initPlayer(as("u1", { name: "Ann" }));
+  db.put("players/u1", { ...db.read("players/u1"), cash: 5000 });
+  const call = (action, data = {}) => fns.bankDeposit(as("u1", { action, ...data }));
+  await rejects(call("open", { currency: "uah", term: "d1", amount: 100, opId: opId() }), "failed-precondition"); // no account yet
+  await fns.openBankAccount(as("u1", { currency: "uah" }));
+  const opened = await call("open", { currency: "uah", term: "d1", amount: 1000, opId: opId() });
+  assert.equal(opened.state.cash, 4000);
+  assert.ok(!("recentOps" in opened.state));
+  assert.equal(opened.serverNow, NOW);
+  assert.deepEqual(Object.keys(opened.items[0]).sort(),
+    ["amount", "currency", "days", "id", "interest", "matured", "maturesAt", "openedAt", "payout", "rate", "term"]);
+  assert.ok(!JSON.stringify(opened).includes('"uid"'), "no UID sent back");
+  clock += 86400000;
+  const listed = await call("list");
+  assert.deepEqual([listed.activeCount, listed.maturedCount], [1, 1]);
+  const claimed = await call("claim", { id: opened.id });
+  assert.equal(claimed.state.cash, 5008);
+  assert.equal((await call("claim", { id: opened.id })).duplicate, true);
+  assert.equal(db.read("players/u1").cash, 5008);
+  await rejects(call("steal"), "invalid-argument");
+  await rejects(fns.bankDeposit({ data: { action: "list" } }), "unauthenticated");
+});
+
+test("hourlyPodium counts the body of unclaimed deposits (also matured ones), not their interest", async () => {
+  const { db, exports: fns } = setup({ cryp: 2, blue: 10 });
+  const state = (name, cash) => ({ ...engine.newState(NOW), playerName: name, cash, cryp: 0, blue: 0, serverManaged: true, schema: 2 });
+  db.put("players/uid-aaa", state("Анна", 1000));
+  db.put("players/uid-bbb", state("Богдан", 1500));
+  db.put("bankDeposits/uid-aaa", { uid: "uid-aaa", items: [
+    { id: "d-1", currency: "uah", amount: 400, payout: 540, maturesAt: NOW - 1 }, // matured, not claimed: body only
+    { id: "d-2", currency: "cryp", amount: 50, payout: 51, maturesAt: NOW + 1 },
+    { id: "d-3", currency: "blue", amount: 1, payout: 1.3, maturesAt: NOW + 1 }
+  ], history: [{ id: "old", kind: "claimed", currency: "uah", amount: 99999, paid: 99999, at: 0 }], ops: [] });
+  await fns.hourlyPodium();
+  const podium = db.read("podium/current");
+  assert.deepEqual(podium.entries.map((entry) => [entry.nickname, entry.cashBalance, entry.totalCapital]), [
+    ["Анна", 1000, 1000 + 400 + 100 + 10], ["Богдан", 1500, 1500]
+  ]);
 });

@@ -1,6 +1,7 @@
 "use strict";
 /* Podium snapshot shared by the hourly Cloud Function and the migration script (db is passed in, so no SDK is loaded here). */
 const engine = require("./engine.js");
+const deposits = require("./deposits.js");
 
 // The rate of each currency at the moment of the snapshot: market/rates (both currencies in one document); until that
 // exists, the old per-currency documents; a missing rate counts at its minimum.
@@ -16,13 +17,22 @@ async function readPrices(db) {
   return { cryp, blue };
 }
 
-// One query for players, one read for the rates (three before market/rates exists), one write.
+// The body of every unclaimed CRYP BANK deposit, per player (bankDeposits/{uid}; one document per player who ever had one).
+async function readDeposits(db) {
+  const snapshot = await db.collection("bankDeposits").get();
+  const byUid = {};
+  for (const doc of snapshot.docs) byUid[doc.id] = deposits.bodies(doc.data());
+  return byUid;
+}
+
+// One query for players, one for deposits, one read for the rates (three before market/rates exists), one write.
 async function buildPodiumSnapshot(db, FieldValue) {
-  const [players, rates] = await Promise.all([
+  const [players, rates, held] = await Promise.all([
     db.collection("players").where("serverManaged", "==", true).get(),
-    readPrices(db)
+    readPrices(db),
+    readDeposits(db)
   ]);
-  const entries = engine.buildPodium(players.docs.map((doc) => ({ uid: doc.id, state: doc.data() })), rates);
+  const entries = engine.buildPodium(players.docs.map((doc) => ({ uid: doc.id, state: doc.data() })), rates, 10, held);
   await db.collection("podium").doc("current").set({
     entries, rates, playerCount: players.size, updatedAt: FieldValue.serverTimestamp()
   });

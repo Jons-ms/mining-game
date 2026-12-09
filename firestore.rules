@@ -40,5 +40,11 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // CRYP BANK deposits (bankDeposits/{uid}): opened, withdrawn and claimed only by the Cloud Function bankDeposit
+    // (Admin SDK), in transactions. The browser gets its own deposits through that function and cannot read or write them.
+    match /bankDeposits/{uid} {
+      allow read, write: if false;
+    }
+
   }
 }
