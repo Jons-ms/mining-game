@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#10131d">
   <title>Майнінг-гра</title>
-  <link rel="stylesheet" href="style.css?v=20261209-3">
+  <link rel="stylesheet" href="style.css?v=20261209-4">
   <script>
     // Diagnostics for login issues, including browser-native form validation.
     window.addEventListener("error", function (event) {
@@ -46,7 +46,7 @@
   <script src="market-chart.js?v=20261207-2" defer></script>
   <script src="bank.js?v=20261209-1" defer></script>
   <script src="bank-transfer.js?v=20261209-1" defer></script>
-  <script src="bank-deposit.js?v=20261209-3" defer></script>
+  <script src="bank-deposit.js?v=20261209-4" defer></script>
   <script src="game.js?v=20261209-1" defer></script>
 </head>
 <body>
@@ -253,7 +253,7 @@
         </div>
         <p class="small-note" id="transferMessage" role="status" aria-live="polite"></p>
         <form class="transfer-box deposit-box" id="depositForm" autocomplete="off" hidden>
-          <h3>Новий депозит</h3>
+          <div class="deposit-form-head"><h3>Новий депозит</h3><button type="button" class="secondary-button" id="depositShowList">Наявні депозити</button></div>
           <div class="deposit-currencies" id="depositCurrencies" role="radiogroup" aria-label="Валюта депозиту"></div>
           <p class="small-note">Доступно: <strong id="depositAvailable">—</strong></p>
           <fieldset class="deposit-terms" id="depositTerms"><legend>Строк і ставка за весь строк</legend></fieldset>
@@ -299,10 +299,6 @@
           <p class="small-note" id="depositSignHint">Прокрути правила до кінця, щоб підписати.</p>
           <div class="transfer-actions"><button type="button" class="primary-button" id="depositSubmit" disabled>Відкрити депозит</button><button type="button" class="secondary-button" id="depositBack">Назад</button></div>
         </div>
-        <div class="transfer-box deposit-box" id="depositMenu" hidden>
-          <h3>Депозит</h3>
-          <div class="transfer-actions"><button type="button" class="primary-button" id="depositMenuNew">Новий депозит</button><button type="button" class="secondary-button" id="depositMenuList">Наявні депозити</button><button type="button" class="secondary-button" id="depositMenuClose">Закрити</button></div>
-        </div>
         <p class="small-note" id="depositMessage" role="status" aria-live="polite"></p>
         <div class="transfer-box deposit-box" id="depositWithdraw" hidden>
           <h3>Дострокове зняття</h3>
@@ -316,7 +312,7 @@
           <h3 class="bank-subtitle">Наявні депозити <span class="small-note" id="depositListCount"></span></h3>
           <p class="small-note" id="depositListEmpty">Депозитів ще немає.</p>
           <ul class="deposit-list" id="depositList"></ul>
-          <div class="transfer-actions"><button type="button" class="secondary-button" id="depositListClose">Закрити</button></div>
+          <div class="transfer-actions"><button type="button" class="secondary-button" id="depositListClose">Назад</button></div>
         </div>
         <p class="small-note bank-note">Картка показує твій поточний баланс у грі. Відкриття рахунку не змінює й не створює гроші.</p>
         <div class="bank-history">

@@ -475,3 +475,6 @@ footer { color: #69758b; font-size: 10px; margin-top: 22px; justify-content: fle
 #passwordMenu[hidden], #passwordForm[hidden], #shownPassword[hidden] { display:none; }
 #passwordForm { display:grid; gap:7px; }
 #shownPassword { font-size:14px; color:var(--text, inherit); word-break:break-all; }
+.deposit-form-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.deposit-form-head h3 { margin: 0; }
+.deposit-form-head .secondary-button { padding: 8px 12px; font-size: 13px; }
