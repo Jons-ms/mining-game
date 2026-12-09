@@ -40,8 +40,10 @@ const resetLimits = (uid) => db.collection("transferLimits").doc(uid).delete();
 
 (async () => {
   const A = await signUp("a"); const B = await signUp("b");
-  await call(A, "initPlayer", { client: 2, name: "Alice" });
-  await call(B, "initPlayer", { client: 2, name: "Bob" });
+  // Nicknames are unique and the emulator keeps earlier runs' players, so the server may add a suffix ("Bob_123"):
+  // the checks compare with the names the server actually gave.
+  const nameA = (await call(A, "initPlayer", { client: 2, name: "Alice" })).state.playerName;
+  const nameB = (await call(B, "initPlayer", { client: 2, name: "Bob" })).state.playerName;
   const cardA = {}; const cardB = {};
   for (const c of ["uah", "cryp", "blue"]) {
     cardA[c] = (await call(A, "openBankAccount", { currency: c })).cardNumber;
@@ -54,7 +56,7 @@ const resetLimits = (uid) => db.collection("transferLimits").doc(uid).delete();
 
   // 1. quote shows nickname and fee
   let q = await call(A, "bankTransfer", { action: "quote", currency: "uah", cardNumber: cardB.uah, amount: 100 });
-  check(q.nickname === "Bob" && q.fee === 0, "quote: nickname and zero fee", q);
+  check(q.nickname === nameB && q.fee === 0, "quote: nickname and zero fee", q);
 
   // 2. create -> debited at once, complete -> recipient credited, history on both sides
   let c = await call(A, "bankTransfer", { action: "create", currency: "uah", cardNumber: cardB.uah, amount: 100, fee: 0, opId: op() });
@@ -63,8 +65,8 @@ const resetLimits = (uid) => db.collection("transferLimits").doc(uid).delete();
   let f = await call(A, "bankTransfer", { action: "complete", id: c.id });
   check(f.status === "done" && (await bal(B.uid)).cash === 100, "complete: recipient paid", (await bal(B.uid)).cash);
   const hA = await call(A, "bankTransfer", { action: "history" }); const hB = await call(B, "bankTransfer", { action: "history" });
-  check(hA.items[0] && hA.items[0].outgoing && hA.items[0].nickname === "Bob", "history: sender sees it", hA.items[0]);
-  check(hB.items[0] && !hB.items[0].outgoing && hB.items[0].nickname === "Alice", "history: recipient sees it", hB.items[0]);
+  check(hA.items[0] && hA.items[0].outgoing && hA.items[0].nickname === nameB, "history: sender sees it", hA.items[0]);
+  check(hB.items[0] && !hB.items[0].outgoing && hB.items[0].nickname === nameA, "history: recipient sees it", hB.items[0]);
 
   // 3. the same create sent 5 times at once (double tap / retry) -> one debit
   let before = (await bal(A.uid)).cash; const same = op();
