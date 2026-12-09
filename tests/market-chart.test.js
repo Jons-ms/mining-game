@@ -201,8 +201,7 @@ test('a break before login: the period still starts at its real start with the r
   const raw = model.raw.cryp;
   assert.equal(model.tMin, now - HOUR);
   assert.deepEqual(raw[0], { t: now - HOUR, v: 2.5 }, 'starts at the period start with the held value');
-  assert.deepEqual(raw[1], { t: now - 4 * 60000 - 1, v: 2.5 }, 'the break is a flat segment');
-  assert.equal(raw[2].v, 2.7);
+  assert.equal(raw[1].v, 2.7, 'the break is joined to the next point directly, with no step');
   assert.ok(raw.every((p, i) => i === 0 || p.t > raw[i - 1].t), 'strictly sorted by time');
   assert.equal(raw[raw.length - 1].v, 2.9);
   // percent mode: the period start is 0%
@@ -483,8 +482,8 @@ test('1 h chart: idle 5-minute gaps are bridged with a stable jagged line that p
   assert.ok(first.every((p, i) => i === 0 || p.t > first[i - 1].t), 'strictly sorted by time');
   assert.ok(first.every((p) => p.v > 0));
   // without a currency (old callers) the gaps stay flat steps
-  const flat = chart.buildSeries(map, live, '1h', now, null);
-  assert.ok(flat.length < 60);
+  const plain = chart.buildSeries(map, live, '1h', now, null);
+  assert.ok(plain.length < 60);
 });
 
 test('1 h chart: the flat tail between the last real step and now is not invented', () => {

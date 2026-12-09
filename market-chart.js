@@ -92,7 +92,7 @@
     });
   }
 
-  // `bridge` ({ currency, stepMs, maxGapMs, nowMs }) is optional: without it every gap is a flat step.
+  // `bridge` ({ currency, stepMs, maxGapMs, nowMs }) is optional: without it, or for a longer gap, the two points are joined directly.
   function fillGaps(points, gapMs, bridge) {
     const result = [];
     points.forEach((point, index) => {
@@ -100,8 +100,7 @@
       if (index > 0 && point.t - previous.t > gapMs) {
         const bridged = bridge && BRIDGE_SIGMA[bridge.currency] && point.t - previous.t <= bridge.maxGapMs && point.t < bridge.nowMs
           ? bridgePoints(previous, point, bridge.currency, bridge.stepMs) : [];
-        if (bridged.length) result.push(...bridged);
-        else result.push({ t: point.t - 1, v: previous.v });
+        if (bridged.length) result.push(...bridged); // a longer gap is joined by a straight line, never a step
       }
       result.push(point);
     });
