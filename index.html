@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#10131d">
   <title>Майнінг-гра</title>
-  <link rel="stylesheet" href="style.css?v=20261209-4">
+  <link rel="stylesheet" href="style.css?v=20261209-5">
   <script>
     // Diagnostics for login issues, including browser-native form validation.
     window.addEventListener("error", function (event) {
@@ -45,7 +45,7 @@
   <script src="market-history.js?v=20261207-1" defer></script>
   <script src="market-chart.js?v=20261207-2" defer></script>
   <script src="bank.js?v=20261209-1" defer></script>
-  <script src="bank-transfer.js?v=20261209-1" defer></script>
+  <script src="bank-transfer.js?v=20261209-2" defer></script>
   <script src="bank-deposit.js?v=20261209-4" defer></script>
   <script src="game.js?v=20261209-1" defer></script>
 </head>
@@ -243,8 +243,13 @@
             <dt>Отримувач</dt><dd id="transferRecipient"></dd>
             <dt>Сума</dt><dd id="transferSum"></dd>
             <dt>Комісія</dt><dd id="transferFee"></dd>
+            <dt>Спишеться</dt><dd id="transferDebit"></dd>
             <dt>Отримає</dt><dd id="transferReceive"></dd>
           </dl>
+          <fieldset class="deposit-terms" id="transferFeeModes" hidden>
+            <legend>Як сплатити комісію?</legend>
+            <div class="transfer-fee-list" id="transferFeeList"></div>
+          </fieldset>
           <div class="transfer-actions"><button type="button" class="primary-button" id="transferSubmit">Підтвердити</button><button type="button" class="secondary-button" id="transferBack">Назад</button></div>
         </div>
         <div class="transfer-box" id="transferPending" hidden>

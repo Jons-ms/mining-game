@@ -5,19 +5,34 @@
    * the recipient's nickname, the 10 s countdown and the history. Phone: swipe to a card, then "Переказати" under the
    * cards. Computer: "Переказ коштів", then choose a card.
    */
+  const LABELS = { uah: "₴", cryp: "CRYP", blue: "Blue" };
+  const money = (value) => Number(value).toLocaleString("uk-UA", { maximumFractionDigits: 6 });
+  const TITLES = { top: "Комісія поверх суми", deduct: "Комісія із суми переказу" };
+
+  // Texts of the fee choice, from the server's quote.options as they are (the browser computes no sums).
+  function feeOptionsView(options, currency) {
+    const label = " " + LABELS[currency];
+    return (options || []).map((option) => ({
+      mode: option.mode,
+      title: TITLES[option.mode] || option.mode,
+      text: "Відправник сплачує " + money(option.debit) + label + ", отримувач " + money(option.receive) + label,
+      disabled: !option.available,
+      note: option.available ? "" : "Недоступно: на балансі бракує " + money(option.short) + label + "."
+    }));
+  }
+  if (typeof module !== "undefined" && module.exports) module.exports = { feeOptionsView };
+
   const doc = root.document;
   const bank = root.CrypBank;
   if (!doc || !bank) return;
   const $ = (id) => doc.getElementById(id);
-  const LABELS = { uah: "₴", cryp: "CRYP", blue: "Blue" };
-  const money = (value) => Number(value).toLocaleString("uk-UA", { maximumFractionDigits: 6 });
 
   let functions = null;
   let onState = null;
   let session = 0;
   let accounts = {};
   let selected = null; // currency of the open form
-  let draft = null; // checked transfer waiting for "Підтвердити"
+  let draft = null; // checked transfer waiting for "Підтвердити"; with a fee also { options, feeMode } (no default mode)
   let pending = null; // { id, currency, amount, deadline }
   let timer = null;
   let busy = false;
@@ -61,6 +76,7 @@
     $("transferForm").hidden = !selected || Boolean(draft) || Boolean(pending);
     $("transferConfirm").hidden = !draft || Boolean(pending);
     $("transferPending").hidden = !pending;
+    $("transferSubmit").disabled = Boolean(draft && draft.options && !draft.feeMode);
     if (selected) $("transferTitle").textContent = "Переказ " + LABELS[selected];
     if (selected || pending) $("transferChoose").hidden = true;
   }
@@ -94,12 +110,11 @@
     try {
       const quoted = await call({ action: "quote", ...input });
       if (mine !== session || input.currency !== selected) return;
-      draft = { ...input, fee: quoted.fee, opId: opId() };
-      const label = " " + LABELS[input.currency];
+      draft = { ...input, fee: quoted.fee, opId: opId(), options: quoted.options || null, feeMode: null, quoted };
       $("transferRecipient").textContent = quoted.nickname;
-      $("transferSum").textContent = money(quoted.amount) + label;
-      $("transferFee").textContent = money(quoted.fee) + label;
-      $("transferReceive").textContent = money(quoted.receive) + label;
+      $("transferSum").textContent = money(quoted.amount) + " " + LABELS[input.currency];
+      $("transferFee").textContent = money(quoted.fee) + " " + LABELS[input.currency] + (quoted.fee > 0 ? " (5%)" : "");
+      renderFeeModes();
       say("");
     } catch (error) {
       say(errorText(error));
@@ -107,6 +122,47 @@
       busy = false;
       show();
     }
+  }
+
+  // A server deployed before fee modes answered without debit: then it is the amount.
+  const debitOf = (sums) => (Number.isFinite(sums.debit) ? sums.debit : sums.amount);
+
+  // The confirmation sums. With a fee, "Спишеться" and "Отримає" stay empty until a mode is chosen.
+  function renderFeeModes() {
+    const label = " " + LABELS[draft.currency];
+    const chosen = draft.options ? draft.options.find((option) => option.mode === draft.feeMode) : draft.quoted;
+    $("transferDebit").textContent = chosen ? money(debitOf(chosen)) + label : "—";
+    $("transferReceive").textContent = chosen ? money(chosen.receive) + label : "—";
+    $("transferFeeModes").hidden = !draft.options;
+    $("transferFeeList").replaceChildren(...feeOptionsView(draft.options, draft.currency).map((view) => {
+      const row = doc.createElement("label");
+      row.className = "deposit-term transfer-fee-mode" + (view.disabled ? " is-disabled" : "");
+      const radio = doc.createElement("input");
+      radio.type = "radio";
+      radio.name = "transferFeeMode";
+      radio.value = view.mode;
+      radio.disabled = view.disabled;
+      radio.checked = draft.feeMode === view.mode;
+      radio.addEventListener("change", () => {
+        if (!draft || view.disabled) return;
+        draft.feeMode = view.mode;
+        renderFeeModes();
+        show();
+      });
+      const text = doc.createElement("span");
+      text.textContent = view.title;
+      const detail = doc.createElement("small");
+      detail.textContent = view.text;
+      text.append(detail);
+      if (view.note) {
+        const note = doc.createElement("small");
+        note.className = "transfer-fee-short";
+        note.textContent = view.note;
+        text.append(note);
+      }
+      row.append(radio, text);
+      return row;
+    }));
   }
 
   function startCountdown(item) {
@@ -127,16 +183,19 @@
 
   async function confirm() {
     if (busy || !draft) return;
+    if (draft.options && !draft.feeMode) { say("Обери, як сплатити комісію."); return; }
     busy = true;
     say("");
     const mine = session;
-    const request = draft;
+    const { currency, cardNumber, amount, fee, opId: id, feeMode, options, quoted } = draft;
+    const request = { currency, cardNumber, amount, fee, opId: id, ...(feeMode ? { feeMode } : {}) };
+    const shown = debitOf(options ? options.find((option) => option.mode === feeMode) : quoted);
     try {
       const created = await call({ action: "create", ...request });
       if (mine !== session) return;
       busy = false;
       if (created.status === "pending") {
-        startCountdown({ id: created.id, currency: request.currency, amount: request.amount, deadline: Date.now() + Math.max(0, created.executeAt - created.serverNow) });
+        startCountdown({ id: created.id, currency, amount: Number.isFinite(created.debit) ? created.debit : shown, deadline: Date.now() + Math.max(0, created.executeAt - created.serverNow) });
       } else {
         close();
       }

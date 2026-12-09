@@ -440,6 +440,12 @@ footer { color: #69758b; font-size: 10px; margin-top: 22px; justify-content: fle
 .deposit-term strong { margin-left: auto; color: var(--accent); }
 .transfer-box .deposit-term input, .transfer-box .deposit-sign input { flex: none; width: 20px; height: 20px; margin: 0; padding: 0; accent-color: var(--accent); }
 .deposit-term span { flex: 1; }
+.transfer-fee-list { display: grid; gap: 6px; }
+.transfer-box .transfer-fee-mode { align-items: flex-start; }
+.transfer-fee-mode small { display: block; margin-top: 3px; color: var(--muted); font-size: 13px; }
+.transfer-fee-mode .transfer-fee-short { color: #ff7a8a; }
+.transfer-fee-mode.is-disabled { opacity: .55; cursor: default; }
+.deposit-terms[hidden] { display: none; }
 .deposit-amount { display: flex; gap: 8px; }
 .deposit-amount input { flex: 1; }
 .deposit-warning { padding: 10px 12px; border-radius: 10px; background: rgba(255, 122, 138, .1); border: 1px solid rgba(255, 122, 138, .35); color: var(--text); font-size: 13px; line-height: 1.45; }

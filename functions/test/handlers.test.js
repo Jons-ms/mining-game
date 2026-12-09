@@ -773,7 +773,7 @@ test("bankTransfer: a repeated create takes the money once; only one transfer ma
   await rejects(send("uah", 10), "failed-precondition");
 });
 
-test("bankTransfer: crypto limits are hard; UAH pays 5% above the limit; limits reset at Kyiv midnight", async () => {
+test("bankTransfer: crypto limits are hard; UAH has no daily cap and no fee up to 50 000 per transfer; limits reset at Kyiv midnight", async () => {
   const { db, call, send } = await twoPlayers();
   const finish = async (promise) => call("u1", "complete", { id: (await promise).id });
   await rejects(send("cryp", 10000.01), "failed-precondition");
@@ -782,10 +782,131 @@ test("bankTransfer: crypto limits are hard; UAH pays 5% above the limit; limits 
   await finish(send("cryp", 1000));
   await rejects(send("cryp", 0.01), "failed-precondition");
   await finish(send("uah", 49000));
-  await finish(send("uah", 2000)); // 1000 above the limit: fee 50
-  assert.equal(db.read("players/u2").cash, 200000 + 49000 + 1950);
+  await finish(send("uah", 2000)); // the threshold is per transfer: no fee although the day's total is above 50 000
+  await finish(send("uah", 50000)); // exactly 50 000: no fee
+  assert.equal(db.read("players/u2").cash, 200000 + 49000 + 2000 + 50000);
+  assert.equal(db.read("players/u1").cash, 200000 - 101000);
   clock += 10 * 3600_000; // NOW is 14:00 Kyiv, so this is 00:00 of the next day
   await finish(send("cryp", 5));
+});
+
+// ---- UAH fee: 5% of the whole amount when one transfer is above 50 000 ₴ ----
+test("bankTransfer fee: 50 000 ₴ has no choice; 50 000,01 ₴ offers both modes with exact sums and no default", async () => {
+  const { call, cards } = await twoPlayers();
+  const quote = (amount) => call("u1", "quote", { currency: "uah", amount, cardNumber: cards.u2uah });
+  const plain = await quote(50000);
+  assert.equal(plain.fee, 0);
+  assert.equal(plain.options, undefined);
+  assert.deepEqual([plain.debit, plain.receive], [50000, 50000]);
+  const charged = await quote(50000.01);
+  assert.equal(charged.fee, 2500);
+  assert.deepEqual(charged.options, [
+    { mode: "top", debit: 52500.01, receive: 50000.01, available: true, short: 0 },
+    { mode: "deduct", debit: 50000.01, receive: 47500.01, available: true, short: 0 }
+  ]);
+  assert.equal(charged.receive, undefined, "no sum is chosen before the player picks a mode");
+  for (const currency of ["cryp", "blue"]) {
+    const crypto = await call("u1", "quote", { currency, amount: 900, cardNumber: cards["u2" + currency] });
+    assert.deepEqual([crypto.fee, crypto.options], [0, undefined]);
+  }
+});
+
+test("bankTransfer fee: mode A takes amount + fee from the sender, the recipient gets the amount", async () => {
+  const { db, call, send } = await twoPlayers();
+  const created = await send("uah", 60000, { feeMode: "top" });
+  assert.equal(created.debit, 63000);
+  assert.equal(created.state.cash, 137000);
+  await call("u1", "complete", { id: created.id });
+  assert.equal(db.read("players/u1").cash, 137000);
+  assert.equal(db.read("players/u2").cash, 260000);
+  const stored = db.read("transfers/" + created.id);
+  assert.deepEqual([stored.amount, stored.fee, stored.feeMode, stored.debit, stored.receive], [60000, 3000, "top", 63000, 60000]);
+  // History: what left the sender and what came to the recipient, never the fee itself.
+  const [mine, theirs] = [await call("u1", "history"), await call("u2", "history")];
+  assert.equal(mine.items[0].amount, 63000);
+  assert.equal(theirs.items[0].amount, 60000);
+  assert.ok(!JSON.stringify(mine).includes("fee") && !JSON.stringify(theirs).includes("fee"));
+});
+
+test("bankTransfer fee: mode B takes the amount from the sender, the recipient gets amount - fee", async () => {
+  const { db, call, send } = await twoPlayers();
+  const created = await send("uah", 60000, { feeMode: "deduct" });
+  assert.equal(created.debit, 60000);
+  await call("u1", "complete", { id: created.id });
+  assert.equal(db.read("players/u1").cash, 140000);
+  assert.equal(db.read("players/u2").cash, 257000);
+  assert.equal((await call("u1", "history")).items[0].amount, 60000);
+  assert.equal((await call("u2", "history")).items[0].amount, 57000);
+});
+
+test("bankTransfer fee: rounding to the kopeck is done by the server (50 000,10 -> fee 2 500,01)", async () => {
+  const { db, call, send } = await twoPlayers();
+  const a = await send("uah", 50000.1, { feeMode: "top" });
+  await call("u1", "complete", { id: a.id });
+  assert.equal(db.read("players/u1").cash, 147499.89); // 200 000 - 52 500,11
+  assert.equal(db.read("players/u2").cash, 250000.1);
+  const b = await send("uah", 50000.1, { feeMode: "deduct" });
+  await call("u1", "complete", { id: b.id });
+  assert.equal(db.read("players/u1").cash, 97499.79); // - 50 000,10
+  assert.equal(db.read("players/u2").cash, 297500.19); // + 47 500,09
+});
+
+test("bankTransfer fee: mode A is unavailable when the balance is short; the server refuses it, B still works", async () => {
+  const { db, call, cards, send } = await twoPlayers();
+  db.put("players/u1", { ...db.read("players/u1"), cash: 62000 });
+  const quoted = await call("u1", "quote", { currency: "uah", amount: 60000, cardNumber: cards.u2uah });
+  assert.deepEqual(quoted.options.map((option) => [option.mode, option.available, option.short]), [["top", false, 1000], ["deduct", true, 0]]);
+  await rejects(send("uah", 60000, { feeMode: "top" }), "failed-precondition");
+  assert.equal(db.read("players/u1").cash, 62000, "nothing taken");
+  const created = await send("uah", 60000, { feeMode: "deduct" });
+  await call("u1", "complete", { id: created.id });
+  assert.equal(db.read("players/u1").cash, 2000);
+  assert.equal(db.read("players/u2").cash, 257000);
+});
+
+test("bankTransfer fee: no mode, an unknown mode or a changed fee is refused; the browser cannot set the sums", async () => {
+  const { db, call, cards, send } = await twoPlayers();
+  await rejects(send("uah", 60000), "invalid-argument");
+  await rejects(send("uah", 60000, { feeMode: "free" }), "invalid-argument");
+  await rejects(send("uah", 60000, { feeMode: "deduct", fee: 0 }), "aborted");
+  const input = { currency: "uah", amount: 60000, cardNumber: cards.u2uah, fee: 3000, feeMode: "deduct", opId: opId() };
+  const created = await call("u1", "create", { ...input, debit: 1, receive: 60000 });
+  await call("u1", "complete", { id: created.id });
+  assert.equal(db.read("players/u1").cash, 140000);
+  assert.equal(db.read("players/u2").cash, 257000);
+});
+
+test("bankTransfer fee: a repeated create takes amount + fee once; cancel returns all of it", async () => {
+  const { db, call, send } = await twoPlayers();
+  const id = opId();
+  const first = await send("uah", 60000, { feeMode: "top", opId: id });
+  const again = await send("uah", 60000, { feeMode: "top", opId: id });
+  assert.equal(again.id, first.id);
+  assert.equal(again.debit, 63000);
+  assert.equal(db.read("players/u1").cash, 137000);
+  assert.equal((await call("u1", "history")).pending.amount, 63000);
+  assert.equal((await call("u1", "cancel", { id: first.id })).status, "cancelled");
+  assert.equal(db.read("players/u1").cash, 200000);
+  assert.equal(db.read("players/u2").cash, 200000);
+});
+
+test("bankTransfer fee: the minute sweep completes an abandoned transfer with its mode", async () => {
+  const { db, send } = await twoPlayers();
+  await send("uah", 80000, { feeMode: "deduct" });
+  clock += 60000;
+  const service = require("../lib/transfer-service.js").createService(db, { serverTimestamp: () => 0 });
+  assert.equal(await service.settleDue(), 1);
+  assert.equal(db.read("players/u1").cash, 120000);
+  assert.equal(db.read("players/u2").cash, 276000);
+});
+
+test("bankTransfer: a transfer stored before fee modes (no debit) is still refunded and shown by its amount", async () => {
+  const { db, call } = await twoPlayers();
+  db.put("transfers/u1_legacy01", { from: "u1", to: "u2", currency: "uah", amount: 51000, fee: 50, receive: 50950, day: "2026-11-29", status: "pending", createdAt: NOW, executeAt: NOW + 10000 });
+  db.put("players/u1", { ...db.read("players/u1"), cash: 149000 });
+  assert.equal((await call("u1", "history")).pending.amount, 51000);
+  await call("u1", "cancel", { id: "u1_legacy01" });
+  assert.equal(db.read("players/u1").cash, 200000);
 });
 
 test("bankTransfer: refuses bad amounts, own card, another currency, unknown card and guessing", async () => {
