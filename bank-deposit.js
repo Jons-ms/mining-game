@@ -54,7 +54,7 @@
     return node;
   };
 
-  function say(text) { $("depositMessage").textContent = text || ""; }
+  function say(text) { $("depositMessage").textContent = text || ""; $("depositListMessage").textContent = text || ""; }
 
   function errorText(error) {
     const code = String((error && error.code) || "").replace("functions/", "");
@@ -92,7 +92,7 @@
     $("depositForm").hidden = !form || Boolean(draft);
     $("depositRules").hidden = !draft;
     $("depositWithdraw").hidden = !withdrawing;
-    $("depositListBox").hidden = true;
+    $("depositsNav").hidden = !functions;
   }
 
   function renderBadge() {
@@ -372,6 +372,7 @@
   $("depositBack").addEventListener("click", () => { draft = null; say(""); renderForm(); show(); });
   $("depositWithdrawConfirm").addEventListener("click", () => { if (withdrawing) settle("withdraw", withdrawing); });
   $("depositWithdrawCancel").addEventListener("click", () => { withdrawing = null; show(); });
+  doc.querySelector('.nav-button[data-page="deposits"]').addEventListener("click", () => { say(""); load(); setTimeout(show, 50); });
   doc.querySelector('.nav-button[data-page="bank"]').addEventListener("click", () => { load(); setTimeout(() => { show(); checkRead(); }, 50); });
 
   root.CrypDeposits = { start, stop };

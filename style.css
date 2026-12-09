@@ -226,7 +226,7 @@ footer { color: #69758b; font-size: 10px; margin-top: 22px; justify-content: fle
 
 
 /* Публічний рейтинг Подіум */
-.page-nav { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.page-nav { grid-template-columns: repeat(7, minmax(0, 1fr)); }
 .podium-table-wrap {
   margin-top: 16px;
   overflow-x: auto;
