@@ -115,16 +115,27 @@ const resetLimits = (uid) => db.collection("transferLimits").doc(uid).delete();
   check(settled >= 1 && (await bal(B.uid)).cash === before + 3, "settleDue completes the abandoned transfer", settled);
   check((await service.settleDue()) === 0, "second sweep does nothing");
 
-  // 9. daily UAH limit: 5% on the part above 50 000
+  // 9. UAH fee: 5% of the whole amount when one transfer is above 50 000; the sender chooses how to pay it
   await resetLimits(A.uid);
-  q = await call(A, "bankTransfer", { action: "quote", currency: "uah", cardNumber: cardB.uah, amount: 51000 });
-  check(q.fee === 50 && q.receive === 50950, "UAH 51 000: fee 5% of 1 000", q);
-  const wrongFee = await tryCall(A, "bankTransfer", { action: "create", currency: "uah", cardNumber: cardB.uah, amount: 51000, fee: 0, opId: op() });
+  q = await call(A, "bankTransfer", { action: "quote", currency: "uah", cardNumber: cardB.uah, amount: 50000 });
+  check(q.fee === 0 && !q.options, "UAH 50 000: no fee, no choice", q);
+  q = await call(A, "bankTransfer", { action: "quote", currency: "uah", cardNumber: cardB.uah, amount: 60000 });
+  check(q.fee === 3000 && q.options.length === 2 && q.options[0].mode === "top" && q.options[0].debit === 63000 && q.options[0].receive === 60000
+    && q.options[1].mode === "deduct" && q.options[1].debit === 60000 && q.options[1].receive === 57000, "UAH 60 000: both modes with exact sums", q);
+  const noMode = await tryCall(A, "bankTransfer", { action: "create", currency: "uah", cardNumber: cardB.uah, amount: 60000, fee: 3000, opId: op() });
+  check(!noMode.ok && noMode.code === "INVALID_ARGUMENT", "create without a fee mode refused", noMode.code);
+  const wrongFee = await tryCall(A, "bankTransfer", { action: "create", currency: "uah", cardNumber: cardB.uah, amount: 60000, fee: 0, feeMode: "top", opId: op() });
   check(!wrongFee.ok && wrongFee.code === "ABORTED", "create with a stale fee refused", wrongFee.code);
-  const t0 = await total("cash");
-  c = await call(A, "bankTransfer", { action: "create", currency: "uah", cardNumber: cardB.uah, amount: 51000, fee: 50, opId: op() });
+  let t0 = await total("cash");
+  let a0 = (await bal(A.uid)).cash;
+  c = await call(A, "bankTransfer", { action: "create", currency: "uah", cardNumber: cardB.uah, amount: 60000, fee: 3000, feeMode: "top", opId: op() });
   await call(A, "bankTransfer", { action: "complete", id: c.id });
-  check((await total("cash")) === t0 - 50, "fee leaves the game, the rest arrives", (await total("cash")) - t0);
+  check(a0 - (await bal(A.uid)).cash === 63000 && (await total("cash")) === t0 - 3000, "mode A: sender pays 63 000, 3 000 leaves the game");
+  t0 = await total("cash");
+  a0 = (await bal(A.uid)).cash;
+  c = await call(A, "bankTransfer", { action: "create", currency: "uah", cardNumber: cardB.uah, amount: 60000, fee: 3000, feeMode: "deduct", opId: op() });
+  await call(A, "bankTransfer", { action: "complete", id: c.id });
+  check(a0 - (await bal(A.uid)).cash === 60000 && (await total("cash")) === t0 - 3000, "mode B: sender pays 60 000, recipient gets 57 000");
 
   // 10. CRYP hard limit 10 000, Blue 1000
   let r = await tryCall(A, "bankTransfer", { action: "quote", currency: "cryp", cardNumber: cardB.cryp, amount: 10000.000001 });

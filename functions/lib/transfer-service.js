@@ -2,8 +2,10 @@
 /*
  * CRYP BANK transfers: Firestore side (db and FieldValue are passed in). Collections, closed to the browser by the
  * default "deny" of firestore.rules:
- *  - transfers/{senderUid}_{opId}: { from, to, currency, amount, fee, receive, day, status, createdAt, executeAt, doneAt }
- *    status: pending -> done | cancelled. The fixed id makes a repeated "create" harmless.
+ *  - transfers/{senderUid}_{opId}: { from, to, currency, amount, fee, feeMode, debit, receive, day, status, createdAt,
+ *    executeAt, doneAt }. amount: the sum the sender typed; debit: what left the sender (amount, or amount + fee when
+ *    feeMode is "top"); receive: what the recipient gets. Transfers made before feeMode existed have no debit: it is
+ *    their amount. status: pending -> done | cancelled. The fixed id makes a repeated "create" harmless.
  *  - transferLimits/{uid}: { day, uah, cryp, blue, pending, windowStart, lookups }
  * Money leaves the sender at "create" and reaches the recipient (or returns) exactly once, in a transaction.
  */
@@ -13,6 +15,8 @@ const rules = require("./transfers.js");
 
 const fail = (code, message) => { throw new engine.GameError(code, message); };
 const HISTORY_SIZE = 30;
+// What left the sender: a transfer stored before feeMode existed has no debit, its amount already held the fee.
+const debitOf = (item) => (Number.isFinite(item.debit) ? item.debit : item.amount);
 
 function createService(db, FieldValue) {
   const player = (uid) => db.collection("players").doc(uid);
@@ -55,14 +59,19 @@ function createService(db, FieldValue) {
     return { rule, to, sender: sender.data(), nickname: nameOf(recipient.data()), day, used, limits: stored, ...rules.price(input.currency, input.amount, used) };
   }
 
+  // The check behind "Далі". Every number the browser shows comes from here. With a fee, `options` holds both ways
+  // to pay it (no default); "top" is unavailable, with the missing sum, when the balance cannot cover amount + fee.
   async function quote(uid, input) {
     await countLookup(uid);
     const found = await inspect((ref) => ref.get(), uid, input);
     const balance = Number(found.sender[found.rule.balanceKey]) || 0;
     // The displayed balance may be older than the real one by up to a minute of mining; "create" checks it again.
     const mined = engine.settleMining(engine.normalizeState(found.sender, Date.now()), Date.now()).state;
-    if (found.amount > Math.max(balance, mined[found.rule.balanceKey])) fail("failed-precondition", "Недостатньо коштів.");
-    return { nickname: found.nickname, amount: found.amount, fee: found.fee, receive: found.receive };
+    const available = Math.max(balance, mined[found.rule.balanceKey]);
+    if (found.amount > available) fail("failed-precondition", "Недостатньо коштів.");
+    const answer = { nickname: found.nickname, amount: found.amount, fee: found.fee };
+    if (found.fee > 0) return { ...answer, options: rules.options(input.currency, found.amount, found.fee, available) };
+    return { ...answer, debit: found.amount, receive: found.amount };
   }
 
   async function create(uid, input) {
@@ -75,20 +84,25 @@ function createService(db, FieldValue) {
       const existing = await get(transferRef(id));
       if (existing.exists) {
         const sender = await get(player(uid));
-        return { id, status: existing.data().status, executeAt: existing.data().executeAt, state: engine.normalizeState(sender.data(), Date.now()) };
+        return { id, status: existing.data().status, executeAt: existing.data().executeAt, debit: debitOf(existing.data()), state: engine.normalizeState(sender.data(), Date.now()) };
       }
       const found = await inspect(get, uid, input);
       if (found.limits.pending) fail("failed-precondition", "Попередній переказ ще виконується.");
+      // The browser only repeats the fee it was shown (a check that the player saw it) and the chosen mode;
+      // the sums are computed here again.
       if (Number(input.fee) !== found.fee) fail("aborted", "Комісія змінилася. Перевір переказ ще раз.");
+      const { mode, debit, receive } = rules.settle(input.currency, found.amount, found.fee, input.feeMode);
       const nowMs = Date.now();
       const state = engine.settleMining(engine.normalizeState(found.sender, nowMs), nowMs).state;
       const key = found.rule.balanceKey;
-      if (found.amount > state[key]) fail("failed-precondition", "Недостатньо коштів.");
-      state[key] = rules.addBalance(input.currency, state[key], -found.amount);
+      if (debit > state[key]) {
+        fail("failed-precondition", mode === "top" ? "Недостатньо коштів, щоб сплатити комісію поверх суми." : "Недостатньо коштів.");
+      }
+      state[key] = rules.addBalance(input.currency, state[key], -debit);
       const executeAt = nowMs + rules.HOLD_MS;
       transaction.set(player(uid), { ...state, serverManaged: true, schema: 2, updatedAt: FieldValue.serverTimestamp() });
       transaction.set(transferRef(id), {
-        from: uid, to: found.to, currency: input.currency, amount: found.amount, fee: found.fee, receive: found.receive,
+        from: uid, to: found.to, currency: input.currency, amount: found.amount, fee: found.fee, feeMode: mode, debit, receive,
         day: found.day, status: "pending", createdAt: nowMs, executeAt
       });
       const sameDay = found.limits.day === found.day;
@@ -96,7 +110,7 @@ function createService(db, FieldValue) {
       for (const currency of Object.keys(rules.RULES)) totals[currency] = sameDay ? Number(found.limits[currency]) || 0 : 0;
       totals[input.currency] = rules.addBalance(input.currency, totals[input.currency], found.amount);
       transaction.set(limitsRef(uid), { ...totals, day: found.day, pending: id }, { merge: true });
-      return { id, status: "pending", executeAt, state };
+      return { id, status: "pending", executeAt, debit, state };
     });
   }
 
@@ -120,7 +134,7 @@ function createService(db, FieldValue) {
       if (status === "done") {
         transaction.set(player(item.to), { [key]: rules.addBalance(item.currency, recipient.data()[key], item.receive), updatedAt: FieldValue.serverTimestamp() }, { merge: true });
       } else if (senderState) {
-        senderState[key] = rules.addBalance(item.currency, senderState[key], item.amount);
+        senderState[key] = rules.addBalance(item.currency, senderState[key], debitOf(item));
         transaction.set(player(item.from), { [key]: senderState[key], updatedAt: FieldValue.serverTimestamp() }, { merge: true });
       }
       const stored = limits.exists ? limits.data() : {};
@@ -152,7 +166,7 @@ function createService(db, FieldValue) {
   }
 
   // Completed transfers of this player, newest first. A counterparty without a save (deleted account) is left out.
-  // The browser never receives UIDs or the fee.
+  // The browser never receives UIDs or the fee: an outgoing row shows what left the sender, an incoming one what came.
   // Reads at most HISTORY_SIZE transfers per side, whatever the player's total: the composite indexes in
   // firestore.indexes.json (from|to + status + createdAt). Until they are built (right after the first deploy) Firestore
   // refuses such a query; then the old full read is used, so the history keeps working.
@@ -187,10 +201,10 @@ function createService(db, FieldValue) {
     }
     const items = done.map((item) => {
       const outgoing = item.from === uid;
-      return { outgoing, currency: item.currency, amount: outgoing ? item.amount : item.receive, nickname: names.get(outgoing ? item.to : item.from), at: item.createdAt };
+      return { outgoing, currency: item.currency, amount: outgoing ? debitOf(item) : item.receive, nickname: names.get(outgoing ? item.to : item.from), at: item.createdAt };
     }).filter((item) => item.nickname !== null);
     const waiting = rows(waitingList)[0];
-    return { items, pending: waiting ? { id: waiting.id, currency: waiting.currency, amount: waiting.amount, executeAt: waiting.executeAt } : null };
+    return { items, pending: waiting ? { id: waiting.id, currency: waiting.currency, amount: debitOf(waiting), executeAt: waiting.executeAt } : null };
   }
 
   return { quote, create, finish, settleDue, history };
