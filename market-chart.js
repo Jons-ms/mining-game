@@ -27,6 +27,13 @@
     "24h": { ms: DAY_MS, kind: "coarse" }
   };
   const PERIOD_OF_KIND = { fine: "1h", coarse: "24h" };
+  // Display only: while nobody is in the game the server stores one point per 5 minutes, which the 1-hour chart used to
+  // draw as long flat steps. A gap up to maxGapMs is instead filled with a "bridge": the real points stay where they are
+  // and a seeded random walk (sigma per 10 s, like the real market) is laid between them, so the chart keeps the jagged
+  // look of live play. The noise is derived from the absolute time, so a redraw never changes the line.
+  const BRIDGE = { "1h": { stepMs: 10000, maxGapMs: 6 * 60000 } };
+  const BRIDGE_SIGMA = { cryp: 0.0065, blue: 0.012 };
+  const BRIDGE_SALT = { cryp: 1, blue: 2 };
 
   const {
     bucketIndex, docId, combinedDocId, slotOf, startsNewStep, buildPointWrite, buildGapAnchorWrite, parseDocument,
@@ -51,11 +58,50 @@
     return best;
   }
 
-  function fillGaps(points, gapMs) {
+  function hashUnit(seed) {
+    let h = (seed ^ 0x9e3779b9) >>> 0;
+    h = Math.imul(h ^ (h >>> 16), 0x85ebca6b);
+    h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
+    h = (h ^ (h >>> 16)) >>> 0;
+    return (h + 0.5) / 4294967296;
+  }
+
+  function bridgeGaussian(currency, gridIndex) {
+    const seed = gridIndex * 2 + BRIDGE_SALT[currency];
+    return Math.sqrt(-2 * Math.log(hashUnit(seed * 2))) * Math.cos(2 * Math.PI * hashUnit(seed * 2 + 1));
+  }
+
+  // Points strictly between a and b on a 10 s grid: log-linear between the two real values plus a Brownian bridge.
+  function bridgePoints(a, b, currency, stepMs) {
+    const first = Math.floor(a.t / stepMs) + 1;
+    const count = Math.ceil(b.t / stepMs) - 1 - first + 1;
+    if (count < 1 || !(a.v > 0) || !(b.v > 0)) return [];
+    const sigma = BRIDGE_SIGMA[currency];
+    const walk = [];
+    let sum = 0;
+    for (let k = 0; k < count; k++) {
+      sum += sigma * bridgeGaussian(currency, first + k);
+      walk.push(sum);
+    }
+    const la = Math.log(a.v);
+    const lb = Math.log(b.v);
+    return walk.map((w, k) => {
+      const t = (first + k) * stepMs;
+      const fraction = (t - a.t) / (b.t - a.t);
+      return { t, v: Number(Math.exp(la + (lb - la) * fraction + w - sum * fraction).toFixed(4)) };
+    });
+  }
+
+  // `bridge` ({ currency, stepMs, maxGapMs, nowMs }) is optional: without it every gap is a flat step.
+  function fillGaps(points, gapMs, bridge) {
     const result = [];
     points.forEach((point, index) => {
-      if (index > 0 && point.t - points[index - 1].t > gapMs) {
-        result.push({ t: point.t - 1, v: points[index - 1].v });
+      const previous = points[index - 1];
+      if (index > 0 && point.t - previous.t > gapMs) {
+        const bridged = bridge && BRIDGE_SIGMA[bridge.currency] && point.t - previous.t <= bridge.maxGapMs && point.t < bridge.nowMs
+          ? bridgePoints(previous, point, bridge.currency, bridge.stepMs) : [];
+        if (bridged.length) result.push(...bridged);
+        else result.push({ t: point.t - 1, v: previous.v });
       }
       result.push(point);
     });
@@ -71,7 +117,7 @@
     return reduced;
   }
 
-  function buildSeries(map, live, periodKey, nowMs, extraAnchor) {
+  function buildSeries(map, live, periodKey, nowMs, extraAnchor, currency) {
     const period = PERIODS[periodKey] || PERIODS["1h"];
     const from = nowMs - period.ms;
     const gapMs = GAP_STEPS * KINDS[period.kind].stepMs;
@@ -97,7 +143,8 @@
       points.push({ t: Math.max(nowMs, tailTime + 1), v: live.price });
     }
 
-    return limitPoints(fillGaps(points, gapMs), MAX_CHART_POINTS);
+    const bridge = BRIDGE[periodKey] && currency ? { currency, nowMs, ...BRIDGE[periodKey] } : null;
+    return limitPoints(fillGaps(points, gapMs, bridge), MAX_CHART_POINTS);
   }
 
   function toPercent(points) {
@@ -127,7 +174,8 @@
         live[currency],
         periodKey,
         nowMs,
-        kindAnchors ? kindAnchors[currency] : null
+        kindAnchors ? kindAnchors[currency] : null,
+        currency
       );
       changes[currency] = periodChangePercent(raw[currency]);
       series[currency] = actualMode === "percent" ? toPercent(raw[currency]) : raw[currency];

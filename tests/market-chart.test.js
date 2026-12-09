@@ -460,3 +460,44 @@ test('the chart reads both currencies from one combined document per bucket (one
   assert.deepEqual([...controller._maps.fine.blue.values()].sort(), [9.4, 9.5]);
   controller.stop();
 });
+
+// ---------- 1-hour chart while nobody plays: 5-minute points are bridged, not drawn as steps ----------
+
+test('1 h chart: idle 5-minute gaps are bridged with a stable jagged line that passes through the real points', () => {
+  const now = 1_700_000_000_000 - (1_700_000_000_000 % 10000);
+  const map = new Map();
+  const real = [];
+  for (let i = 12; i >= 1; i--) {
+    const t = now - i * 300000 + 2000;
+    const v = 4 + (i % 3) * 0.4;
+    real.push([t, v]);
+    map.set(t, v);
+    map.set(t + 3000, v);                       // the server's "held through the gap" point
+  }
+  const live = { price: real[real.length - 1][1], at: real[real.length - 1][0] };
+  const first = chart.buildSeries(map, live, '1h', now, null, 'cryp');
+  const second = chart.buildSeries(map, live, '1h', now, null, 'cryp');
+  assert.deepEqual(first, second, 'redrawing does not change the line');
+  real.forEach(([t, v]) => assert.ok(first.some((p) => p.t === t && p.v === v), 'real point kept'));
+  assert.ok(first.length > 200, 'many in-between points, not 12 steps');
+  assert.ok(first.every((p, i) => i === 0 || p.t > first[i - 1].t), 'strictly sorted by time');
+  assert.ok(first.every((p) => p.v > 0));
+  // without a currency (old callers) the gaps stay flat steps
+  const flat = chart.buildSeries(map, live, '1h', now, null);
+  assert.ok(flat.length < 60);
+});
+
+test('1 h chart: the flat tail between the last real step and now is not invented', () => {
+  const now = 1_700_000_000_000 - (1_700_000_000_000 % 10000);
+  const map = new Map([[now - 200000, 3]]);
+  const series = chart.buildSeries(map, { price: 3, at: now - 200000 }, '1h', now, null, 'blue');
+  const tail = series.filter((p) => p.t > now - 200000);
+  assert.ok(tail.every((p) => p.v === 3), 'no noise after the last real point');
+});
+
+test('24 h chart is not bridged', () => {
+  const now = 1_700_000_000_000;
+  const map = new Map([[now - 3 * HOUR, 2], [now - 3 * HOUR + 2 * 60000, 3]]);
+  const series = chart.buildSeries(map, { price: 3, at: now - 3 * HOUR + 2 * 60000 }, '24h', now, null, 'cryp');
+  assert.ok(series.every((p) => p.v === 2 || p.v === 3));
+});
