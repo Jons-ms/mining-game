@@ -1331,6 +1331,7 @@
       stopPodiumSync();
       if (window.CrypBank) window.CrypBank.stop();
       if (window.CrypTransfers) window.CrypTransfers.stop();
+      if (window.CrypDeposits) window.CrypDeposits.stop();
       stopHeartbeat();
 
       if (!user) {
@@ -1367,6 +1368,7 @@
         // CRYP BANK reads its own accounts and asks the server (openBankAccount) to open one; it never changes balances.
         if (window.CrypBank && db) window.CrypBank.start(db, user.uid, functions);
         if (window.CrypTransfers) window.CrypTransfers.start(functions, applyServerState);
+        if (window.CrypDeposits) window.CrypDeposits.start(functions, applyServerState);
 
         els.playerName.value = state.playerName;
         render();

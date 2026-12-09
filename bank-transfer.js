@@ -171,12 +171,17 @@
     loadHistory();
   }
 
+  // The bank's operation history: transfers, plus closed deposits from bank-deposit.js (setExtraHistory), newest first.
+  let transferItems = [];
+  let extraItems = [];
   function renderHistory(items) {
+    if (items) transferItems = items;
+    const all = transferItems.concat(extraItems).sort((a, b) => b.at - a.at);
     const list = $("transferHistory");
-    list.replaceChildren(...items.map((item) => {
+    list.replaceChildren(...all.map((item) => {
       const row = doc.createElement("li");
       const who = doc.createElement("span");
-      who.textContent = (item.outgoing ? "Кому: " : "Від: ") + item.nickname;
+      who.textContent = item.title || ((item.outgoing ? "Кому: " : "Від: ") + item.nickname);
       const when = doc.createElement("small");
       when.textContent = new Date(item.at).toLocaleString("uk-UA", { dateStyle: "short", timeStyle: "short" });
       who.append(when);
@@ -186,7 +191,7 @@
       row.append(who, sum);
       return row;
     }));
-    $("transferHistoryEmpty").hidden = items.length > 0;
+    $("transferHistoryEmpty").hidden = all.length > 0;
   }
 
   async function loadHistory() {
@@ -218,6 +223,7 @@
     selected = draft = pending = null;
     busy = false;
     say("");
+    extraItems = [];
     renderHistory([]);
     show();
   }
@@ -258,5 +264,8 @@
   $("transferNow").addEventListener("click", () => finish("complete"));
   doc.querySelector('.nav-button[data-page="bank"]').addEventListener("click", () => { show(); loadHistory(); setTimeout(show, 50); });
 
-  root.CrypTransfers = { start, stop };
+  root.CrypTransfers = {
+    start, stop,
+    setExtraHistory: (items) => { extraItems = Array.isArray(items) ? items : []; renderHistory(); }
+  };
 })(typeof self !== "undefined" ? self : this);

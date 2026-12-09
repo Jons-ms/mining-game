@@ -21,6 +21,7 @@ const engine = require("./lib/engine.js");
 const bank = require("./lib/bank.js");
 const podium = require("./lib/podium.js");
 const transferService = require("./lib/transfer-service.js");
+const depositService = require("./lib/deposit-service.js");
 const market = require("./lib/market.js");
 const marketClock = require("./lib/market-clock.js");
 const { errorCode } = require("./lib/errors.js");
@@ -285,6 +286,26 @@ exports.bankTransfer = onCall(async (request) => {
     else if (data.action === "complete") result = await service.finish(String(data.id || ""), "done", uid);
     else if (data.action === "cancel") result = await service.finish(String(data.id || ""), "cancelled", uid);
     else if (data.action === "history") result = await service.history(uid);
+    else throw new HttpsError("invalid-argument", "Невідома дія.");
+    const { state, ...rest } = result;
+    return { ...rest, ...(state ? { state: publicState(state) } : {}), serverNow: Date.now() };
+  } catch (error) {
+    throw wrap(error);
+  }
+});
+
+// CRYP BANK deposits (lib/deposit-service.js, rules in lib/deposits.js). One callable: list, open, withdraw, claim.
+// No scheduler: a deposit is matured when the server clock reaches maturesAt, and the player claims it.
+exports.bankDeposit = onCall(async (request) => {
+  const uid = requireUid(request);
+  const data = request.data || {};
+  try {
+    const service = depositService.createService(getDb(), FieldValue);
+    let result;
+    if (data.action === "list") result = await service.list(uid);
+    else if (data.action === "open") result = await service.open(uid, data);
+    else if (data.action === "withdraw") result = await service.withdraw(uid, data.id);
+    else if (data.action === "claim") result = await service.claim(uid, data.id);
     else throw new HttpsError("invalid-argument", "Невідома дія.");
     const { state, ...rest } = result;
     return { ...rest, ...(state ? { state: publicState(state) } : {}), serverNow: Date.now() };

@@ -280,13 +280,22 @@ function capitalOf(state, rates) {
 }
 
 // Podium snapshot: top 10 by cash + CRYP x rate + Blue x rate. Ties: nickname, then id (stable).
-function buildPodium(players, rates, limit = 10) {
-  const rows = players.map(({ uid, state }) => ({
-    uid,
-    nickname: String(state.playerName || "Гравець").trim().slice(0, 20) || "Гравець",
-    cashBalance: roundCash(finiteNonNegative(state.cash)),
-    totalCapital: capitalOf({ cash: finiteNonNegative(state.cash), cryp: finiteNonNegative(state.cryp), blue: finiteNonNegative(state.blue) }, rates)
-  }));
+// `deposits` (optional): uid -> { cash, cryp, blue }, the body of the player's CRYP BANK deposits not yet claimed, added to
+// the capital of each currency (docs/BANK_DEPOSITS.md, section 5). The ₴ column stays the player's own cash balance.
+function buildPodium(players, rates, limit = 10, deposits = {}) {
+  const rows = players.map(({ uid, state }) => {
+    const held = (deposits && Object.prototype.hasOwnProperty.call(deposits, uid) && deposits[uid]) || {};
+    return {
+      uid,
+      nickname: String(state.playerName || "Гравець").trim().slice(0, 20) || "Гравець",
+      cashBalance: roundCash(finiteNonNegative(state.cash)),
+      totalCapital: capitalOf({
+        cash: finiteNonNegative(state.cash) + finiteNonNegative(held.cash),
+        cryp: finiteNonNegative(state.cryp) + finiteNonNegative(held.cryp),
+        blue: finiteNonNegative(state.blue) + finiteNonNegative(held.blue)
+      }, rates)
+    };
+  });
   rows.sort((a, b) => b.totalCapital - a.totalCapital || a.nickname.localeCompare(b.nickname, "uk") || (a.uid < b.uid ? -1 : 1));
   // uid is dropped on purpose: the public ranking must not expose Firebase UIDs.
   return rows.slice(0, limit).map(({ nickname, cashBalance, totalCapital }, index) => ({ rank: index + 1, nickname, cashBalance, totalCapital }));
