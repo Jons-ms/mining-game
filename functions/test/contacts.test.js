@@ -1,0 +1,96 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const test = require("node:test");
+const bank = require("../lib/bank.js");
+const rules = require("../lib/transfers.js");
+const { createService } = require("../lib/transfer-service.js");
+
+// A tiny in-memory Firestore: enough for the contacts actions (doc get, set, transactions).
+function fakeDb(initial = {}) {
+  const store = new Map(Object.entries(initial));
+  const ref = (path) => ({ path, get: async () => ({ exists: store.has(path), data: () => store.get(path) }) });
+  return {
+    store,
+    collection: (name) => ({ doc: (id) => ref(`${name}/${id}`) }),
+    runTransaction: async (fn) => fn({ get: (r) => r.get(), set: (r, value) => store.set(r.path, value) }),
+  };
+}
+
+// Player u1 is the sender; every other player gets one card per currency given in `cards`.
+function seed(others) {
+  const initial = { "players/u1": { playerName: "Alpha", serverManaged: true, cash: 100, cryp: 0, blue: 0 } };
+  const numbers = [];
+  for (const { uid, name, currency } of others) {
+    initial[`players/${uid}`] = { playerName: name, serverManaged: true };
+    const number = bank.generateCardNumber(currency);
+    initial[`cardNumbers/${number}`] = { uid, currency };
+    numbers.push(number);
+  }
+  return { db: fakeDb(initial), numbers };
+}
+
+const FieldValue = {};
+
+test("a saved contact shows the nickname the player gave it, or the game nickname when none is given", async () => {
+  const { db, numbers } = seed([{ uid: "u2", name: "Bravo", currency: "uah" }, { uid: "u3", name: "Charlie", currency: "uah" }]);
+  const service = createService(db, FieldValue);
+  const named = await service.addContact("u1", { cardNumber: numbers[0].replace(/(\d{4})/g, "$1 ").trim(), alias: "  Мій   друг " });
+  assert.deepEqual(named.items, [{ cardNumber: numbers[0], currency: "uah", nickname: "Мій друг" }]);
+  const plain = await service.addContact("u1", { cardNumber: numbers[1] });
+  assert.equal(plain.items[1].nickname, "Charlie");
+});
+
+test("the alias is limited to 20 characters", async () => {
+  const { db, numbers } = seed([{ uid: "u2", name: "Bravo", currency: "uah" }]);
+  const service = createService(db, FieldValue);
+  await assert.rejects(service.addContact("u1", { cardNumber: numbers[0], alias: "x".repeat(21) }), { code: "invalid-argument" });
+});
+
+test("adding your own card, an unknown card or a bad number is refused", async () => {
+  const { db, numbers } = seed([{ uid: "u2", name: "Bravo", currency: "uah" }]);
+  const service = createService(db, FieldValue);
+  await assert.rejects(service.addContact("u2", { cardNumber: numbers[0] }), { code: "failed-precondition" });
+  await assert.rejects(service.addContact("u1", { cardNumber: bank.generateCardNumber("blue") }), { code: "not-found" });
+  await assert.rejects(service.addContact("u1", { cardNumber: "123" }), { code: "invalid-argument" });
+});
+
+test("adding the same card again changes its nickname and keeps one contact", async () => {
+  const { db, numbers } = seed([{ uid: "u2", name: "Bravo", currency: "uah" }]);
+  const service = createService(db, FieldValue);
+  await service.addContact("u1", { cardNumber: numbers[0], alias: "Один" });
+  const again = await service.addContact("u1", { cardNumber: numbers[0], alias: "Два" });
+  assert.deepEqual(again.items, [{ cardNumber: numbers[0], currency: "uah", nickname: "Два" }]);
+});
+
+test("the limit is 6 contacts per card, so a card in another currency still has its own 6", async () => {
+  const others = [];
+  for (let i = 0; i < 7; i += 1) others.push({ uid: `p${i}`, name: `Player${i}`, currency: "uah" });
+  others.push({ uid: "c1", name: "Crypto", currency: "cryp" });
+  const { db, numbers } = seed(others);
+  const service = createService(db, FieldValue);
+  const uahNumbers = numbers.slice(0, 7);
+  // Fill the saved list directly: each add is also a card lookup, which is rate-limited per minute on its own.
+  assert.equal(rules.MAX_CONTACTS_PER_CARD, 6);
+  db.store.set("bankContacts/u1", { list: uahNumbers.slice(0, 6).map((cardNumber) => ({ cardNumber, currency: "uah", alias: "x" })) });
+  await assert.rejects(service.addContact("u1", { cardNumber: uahNumbers[6] }), { code: "failed-precondition" });
+  const cryp = await service.addContact("u1", { cardNumber: numbers[7] });
+  assert.equal(cryp.items.filter((item) => item.currency === "cryp").length, 1);
+});
+
+test("removing a contact takes it off", async () => {
+  const { db, numbers } = seed([{ uid: "u2", name: "Bravo", currency: "uah" }, { uid: "u3", name: "Charlie", currency: "uah" }]);
+  const service = createService(db, FieldValue);
+  await service.addContact("u1", { cardNumber: numbers[0] });
+  await service.addContact("u1", { cardNumber: numbers[1] });
+  const after = await service.removeContact("u1", numbers[0]);
+  assert.deepEqual(after.items.map((item) => item.cardNumber), [numbers[1]]);
+});
+
+test("a contact whose card no longer exists drops out of the list", async () => {
+  const { db, numbers } = seed([{ uid: "u2", name: "Bravo", currency: "uah" }]);
+  const service = createService(db, FieldValue);
+  await service.addContact("u1", { cardNumber: numbers[0] });
+  db.store.delete(`cardNumbers/${numbers[0]}`);
+  assert.deepEqual((await service.contacts("u1")).items, []);
+});

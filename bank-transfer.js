@@ -10,6 +10,7 @@
   if (!doc || !bank) return;
   const $ = (id) => doc.getElementById(id);
   const LABELS = { uah: "₴", cryp: "CRYP", blue: "Blue" };
+  const CONTACT_LIMIT = 6; // saved recipients per card, the server checks the same limit
   const money = (value) => Number(value).toLocaleString("uk-UA", { maximumFractionDigits: 6 });
 
   let functions = null;
@@ -21,6 +22,10 @@
   let pending = null; // { id, currency, amount, deadline }
   let timer = null;
   let busy = false;
+  let contacts = []; // saved recipients from the server: { cardNumber, currency, nickname }
+  let selectedContact = null; // the contact the swipe row is on; its card number fills the form
+  let menu = null; // null | "add" | "view": which contact menu is open
+  let viewing = null; // contact shown in the "view" menu
 
   const opId = () => "tr" + Date.now().toString(36) + Array.from(root.crypto.getRandomValues(new Uint32Array(3)), (n) => n.toString(36)).join("").slice(0, 30);
 
@@ -63,21 +68,206 @@
     $("transferPending").hidden = !pending;
     if (selected) $("transferTitle").textContent = "Переказ " + LABELS[selected];
     if (selected || pending) $("transferChoose").hidden = true;
+    $("contactAdd").hidden = menu !== "add";
+    $("contactView").hidden = menu !== "view";
+    const alreadySaved = contactsOf().some((contact) => draft && contact.cardNumber === draft.cardNumber);
+    $("transferAddContact").hidden = !draft || alreadySaved || contactsOf().length >= CONTACT_LIMIT;
   }
 
   function open(currency) {
     if (!accounts[currency] || pending) return;
     selected = currency;
     draft = null;
+    selectedContact = null;
     $("transferForm").reset();
     say("");
+    closeMenu();
+    renderContacts();
+    loadContacts();
     show();
   }
 
   function close() {
     selected = null;
     draft = null;
+    selectedContact = null;
+    closeMenu();
+    renderContacts();
     show();
+  }
+
+  // Saved recipients (контакти) of the open card: a swipe row above the form. Swiping to a contact fills in its card
+  // number, as swiping to a card does in the bank; tapping it opens its menu (card number and "Видалити").
+  // "+" in the row adds a recipient by card number; "+" on the confirmation step adds the recipient of that transfer,
+  // with the card number and nickname already filled in. The nickname can be changed in both cases.
+  const formatCard = (value) => String(value || "").replace(/(\d{4})(?=\d)/g, "$1 ");
+  const initial = (nickname) => (Array.from(String(nickname || "").trim())[0] || "?").toUpperCase();
+
+  function contactsOf() {
+    return contacts.filter((contact) => contact.currency === selected);
+  }
+
+  function renderContacts() {
+    const row = $("transferContacts");
+    if (!selected) {
+      row.replaceChildren();
+      return;
+    }
+    const mine = contactsOf();
+    const chips = mine.map((contact) => {
+      const chip = doc.createElement("button");
+      chip.type = "button";
+      chip.className = "contact";
+      chip.dataset.card = contact.cardNumber;
+      const avatar = doc.createElement("span");
+      avatar.className = "contact-avatar";
+      avatar.setAttribute("aria-hidden", "true");
+      avatar.textContent = initial(contact.nickname);
+      const name = doc.createElement("span");
+      name.className = "contact-name";
+      name.textContent = contact.nickname;
+      chip.append(avatar, name);
+      chip.addEventListener("click", () => openView(contact));
+      return chip;
+    });
+    if (mine.length < CONTACT_LIMIT) {
+      const add = doc.createElement("button");
+      add.type = "button";
+      add.className = "contact contact-add-chip";
+      const plus = doc.createElement("span");
+      plus.className = "contact-avatar";
+      plus.setAttribute("aria-hidden", "true");
+      plus.textContent = "+";
+      const label = doc.createElement("span");
+      label.className = "contact-name";
+      label.textContent = "Додати";
+      add.append(plus, label);
+      add.addEventListener("click", () => openAdd("", ""));
+      chips.push(add);
+    }
+    row.replaceChildren(...chips);
+    markSelectedContact();
+  }
+
+  function markSelectedContact() {
+    Array.from($("transferContacts").children).forEach((chip) => {
+      chip.classList.toggle("is-selected", Boolean(selectedContact) && chip.dataset.card === selectedContact.cardNumber);
+    });
+  }
+
+  // The contact in the middle of the row.
+  function centredContact() {
+    const row = $("transferContacts");
+    const middle = row.getBoundingClientRect().left + row.clientWidth / 2;
+    let best = null;
+    Array.from(row.children).forEach((chip) => {
+      if (!chip.dataset.card) return;
+      const box = chip.getBoundingClientRect();
+      const distance = Math.abs(box.left + box.width / 2 - middle);
+      if (!best || distance < best.distance) best = { distance, card: chip.dataset.card };
+    });
+    return best ? contactsOf().find((contact) => contact.cardNumber === best.card) || null : null;
+  }
+
+  function followContactSwipe() {
+    if (!selected || draft || pending) return;
+    const centred = centredContact();
+    if (!centred || (selectedContact && selectedContact.cardNumber === centred.cardNumber)) return;
+    selectedContact = centred;
+    $("transferCard").value = formatCard(centred.cardNumber);
+    say("");
+    markSelectedContact();
+  }
+
+  function closeMenu() {
+    menu = null;
+    viewing = null;
+    $("contactCard").value = "";
+    $("contactName").value = "";
+    $("contactViewMessage").textContent = "";
+    contactSay("");
+    show();
+  }
+
+  function contactSay(text) { $("contactMessage").textContent = text || ""; }
+
+  function openAdd(cardNumber, nickname) {
+    menu = "add";
+    viewing = null;
+    $("contactCard").value = formatCard(cardNumber);
+    $("contactName").value = nickname || "";
+    contactSay("");
+    show();
+  }
+
+  function openView(contact) {
+    menu = "view";
+    viewing = contact;
+    $("contactViewName").textContent = contact.nickname;
+    $("contactViewCard").textContent = formatCard(contact.cardNumber);
+    $("contactViewMessage").textContent = "";
+    show();
+  }
+
+  async function loadContacts() {
+    if (!functions) return;
+    const mine = session;
+    try {
+      const data = await call({ action: "contacts" });
+      if (mine !== session) return;
+      contacts = Array.isArray(data.items) ? data.items : [];
+      renderContacts();
+    } catch (error) {
+      console.warn("Контакти не завантажено:", error);
+    }
+  }
+
+  function applyContacts(data) {
+    contacts = Array.isArray(data.items) ? data.items : [];
+    renderContacts();
+  }
+
+  async function saveContact() {
+    if (busy || !functions) return;
+    const cardNumber = $("contactCard").value.replace(/\s+/g, "");
+    const alias = $("contactName").value.trim();
+    busy = true;
+    contactSay("Зберігаємо…");
+    const mine = session;
+    try {
+      const data = await call({ action: "addContact", cardNumber, alias });
+      if (mine !== session) return;
+      applyContacts(data);
+      const saved = contacts.find((contact) => contact.cardNumber === cardNumber);
+      closeMenu();
+      if (saved) {
+        const elsewhere = saved.currency === selected ? "" : " Він з’явиться у переказах у валюті " + LABELS[saved.currency] + ".";
+        say("Контакт «" + saved.nickname + "» збережено." + elsewhere);
+      }
+    } catch (error) {
+      if (mine === session) contactSay(errorText(error));
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function deleteViewed() {
+    if (busy || !functions || !viewing) return;
+    busy = true;
+    const target = viewing;
+    const mine = session;
+    try {
+      const data = await call({ action: "removeContact", cardNumber: target.cardNumber });
+      if (mine !== session) return;
+      if (selectedContact && selectedContact.cardNumber === target.cardNumber) selectedContact = null;
+      applyContacts(data);
+      closeMenu();
+      say("Контакт «" + target.nickname + "» видалено.");
+    } catch (error) {
+      if (mine === session) $("contactViewMessage").textContent = errorText(error);
+    } finally {
+      busy = false;
+    }
   }
 
   async function check(event) {
@@ -94,7 +284,7 @@
     try {
       const quoted = await call({ action: "quote", ...input });
       if (mine !== session || input.currency !== selected) return;
-      draft = { ...input, fee: quoted.fee, opId: opId() };
+      draft = { ...input, fee: quoted.fee, opId: opId(), nickname: quoted.nickname };
       const label = " " + LABELS[input.currency];
       $("transferRecipient").textContent = quoted.nickname;
       $("transferSum").textContent = money(quoted.amount) + label;
@@ -113,6 +303,7 @@
     pending = item;
     selected = null;
     draft = null;
+    closeMenu();
     clearInterval(timer);
     const tick = () => {
       const left = Math.max(0, Math.ceil((pending.deadline - Date.now()) / 1000));
@@ -224,6 +415,10 @@
     busy = false;
     say("");
     extraItems = [];
+    contacts = [];
+    selectedContact = null;
+    closeMenu();
+    renderContacts();
     renderHistory([]);
     show();
   }
@@ -257,6 +452,17 @@
     }));
   });
   $("transferForm").addEventListener("submit", check);
+  $("contactSave").addEventListener("click", saveContact);
+  $("contactAddClose").addEventListener("click", closeMenu);
+  $("contactViewClose").addEventListener("click", closeMenu);
+  $("contactDelete").addEventListener("click", deleteViewed);
+  $("transferAddContact").addEventListener("click", () => { if (draft) openAdd(draft.cardNumber, draft.nickname); });
+  $("transferContacts").addEventListener("scroll", followContactSwipe, { passive: true });
+  $("bankSettingsButton").addEventListener("click", () => {
+    const panel = $("bankSettings");
+    panel.hidden = !panel.hidden;
+    $("bankSettingsButton").setAttribute("aria-expanded", String(!panel.hidden));
+  });
   $("transferFormClose").addEventListener("click", () => { say(""); close(); });
   $("transferBack").addEventListener("click", () => { draft = null; say(""); show(); });
   $("transferSubmit").addEventListener("click", confirm);
