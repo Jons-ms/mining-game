@@ -432,6 +432,13 @@
     if (selected && !draft && !pending && centred !== selected && accounts[centred]) {
       selected = centred;
       say("");
+      // The contacts row belongs to the open card: show this card's contacts, close a contact menu of the old card,
+      // and clear a card number that a contact of the old card put in the form.
+      if (selectedContact) $("transferCard").value = "";
+      selectedContact = null;
+      closeMenu();
+      renderContacts();
+      loadContacts();
     }
     show();
   }
