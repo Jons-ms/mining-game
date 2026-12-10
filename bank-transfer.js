@@ -128,7 +128,7 @@
       name.className = "contact-name";
       name.textContent = contact.nickname;
       chip.append(avatar, name);
-      chip.addEventListener("click", () => openView(contact));
+      chip.addEventListener("click", () => { pickContact(contact); openView(contact); });
       return chip;
     });
     if (mine.length < CONTACT_LIMIT) {
@@ -168,6 +168,14 @@
       if (!best || distance < best.distance) best = { distance, card: chip.dataset.card };
     });
     return best ? contactsOf().find((contact) => contact.cardNumber === best.card) || null : null;
+  }
+
+  // Tapping a contact, like swiping to it, puts its card number in the form.
+  function pickContact(contact) {
+    selectedContact = contact;
+    $("transferCard").value = formatCard(contact.cardNumber);
+    say("");
+    markSelectedContact();
   }
 
   function followContactSwipe() {
