@@ -21,6 +21,7 @@
   let pending = null; // { id, currency, amount, deadline }
   let timer = null;
   let busy = false;
+  let contacts = []; // saved recipients from the server: { cardNumber, currency, nickname }
 
   const opId = () => "tr" + Date.now().toString(36) + Array.from(root.crypto.getRandomValues(new Uint32Array(3)), (n) => n.toString(36)).join("").slice(0, 30);
 
@@ -71,13 +72,135 @@
     draft = null;
     $("transferForm").reset();
     say("");
+    contactAddClose();
+    renderContacts();
+    loadContacts();
     show();
   }
 
   function close() {
     selected = null;
     draft = null;
+    contactAddClose();
     show();
+  }
+
+  // Saved recipients (контакти): a row of avatars above the form. A contact is shown only for the currency of the open form.
+  const formatCard = (value) => String(value || "").replace(/(\d{4})(?=\d)/g, "$1 ");
+  const initial = (nickname) => (Array.from(String(nickname || "").trim())[0] || "?").toUpperCase();
+
+  function renderContacts() {
+    const row = $("transferContacts");
+    if (!selected) {
+      row.replaceChildren();
+      return;
+    }
+    const shown = contacts.filter((contact) => contact.currency === selected).map((contact) => {
+      const wrap = doc.createElement("div");
+      wrap.className = "contact";
+      const pick = doc.createElement("button");
+      pick.type = "button";
+      pick.className = "contact-pick";
+      pick.title = "Підставити номер картки";
+      const avatar = doc.createElement("span");
+      avatar.className = "contact-avatar";
+      avatar.setAttribute("aria-hidden", "true");
+      avatar.textContent = initial(contact.nickname);
+      const name = doc.createElement("span");
+      name.className = "contact-name";
+      name.textContent = contact.nickname;
+      pick.append(avatar, name);
+      pick.addEventListener("click", () => { $("transferCard").value = formatCard(contact.cardNumber); say(""); });
+      const remove = doc.createElement("button");
+      remove.type = "button";
+      remove.className = "contact-remove";
+      remove.textContent = "×";
+      remove.setAttribute("aria-label", "Видалити контакт " + contact.nickname);
+      remove.addEventListener("click", () => removeContact(contact));
+      wrap.append(pick, remove);
+      return wrap;
+    });
+    const add = doc.createElement("button");
+    add.type = "button";
+    add.className = "contact-pick contact-add-chip";
+    const plus = doc.createElement("span");
+    plus.className = "contact-avatar";
+    plus.setAttribute("aria-hidden", "true");
+    plus.textContent = "+";
+    const label = doc.createElement("span");
+    label.className = "contact-name";
+    label.textContent = "Додати";
+    add.append(plus, label);
+    add.addEventListener("click", () => contactAddOpen());
+    const addWrap = doc.createElement("div");
+    addWrap.className = "contact";
+    addWrap.append(add);
+    row.replaceChildren(...shown, addWrap);
+  }
+
+  function contactSay(text) { $("contactMessage").textContent = text || ""; }
+
+  function contactAddOpen() {
+    $("contactCard").value = "";
+    contactSay("");
+    $("contactAdd").hidden = false;
+    $("contactCard").focus();
+  }
+
+  function contactAddClose() {
+    $("contactAdd").hidden = true;
+    $("contactCard").value = "";
+    contactSay("");
+  }
+
+  async function loadContacts() {
+    if (!functions) return;
+    const mine = session;
+    try {
+      const data = await call({ action: "contacts" });
+      if (mine !== session) return;
+      contacts = Array.isArray(data.items) ? data.items : [];
+      renderContacts();
+    } catch (error) {
+      console.warn("Контакти не завантажено:", error);
+    }
+  }
+
+  async function saveContact() {
+    if (busy || !functions) return;
+    const cardNumber = $("contactCard").value.replace(/\s+/g, "");
+    busy = true;
+    contactSay("Перевіряємо…");
+    const mine = session;
+    try {
+      const data = await call({ action: "addContact", cardNumber });
+      if (mine !== session) return;
+      contacts = Array.isArray(data.items) ? data.items : [];
+      const added = contacts.find((contact) => contact.cardNumber === cardNumber);
+      contactAddClose();
+      renderContacts();
+      if (added) say("Контакт «" + added.nickname + "» додано" + (added.currency === selected ? "." : ". Він з’явиться у переказах у валюті " + LABELS[added.currency] + "."));
+    } catch (error) {
+      if (mine === session) contactSay(errorText(error));
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function removeContact(contact) {
+    if (busy || !functions) return;
+    busy = true;
+    const mine = session;
+    try {
+      const data = await call({ action: "removeContact", cardNumber: contact.cardNumber });
+      if (mine !== session) return;
+      contacts = Array.isArray(data.items) ? data.items : [];
+      renderContacts();
+    } catch (error) {
+      if (mine === session) say(errorText(error));
+    } finally {
+      busy = false;
+    }
   }
 
   async function check(event) {
@@ -224,6 +347,9 @@
     busy = false;
     say("");
     extraItems = [];
+    contacts = [];
+    contactAddClose();
+    renderContacts();
     renderHistory([]);
     show();
   }
@@ -257,6 +383,15 @@
     }));
   });
   $("transferForm").addEventListener("submit", check);
+  $("contactSave").addEventListener("click", saveContact);
+  $("contactAddClose").addEventListener("click", contactAddClose);
+  // Enter in the contact field must not submit the transfer form that contains it.
+  $("contactCard").addEventListener("keydown", (event) => { if (event.key === "Enter") { event.preventDefault(); saveContact(); } });
+  $("bankSettingsButton").addEventListener("click", () => {
+    const panel = $("bankSettings");
+    panel.hidden = !panel.hidden;
+    $("bankSettingsButton").setAttribute("aria-expanded", String(!panel.hidden));
+  });
   $("transferFormClose").addEventListener("click", () => { say(""); close(); });
   $("transferBack").addEventListener("click", () => { draft = null; say(""); show(); });
   $("transferSubmit").addEventListener("click", confirm);

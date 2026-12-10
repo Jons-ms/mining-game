@@ -193,7 +193,59 @@ function createService(db, FieldValue) {
     return { items, pending: waiting ? { id: waiting.id, currency: waiting.currency, amount: waiting.amount, executeAt: waiting.executeAt } : null };
   }
 
-  return { quote, create, finish, settleDue, history };
+  // Saved recipients ("контакти"): bankContacts/{uid} = { list: [{ cardNumber, currency }] }, closed to the browser.
+  // Only the card number is stored; the owner and the nickname are read from the card again on every list, so a
+  // card that no longer exists simply drops out of the list.
+  const contactsRef = (uid) => db.collection("bankContacts").doc(uid);
+
+  async function contactItems(uid) {
+    const snapshot = await contactsRef(uid).get();
+    const saved = snapshot.exists && Array.isArray(snapshot.data().list) ? snapshot.data().list : [];
+    const items = await Promise.all(saved.map(async (entry) => {
+      const card = await db.collection("cardNumbers").doc(entry.cardNumber).get();
+      if (!card.exists || card.data().currency !== entry.currency || card.data().uid === uid) return null;
+      const recipient = await player(card.data().uid).get();
+      if (!recipient.exists) return null;
+      return { cardNumber: entry.cardNumber, currency: entry.currency, nickname: nameOf(recipient.data()) };
+    }));
+    return items.filter(Boolean);
+  }
+
+  async function contacts(uid) {
+    return { items: await contactItems(uid) };
+  }
+
+  async function addContact(uid, input) {
+    await countLookup(uid);
+    const cardNumber = String(input.cardNumber || "").replace(/\s+/g, "");
+    if (!bank.isValidCardNumber(cardNumber)) fail("invalid-argument", "Перевір номер картки (16 цифр).");
+    const card = await db.collection("cardNumbers").doc(cardNumber).get();
+    if (!card.exists) fail("not-found", "Картку з таким номером не знайдено.");
+    const { uid: to, currency } = card.data();
+    if (to === uid) fail("failed-precondition", "Не можна додати власну картку.");
+    const recipient = await player(to).get();
+    if (!recipient.exists) fail("not-found", "Картку з таким номером не знайдено.");
+    await db.runTransaction(async (transaction) => {
+      const snapshot = await transaction.get(contactsRef(uid));
+      const list = snapshot.exists && Array.isArray(snapshot.data().list) ? snapshot.data().list : [];
+      if (list.some((entry) => entry.cardNumber === cardNumber)) return;
+      if (list.length >= rules.MAX_CONTACTS) fail("failed-precondition", "Контактів забагато. Видали когось, щоб додати нового (до " + rules.MAX_CONTACTS + ").");
+      transaction.set(contactsRef(uid), { list: [...list, { cardNumber, currency }] });
+    });
+    return contacts(uid);
+  }
+
+  async function removeContact(uid, cardNumber) {
+    const number = String(cardNumber || "").replace(/\s+/g, "");
+    await db.runTransaction(async (transaction) => {
+      const snapshot = await transaction.get(contactsRef(uid));
+      const list = snapshot.exists && Array.isArray(snapshot.data().list) ? snapshot.data().list : [];
+      transaction.set(contactsRef(uid), { list: list.filter((entry) => entry.cardNumber !== number) });
+    });
+    return contacts(uid);
+  }
+
+  return { quote, create, finish, settleDue, history, contacts, addContact, removeContact };
 }
 
 module.exports = { createService };

@@ -286,6 +286,9 @@ exports.bankTransfer = onCall(async (request) => {
     else if (data.action === "complete") result = await service.finish(String(data.id || ""), "done", uid);
     else if (data.action === "cancel") result = await service.finish(String(data.id || ""), "cancelled", uid);
     else if (data.action === "history") result = await service.history(uid);
+    else if (data.action === "contacts") result = await service.contacts(uid);
+    else if (data.action === "addContact") result = await service.addContact(uid, data);
+    else if (data.action === "removeContact") result = await service.removeContact(uid, data.cardNumber);
     else throw new HttpsError("invalid-argument", "Невідома дія.");
     const { state, ...rest } = result;
     return { ...rest, ...(state ? { state: publicState(state) } : {}), serverNow: Date.now() };
