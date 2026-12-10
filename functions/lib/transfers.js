@@ -13,7 +13,7 @@ const MIN_AMOUNT = 0.01;
 const HOLD_MS = 10000; // the sender may cancel during this time
 const GRACE_MS = 2000; // network delay allowed to a "cancel" pressed at the last moment
 const LOOKUPS_PER_MINUTE = 20; // card-number lookups per player, against guessing numbers
-const MAX_CONTACTS = 20; // saved recipients per player (контакти в переказі)
+const MAX_CONTACTS_PER_CARD = 6; // saved recipients per card (one per currency account), контакти в переказі
 
 const kyivDate = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Kyiv", year: "numeric", month: "2-digit", day: "2-digit" });
 const dayKey = (nowMs) => kyivDate.format(new Date(nowMs));
@@ -48,4 +48,4 @@ function price(currency, value, used) {
 
 const addBalance = (currency, balance, delta) => engine.round((Number(balance) || 0) + delta, RULES[currency].digits);
 
-module.exports = { RULES, FEE_RATE, MIN_AMOUNT, HOLD_MS, GRACE_MS, LOOKUPS_PER_MINUTE, MAX_CONTACTS, dayKey, ruleOf, usedToday, price, addBalance };
+module.exports = { RULES, FEE_RATE, MIN_AMOUNT, HOLD_MS, GRACE_MS, LOOKUPS_PER_MINUTE, MAX_CONTACTS_PER_CARD, dayKey, ruleOf, usedToday, price, addBalance };

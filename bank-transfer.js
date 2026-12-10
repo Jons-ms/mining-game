@@ -10,6 +10,7 @@
   if (!doc || !bank) return;
   const $ = (id) => doc.getElementById(id);
   const LABELS = { uah: "₴", cryp: "CRYP", blue: "Blue" };
+  const CONTACT_LIMIT = 6; // saved recipients per card, the server checks the same limit
   const money = (value) => Number(value).toLocaleString("uk-UA", { maximumFractionDigits: 6 });
 
   let functions = null;
@@ -22,6 +23,9 @@
   let timer = null;
   let busy = false;
   let contacts = []; // saved recipients from the server: { cardNumber, currency, nickname }
+  let selectedContact = null; // the contact the swipe row is on; its card number fills the form
+  let menu = null; // null | "add" | "view": which contact menu is open
+  let viewing = null; // contact shown in the "view" menu
 
   const opId = () => "tr" + Date.now().toString(36) + Array.from(root.crypto.getRandomValues(new Uint32Array(3)), (n) => n.toString(36)).join("").slice(0, 30);
 
@@ -64,15 +68,20 @@
     $("transferPending").hidden = !pending;
     if (selected) $("transferTitle").textContent = "Переказ " + LABELS[selected];
     if (selected || pending) $("transferChoose").hidden = true;
+    $("contactAdd").hidden = menu !== "add";
+    $("contactView").hidden = menu !== "view";
+    const alreadySaved = contactsOf().some((contact) => draft && contact.cardNumber === draft.cardNumber);
+    $("transferAddContact").hidden = !draft || alreadySaved || contactsOf().length >= CONTACT_LIMIT;
   }
 
   function open(currency) {
     if (!accounts[currency] || pending) return;
     selected = currency;
     draft = null;
+    selectedContact = null;
     $("transferForm").reset();
     say("");
-    contactAddClose();
+    closeMenu();
     renderContacts();
     loadContacts();
     show();
@@ -81,13 +90,22 @@
   function close() {
     selected = null;
     draft = null;
-    contactAddClose();
+    selectedContact = null;
+    closeMenu();
+    renderContacts();
     show();
   }
 
-  // Saved recipients (контакти): a row of avatars above the form. A contact is shown only for the currency of the open form.
+  // Saved recipients (контакти) of the open card: a swipe row above the form. Swiping to a contact fills in its card
+  // number, as swiping to a card does in the bank; tapping it opens its menu (card number and "Видалити").
+  // "+" in the row adds a recipient by card number; "+" on the confirmation step adds the recipient of that transfer,
+  // with the card number and nickname already filled in. The nickname can be changed in both cases.
   const formatCard = (value) => String(value || "").replace(/(\d{4})(?=\d)/g, "$1 ");
   const initial = (nickname) => (Array.from(String(nickname || "").trim())[0] || "?").toUpperCase();
+
+  function contactsOf() {
+    return contacts.filter((contact) => contact.currency === selected);
+  }
 
   function renderContacts() {
     const row = $("transferContacts");
@@ -95,13 +113,12 @@
       row.replaceChildren();
       return;
     }
-    const shown = contacts.filter((contact) => contact.currency === selected).map((contact) => {
-      const wrap = doc.createElement("div");
-      wrap.className = "contact";
-      const pick = doc.createElement("button");
-      pick.type = "button";
-      pick.className = "contact-pick";
-      pick.title = "Підставити номер картки";
+    const mine = contactsOf();
+    const chips = mine.map((contact) => {
+      const chip = doc.createElement("button");
+      chip.type = "button";
+      chip.className = "contact";
+      chip.dataset.card = contact.cardNumber;
       const avatar = doc.createElement("span");
       avatar.className = "contact-avatar";
       avatar.setAttribute("aria-hidden", "true");
@@ -109,48 +126,87 @@
       const name = doc.createElement("span");
       name.className = "contact-name";
       name.textContent = contact.nickname;
-      pick.append(avatar, name);
-      pick.addEventListener("click", () => { $("transferCard").value = formatCard(contact.cardNumber); say(""); });
-      const remove = doc.createElement("button");
-      remove.type = "button";
-      remove.className = "contact-remove";
-      remove.textContent = "×";
-      remove.setAttribute("aria-label", "Видалити контакт " + contact.nickname);
-      remove.addEventListener("click", () => removeContact(contact));
-      wrap.append(pick, remove);
-      return wrap;
+      chip.append(avatar, name);
+      chip.addEventListener("click", () => openView(contact));
+      return chip;
     });
-    const add = doc.createElement("button");
-    add.type = "button";
-    add.className = "contact-pick contact-add-chip";
-    const plus = doc.createElement("span");
-    plus.className = "contact-avatar";
-    plus.setAttribute("aria-hidden", "true");
-    plus.textContent = "+";
-    const label = doc.createElement("span");
-    label.className = "contact-name";
-    label.textContent = "Додати";
-    add.append(plus, label);
-    add.addEventListener("click", () => contactAddOpen());
-    const addWrap = doc.createElement("div");
-    addWrap.className = "contact";
-    addWrap.append(add);
-    row.replaceChildren(...shown, addWrap);
+    if (mine.length < CONTACT_LIMIT) {
+      const add = doc.createElement("button");
+      add.type = "button";
+      add.className = "contact contact-add-chip";
+      const plus = doc.createElement("span");
+      plus.className = "contact-avatar";
+      plus.setAttribute("aria-hidden", "true");
+      plus.textContent = "+";
+      const label = doc.createElement("span");
+      label.className = "contact-name";
+      label.textContent = "Додати";
+      add.append(plus, label);
+      add.addEventListener("click", () => openAdd("", ""));
+      chips.push(add);
+    }
+    row.replaceChildren(...chips);
+    markSelectedContact();
+  }
+
+  function markSelectedContact() {
+    Array.from($("transferContacts").children).forEach((chip) => {
+      chip.classList.toggle("is-selected", Boolean(selectedContact) && chip.dataset.card === selectedContact.cardNumber);
+    });
+  }
+
+  // The contact in the middle of the row.
+  function centredContact() {
+    const row = $("transferContacts");
+    const middle = row.getBoundingClientRect().left + row.clientWidth / 2;
+    let best = null;
+    Array.from(row.children).forEach((chip) => {
+      if (!chip.dataset.card) return;
+      const box = chip.getBoundingClientRect();
+      const distance = Math.abs(box.left + box.width / 2 - middle);
+      if (!best || distance < best.distance) best = { distance, card: chip.dataset.card };
+    });
+    return best ? contactsOf().find((contact) => contact.cardNumber === best.card) || null : null;
+  }
+
+  function followContactSwipe() {
+    if (!selected || draft || pending) return;
+    const centred = centredContact();
+    if (!centred || (selectedContact && selectedContact.cardNumber === centred.cardNumber)) return;
+    selectedContact = centred;
+    $("transferCard").value = formatCard(centred.cardNumber);
+    say("");
+    markSelectedContact();
+  }
+
+  function closeMenu() {
+    menu = null;
+    viewing = null;
+    $("contactCard").value = "";
+    $("contactName").value = "";
+    $("contactViewMessage").textContent = "";
+    contactSay("");
+    show();
   }
 
   function contactSay(text) { $("contactMessage").textContent = text || ""; }
 
-  function contactAddOpen() {
-    $("contactCard").value = "";
+  function openAdd(cardNumber, nickname) {
+    menu = "add";
+    viewing = null;
+    $("contactCard").value = formatCard(cardNumber);
+    $("contactName").value = nickname || "";
     contactSay("");
-    $("contactAdd").hidden = false;
-    $("contactCard").focus();
+    show();
   }
 
-  function contactAddClose() {
-    $("contactAdd").hidden = true;
-    $("contactCard").value = "";
-    contactSay("");
+  function openView(contact) {
+    menu = "view";
+    viewing = contact;
+    $("contactViewName").textContent = contact.nickname;
+    $("contactViewCard").textContent = formatCard(contact.cardNumber);
+    $("contactViewMessage").textContent = "";
+    show();
   }
 
   async function loadContacts() {
@@ -166,20 +222,28 @@
     }
   }
 
+  function applyContacts(data) {
+    contacts = Array.isArray(data.items) ? data.items : [];
+    renderContacts();
+  }
+
   async function saveContact() {
     if (busy || !functions) return;
     const cardNumber = $("contactCard").value.replace(/\s+/g, "");
+    const alias = $("contactName").value.trim();
     busy = true;
-    contactSay("Перевіряємо…");
+    contactSay("Зберігаємо…");
     const mine = session;
     try {
-      const data = await call({ action: "addContact", cardNumber });
+      const data = await call({ action: "addContact", cardNumber, alias });
       if (mine !== session) return;
-      contacts = Array.isArray(data.items) ? data.items : [];
-      const added = contacts.find((contact) => contact.cardNumber === cardNumber);
-      contactAddClose();
-      renderContacts();
-      if (added) say("Контакт «" + added.nickname + "» додано" + (added.currency === selected ? "." : ". Він з’явиться у переказах у валюті " + LABELS[added.currency] + "."));
+      applyContacts(data);
+      const saved = contacts.find((contact) => contact.cardNumber === cardNumber);
+      closeMenu();
+      if (saved) {
+        const elsewhere = saved.currency === selected ? "" : " Він з’явиться у переказах у валюті " + LABELS[saved.currency] + ".";
+        say("Контакт «" + saved.nickname + "» збережено." + elsewhere);
+      }
     } catch (error) {
       if (mine === session) contactSay(errorText(error));
     } finally {
@@ -187,17 +251,20 @@
     }
   }
 
-  async function removeContact(contact) {
-    if (busy || !functions) return;
+  async function deleteViewed() {
+    if (busy || !functions || !viewing) return;
     busy = true;
+    const target = viewing;
     const mine = session;
     try {
-      const data = await call({ action: "removeContact", cardNumber: contact.cardNumber });
+      const data = await call({ action: "removeContact", cardNumber: target.cardNumber });
       if (mine !== session) return;
-      contacts = Array.isArray(data.items) ? data.items : [];
-      renderContacts();
+      if (selectedContact && selectedContact.cardNumber === target.cardNumber) selectedContact = null;
+      applyContacts(data);
+      closeMenu();
+      say("Контакт «" + target.nickname + "» видалено.");
     } catch (error) {
-      if (mine === session) say(errorText(error));
+      if (mine === session) $("contactViewMessage").textContent = errorText(error);
     } finally {
       busy = false;
     }
@@ -217,7 +284,7 @@
     try {
       const quoted = await call({ action: "quote", ...input });
       if (mine !== session || input.currency !== selected) return;
-      draft = { ...input, fee: quoted.fee, opId: opId() };
+      draft = { ...input, fee: quoted.fee, opId: opId(), nickname: quoted.nickname };
       const label = " " + LABELS[input.currency];
       $("transferRecipient").textContent = quoted.nickname;
       $("transferSum").textContent = money(quoted.amount) + label;
@@ -236,6 +303,7 @@
     pending = item;
     selected = null;
     draft = null;
+    closeMenu();
     clearInterval(timer);
     const tick = () => {
       const left = Math.max(0, Math.ceil((pending.deadline - Date.now()) / 1000));
@@ -348,7 +416,8 @@
     say("");
     extraItems = [];
     contacts = [];
-    contactAddClose();
+    selectedContact = null;
+    closeMenu();
     renderContacts();
     renderHistory([]);
     show();
@@ -384,9 +453,11 @@
   });
   $("transferForm").addEventListener("submit", check);
   $("contactSave").addEventListener("click", saveContact);
-  $("contactAddClose").addEventListener("click", contactAddClose);
-  // Enter in the contact field must not submit the transfer form that contains it.
-  $("contactCard").addEventListener("keydown", (event) => { if (event.key === "Enter") { event.preventDefault(); saveContact(); } });
+  $("contactAddClose").addEventListener("click", closeMenu);
+  $("contactViewClose").addEventListener("click", closeMenu);
+  $("contactDelete").addEventListener("click", deleteViewed);
+  $("transferAddContact").addEventListener("click", () => { if (draft) openAdd(draft.cardNumber, draft.nickname); });
+  $("transferContacts").addEventListener("scroll", followContactSwipe, { passive: true });
   $("bankSettingsButton").addEventListener("click", () => {
     const panel = $("bankSettings");
     panel.hidden = !panel.hidden;

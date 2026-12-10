@@ -238,12 +238,7 @@
         </div>
         <form class="transfer-box" id="transferForm" autocomplete="off" hidden>
           <h3 id="transferTitle">Переказ</h3>
-          <div class="contact-row" id="transferContacts" hidden></div>
-          <div class="contact-add" id="contactAdd" hidden>
-            <label>Номер картки контакту<input id="contactCard" inputmode="numeric" maxlength="19" autocomplete="off"></label>
-            <p class="small-note" id="contactMessage" role="status" aria-live="polite"></p>
-            <div class="transfer-actions"><button type="button" class="primary-button" id="contactSave">Додати контакт</button><button type="button" class="secondary-button" id="contactAddClose">Закрити</button></div>
-          </div>
+          <div class="contact-row" id="transferContacts"></div>
           <label>Номер картки отримувача<input id="transferCard" inputmode="numeric" maxlength="19" required></label>
           <label>Сума<input id="transferAmount" inputmode="decimal" required></label>
           <div class="transfer-actions"><button type="submit" class="primary-button">Далі</button><button type="button" class="secondary-button" id="transferFormClose">Закрити</button></div>
@@ -255,7 +250,20 @@
             <dt>Комісія</dt><dd id="transferFee"></dd>
             <dt>Отримає</dt><dd id="transferReceive"></dd>
           </dl>
-          <div class="transfer-actions"><button type="button" class="primary-button" id="transferSubmit">Підтвердити</button><button type="button" class="secondary-button" id="transferBack">Назад</button></div>
+          <div class="transfer-actions"><button type="button" class="primary-button" id="transferSubmit">Підтвердити</button><button type="button" class="secondary-button" id="transferBack">Назад</button><button type="button" class="icon-button contact-plus" id="transferAddContact" aria-label="Додати отримувача в контакти" hidden>+</button></div>
+        </div>
+        <div class="transfer-box contact-menu" id="contactAdd" hidden>
+          <h3>Новий контакт</h3>
+          <label>Номер картки<input id="contactCard" inputmode="numeric" maxlength="19" autocomplete="off"></label>
+          <label>Нікнейм у контактах<input id="contactName" maxlength="20" autocomplete="off" placeholder="Як у грі"></label>
+          <p class="small-note" id="contactMessage" role="status" aria-live="polite"></p>
+          <div class="transfer-actions"><button type="button" class="primary-button" id="contactSave">Зберегти</button><button type="button" class="secondary-button" id="contactAddClose">Закрити</button></div>
+        </div>
+        <div class="transfer-box contact-menu" id="contactView" hidden>
+          <h3 id="contactViewName"></h3>
+          <dl><dt>Номер картки</dt><dd id="contactViewCard"></dd></dl>
+          <p class="small-note" id="contactViewMessage" role="status" aria-live="polite"></p>
+          <div class="transfer-actions"><button type="button" class="danger-button" id="contactDelete">Видалити контакт</button><button type="button" class="secondary-button" id="contactViewClose">Закрити</button></div>
         </div>
         <div class="transfer-box" id="transferPending" hidden>
           <p id="transferCountdown"></p>
