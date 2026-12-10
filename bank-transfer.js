@@ -98,6 +98,7 @@
 
   // Saved recipients (контакти) of the open card: a swipe row above the form. Swiping to a contact fills in its card
   // number, as swiping to a card does in the bank; tapping it opens its menu (card number and "Видалити").
+  // Each card has contacts of its own currency only (the server refuses a card of another currency); nicknames may repeat.
   // "+" in the row adds a recipient by card number; "+" on the confirmation step adds the recipient of that transfer,
   // with the card number and nickname already filled in. The nickname can be changed in both cases.
   const formatCard = (value) => String(value || "").replace(/(\d{4})(?=\d)/g, "$1 ");
@@ -235,15 +236,12 @@
     contactSay("Зберігаємо…");
     const mine = session;
     try {
-      const data = await call({ action: "addContact", cardNumber, alias });
+      const data = await call({ action: "addContact", cardNumber, alias, currency: selected });
       if (mine !== session) return;
       applyContacts(data);
       const saved = contacts.find((contact) => contact.cardNumber === cardNumber);
       closeMenu();
-      if (saved) {
-        const elsewhere = saved.currency === selected ? "" : " Він з’явиться у переказах у валюті " + LABELS[saved.currency] + ".";
-        say("Контакт «" + saved.nickname + "» збережено." + elsewhere);
-      }
+      if (saved) say("Контакт «" + saved.nickname + "» збережено.");
     } catch (error) {
       if (mine === session) contactSay(errorText(error));
     } finally {

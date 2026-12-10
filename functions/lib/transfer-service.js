@@ -196,6 +196,9 @@ function createService(db, FieldValue) {
   // Saved recipients ("контакти"): bankContacts/{uid} = { list: [{ cardNumber, currency, alias }] }, closed to the browser.
   // The card number and the nickname the player gave it (alias) are stored; the owner is read from the card again on
   // every list, so a card that no longer exists drops out. The limit is per card (currency account).
+  // Each card keeps contacts of its own currency only: addContact names the open card's currency and a card of another
+  // currency is refused. Nicknames need not be unique: one player has a card per currency, and two saved cards may
+  // carry the same nickname; a contact is identified by its card number.
   const ALIAS_MAX = 20;
   const contactsRef = (uid) => db.collection("bankContacts").doc(uid);
 
@@ -220,12 +223,15 @@ function createService(db, FieldValue) {
     await countLookup(uid);
     const cardNumber = String(input.cardNumber || "").replace(/\s+/g, "");
     if (!bank.isValidCardNumber(cardNumber)) fail("invalid-argument", "Перевір номер картки (16 цифр).");
+    const forCurrency = String(input.currency || "");
+    if (!rules.RULES[forCurrency]) fail("invalid-argument", "Невідома валюта картки.");
     const alias = String(input.alias || "").replace(/\s+/g, " ").trim();
     if (alias.length > ALIAS_MAX) fail("invalid-argument", "Нікнейм у контактах — до " + ALIAS_MAX + " символів.");
     const card = await db.collection("cardNumbers").doc(cardNumber).get();
     if (!card.exists) fail("not-found", "Картку з таким номером не знайдено.");
     const { uid: to, currency } = card.data();
     if (to === uid) fail("failed-precondition", "Не можна додати власну картку.");
+    if (currency !== forCurrency) fail("failed-precondition", "Це картка " + (rules.RULES[currency] ? rules.RULES[currency].label : "іншої валюти") + ". У контакти картки " + rules.RULES[forCurrency].label + " можна додати лише картку " + rules.RULES[forCurrency].label + ".");
     const recipient = await player(to).get();
     if (!recipient.exists) fail("not-found", "Картку з таким номером не знайдено.");
     const name = alias || nameOf(recipient.data());
