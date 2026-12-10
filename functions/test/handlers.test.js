@@ -203,10 +203,10 @@ test("a callable works when firebase-functions already created its own named app
   assert.equal(calls.initializeApp, 1);
 });
 
-test("exports exactly the nine deployable functions the workflow publishes, in the region the browser uses", () => {
+test("exports exactly the ten deployable functions the workflow publishes, in the region the browser uses", () => {
   const { exports: fns, calls } = setup();
   const deployable = Object.keys(fns).filter((name) => fns[name].__endpoint).sort();
-  assert.deepEqual(deployable, ["bankDeposit", "bankTransfer", "gameAction", "heartbeat", "hourlyPodium", "initPlayer", "marketClock", "marketTick", "openBankAccount"]);
+  assert.deepEqual(deployable, ["bankDeposit", "bankTransfer", "deleteAccount", "gameAction", "heartbeat", "hourlyPodium", "initPlayer", "marketClock", "marketTick", "openBankAccount"]);
   const region = /app\.functions\("([a-z0-9-]+)"\)/.exec(read("firebase-config.js"))[1];
   assert.equal(calls.globalOptions.region, region, "functions region == region in firebase-config.js");
 });
@@ -215,7 +215,7 @@ test("every function the browser calls exists, and every action type it sends is
   const { exports: fns } = setup();
   const source = read("game.js") + "\n" + read("bank.js") + "\n" + read("bank-transfer.js") + "\n" + read("bank-deposit.js");
   const called = [...new Set([...source.matchAll(/httpsCallable\("([A-Za-z]+)"\)/g)].map((match) => match[1]))].sort();
-  assert.deepEqual(called, ["bankDeposit", "bankTransfer", "gameAction", "heartbeat", "initPlayer", "openBankAccount"]);
+  assert.deepEqual(called, ["bankDeposit", "bankTransfer", "deleteAccount", "gameAction", "heartbeat", "initPlayer", "openBankAccount"]);
   for (const name of called) assert.equal(typeof fns[name], "function", name);
   const sent = [...new Set([...read("game.js").matchAll(/serverAction\("([A-Za-z]+)"/g)].map((match) => match[1]))].sort();
   assert.deepEqual(sent, [...engine.ACTION_TYPES].sort(), "the browser uses every server action and nothing else");
@@ -223,7 +223,7 @@ test("every function the browser calls exists, and every action type it sends is
 
 test("every function refuses a caller who is not signed in", async () => {
   const { exports: fns } = setup();
-  for (const name of ["initPlayer", "gameAction", "heartbeat", "openBankAccount", "marketTick", "bankTransfer", "bankDeposit"]) {
+  for (const name of ["initPlayer", "gameAction", "heartbeat", "openBankAccount", "marketTick", "bankTransfer", "bankDeposit", "deleteAccount"]) {
     await rejects(fns[name]({ data: {} }), "unauthenticated");
   }
 });

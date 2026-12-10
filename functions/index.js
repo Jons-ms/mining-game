@@ -243,6 +243,46 @@ exports.heartbeat = onCall(async (request) => {
   }
 });
 
+// Permanent account deletion (Information page). Removes the player save, the reserved nickname, the bank accounts and
+// their card numbers, deposits and contacts, and finally the sign-in account itself. Irreversible by design.
+// The browser must send { confirm: true }; the uid always comes from the verified token, never from the request body.
+exports.deleteAccount = onCall(async (request) => {
+  const uid = requireUid(request);
+  if (!request.data || request.data.confirm !== true) {
+    throw new HttpsError("failed-precondition", "Потрібне підтвердження видалення.");
+  }
+  try {
+    const db = getDb();
+    const playerRef = db.collection(PLAYERS).doc(uid);
+    const player = await playerRef.get();
+    const batch = db.batch();
+    if (player.exists) {
+      const name = player.data().playerName;
+      if (name && !isDefaultName(name)) {
+        const owner = await nameRef(name).get();
+        if (owner.exists && owner.data().uid === uid) batch.delete(nameRef(name));
+      }
+      batch.delete(playerRef);
+    }
+    for (const currency of Object.keys(bank.CURRENCIES)) {
+      const accountRef = db.collection("bankAccounts").doc(bank.accountId(uid, currency));
+      const account = await accountRef.get();
+      if (account.exists) {
+        if (account.data().cardNumber) batch.delete(db.collection("cardNumbers").doc(account.data().cardNumber));
+        batch.delete(accountRef);
+      }
+    }
+    batch.delete(db.collection("bankDeposits").doc(uid));
+    batch.delete(db.collection("bankContacts").doc(uid));
+    await batch.commit();
+    if (!getApps().some((app) => app.name === "[DEFAULT]")) initializeApp();
+    await require("firebase-admin/auth").getAuth().deleteUser(uid);
+    return { deleted: true };
+  } catch (error) {
+    throw wrap(error);
+  }
+});
+
 // CRYP BANK: the server opens the account and picks a unique 16-digit number. One account per player and
 // currency (the document id), idempotent: a repeated call returns the existing card and creates nothing.
 const MAX_CARD_ATTEMPTS = 8;
