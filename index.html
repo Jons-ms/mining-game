@@ -376,6 +376,25 @@
           <article class="profile-stat blue-profile-stat"><span>Швидкість майнінгу Blue</span><strong id="infoBlueRate">0.000 Blue/с</strong></article>
           <article class="profile-stat blue-profile-stat"><span>Курс Blue</span><strong id="infoBluePrice">4,25 ₴</strong></article>
         </div>
+        <div class="danger-zone">
+          <button type="button" class="danger-button" id="deleteAccountMenuButton" aria-expanded="false" aria-controls="deleteAccountPanel">Видалити акаунт</button>
+          <div id="deleteAccountPanel" hidden>
+            <h3>Остаточне видалення акаунта</h3>
+            <p class="profile-label">Уважно прочитай, перш ніж продовжити:</p>
+            <ul class="danger-list">
+              <li>Буде безповоротно видалено твій акаунт, нікнейм і весь ігровий прогрес: баланс, CRYP і Blue, відеокарти та інвентар.</li>
+              <li>Будуть закриті всі банківські картки, вклади й збережені контакти, а гроші на них зникнуть.</li>
+              <li>Нікнейм стане вільним, і його зможе зайняти хтось інший.</li>
+              <li>Відновити акаунт або дані після видалення неможливо.</li>
+            </ul>
+            <label class="danger-confirm"><input type="checkbox" id="deleteAccountConfirm"> Я прочитав(ла) усе вище й розумію, що акаунт буде видалено назавжди.</label>
+            <div class="password-actions">
+              <button type="button" class="danger-button" id="deleteAccountFinalButton" disabled>Остаточно видалити акаунт</button>
+              <button type="button" class="secondary-button" id="deleteAccountCancelButton">Скасувати</button>
+            </div>
+            <p class="profile-label" id="deleteAccountMessage" role="status"></p>
+          </div>
+        </div>
       </section>
     </section>
     <footer><span id="saveStatus">Збереження на цьому пристрої</span></footer>

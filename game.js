@@ -1255,6 +1255,53 @@
       });
     }
 
+    // Permanent account deletion: the player must open the warning, tick the box and press the final button.
+    const deleteMenuButton = $("deleteAccountMenuButton");
+    if (deleteMenuButton) {
+      const panel = $("deleteAccountPanel");
+      const confirmBox = $("deleteAccountConfirm");
+      const finalButton = $("deleteAccountFinalButton");
+      const cancelButton = $("deleteAccountCancelButton");
+      const message = $("deleteAccountMessage");
+      const closePanel = () => {
+        panel.hidden = true;
+        confirmBox.checked = false;
+        finalButton.disabled = true;
+        message.textContent = "";
+        deleteMenuButton.setAttribute("aria-expanded", "false");
+      };
+      deleteMenuButton.addEventListener("click", () => {
+        if (panel.hidden) {
+          panel.hidden = false;
+          deleteMenuButton.setAttribute("aria-expanded", "true");
+        } else closePanel();
+      });
+      cancelButton.addEventListener("click", closePanel);
+      confirmBox.addEventListener("change", () => { finalButton.disabled = !confirmBox.checked; });
+      finalButton.addEventListener("click", async () => {
+        if (!confirmBox.checked || !firebase.functions) return;
+        finalButton.disabled = true;
+        confirmBox.disabled = true;
+        message.textContent = "Видаляємо акаунт…";
+        try {
+          await firebase.functions.httpsCallable("deleteAccount")({ confirm: true });
+          sessionPassword = null;
+          try {
+            const user = auth.currentUser;
+            if (user) window.localStorage.removeItem(PASSWORD_KEY + user.uid);
+          } catch (storageError) { /* storage blocked */ }
+          closePanel();
+          try { await auth.signOut(); } catch (signOutError) { /* the account is already gone */ }
+          showToast("Акаунт видалено назавжди.");
+        } catch (error) {
+          console.error(error);
+          message.textContent = "Не вдалося видалити акаунт. Спробуй ще раз.";
+          confirmBox.disabled = false;
+          finalButton.disabled = !confirmBox.checked;
+        }
+      });
+    }
+
     // The nickname typed at registration. updateProfile may not be finished when this callback runs, so the
     // name is also taken from the pending registration and from the login e-mail (nickname@players...).
     function wishedName(user) {
