@@ -482,6 +482,7 @@ footer { color: #69758b; font-size: 10px; margin-top: 22px; justify-content: fle
 /* CRYP BANK: settings button, saved recipients (контакти) with a swipe row, and their menus. */
 .icon-button { display: grid; place-items: center; flex: none; width: 40px; height: 40px; padding: 0; border-radius: 50%; border: 1px solid rgba(255, 255, 255, .15); background: var(--panel-soft); color: var(--text); font: inherit; font-size: 22px; font-weight: 700; cursor: pointer; }
 .icon-button svg { width: 20px; height: 20px; }
+#page-bank .section-heading { align-items: center; } /* the title stays level with the round settings button on phones too */
 .icon-button[hidden], .contact-menu[hidden], #bankSettings[hidden], #transferContacts[hidden] { display: none; }
 .contact-row { display: flex; gap: 12px; min-width: 0; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; padding: 6px calc(50% - 33px) 4px; }
 .contact-row::-webkit-scrollbar { display: none; }
