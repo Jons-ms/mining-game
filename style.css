@@ -483,7 +483,7 @@ footer { color: #69758b; font-size: 10px; margin-top: 22px; justify-content: fle
 .icon-button { display: grid; place-items: center; flex: none; width: 40px; height: 40px; padding: 0; border-radius: 50%; border: 1px solid rgba(255, 255, 255, .15); background: var(--panel-soft); color: var(--text); font: inherit; font-size: 22px; font-weight: 700; cursor: pointer; }
 .icon-button svg { width: 20px; height: 20px; }
 #page-bank .section-heading { align-items: center; } /* the title stays level with the round settings button on phones too */
-.icon-button[hidden], .contact-menu[hidden], #bankSettings[hidden], #transferContacts[hidden] { display: none; }
+.icon-button[hidden], .contact-menu[hidden], #bankSettings[hidden], #transferContacts[hidden], #settingsContactsEmpty[hidden] { display: none; }
 .contact-row { display: flex; gap: 12px; min-width: 0; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; padding: 6px calc(50% - 33px) 4px; }
 .contact-row::-webkit-scrollbar { display: none; }
 .contact { flex: none; display: grid; justify-items: center; gap: 6px; width: 66px; padding: 0; border: 0; background: none; color: var(--text); font: inherit; font-size: 12px; cursor: pointer; scroll-snap-align: center; }
@@ -498,6 +498,12 @@ footer { color: #69758b; font-size: 10px; margin-top: 22px; justify-content: fle
 .contact-menu dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; margin: 0; }
 .contact-menu dt { color: var(--muted); }
 .contact-menu dd { margin: 0; text-align: right; font-weight: 700; overflow-wrap: anywhere; }
+.settings-subtitle { margin: 4px 0 0; font-size: 14px; color: var(--muted); }
+.settings-contacts { display: grid; gap: 10px; }
+.settings-contacts h5 { margin: 0 0 2px; font-size: 13px; }
+.settings-contacts li > span { display: grid; gap: 2px; min-width: 0; }
+.settings-contacts .contact-card-number { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.settings-contacts .danger-button { flex: none; padding: 7px 10px; font-size: 12px; }
 
 .danger-zone { margin-top:22px; padding-top:16px; border-top:1px solid var(--border); display:grid; gap:10px; }
 .danger-zone h3 { margin:6px 0 0; color:#ff6b6b; }
