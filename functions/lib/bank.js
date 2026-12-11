@@ -4,6 +4,10 @@ const crypto = require("node:crypto");
 
 const CURRENCIES = { uah: "9001", cryp: "9002", blue: "9003" };
 
+// A new player has only the UAH card. The CRYP and Blue cards are bought: the price is taken from the player's own
+// balance in that currency, in the same transaction that opens the account (openBankAccount).
+const CARD_PRICES = { cryp: { balanceKey: "cryp", amount: 10000 }, blue: { balanceKey: "blue", amount: 1000 } };
+
 function luhnCheckDigit(payload) {
   let sum = 0;
   for (let index = 0; index < payload.length; index += 1) {
@@ -32,4 +36,4 @@ function generateCardNumber(currency, randomDigit = () => crypto.randomInt(10)) 
 
 const accountId = (uid, currency) => uid + "_" + currency;
 
-module.exports = { CURRENCIES, luhnCheckDigit, isValidCardNumber, generateCardNumber, accountId };
+module.exports = { CURRENCIES, CARD_PRICES, luhnCheckDigit, isValidCardNumber, generateCardNumber, accountId };

@@ -43,6 +43,7 @@ const dep = (u, action, d = {}) => call(u, "bankDeposit", { action, ...d });
 
   let r = await tryCall(A, "bankDeposit", { action: "open", currency: "uah", term: "d1", amount: 100, opId: op() });
   check(!r.ok && r.code === "FAILED_PRECONDITION", "open without a bank account is refused", r.message);
+  await db.collection("players").doc(A.uid).set({ cryp: 10100, blue: 1050 }, { merge: true }); // the CRYP and Blue cards are bought
   for (const c of ["uah", "cryp", "blue"]) await call(A, "openBankAccount", { currency: c });
 
   const id1 = op();

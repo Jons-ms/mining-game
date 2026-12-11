@@ -156,6 +156,28 @@ test('opening an account stores it in Firestore and shows the existing balance u
   assert.equal(document.getElementById('bankCards').children.filter((card) => card.className.includes('bank-card-empty')).length, 2);
 });
 
+test('the CRYP and Blue cards are closed and show their price; the buy button needs enough of that currency', async () => {
+  const db = makeDb();
+  const { bank, document } = startBank(db);
+  bank.setBalances({ cash: 490, cryp: 9999, blue: 1000 });
+  await flush();
+  const buttons = () => {
+    const found = [];
+    const walkNode = (node) => { if (node.tag === 'button') found.push(node); (node.children || []).forEach(walkNode); };
+    walkNode(document.getElementById('bankCards'));
+    return found;
+  };
+  const [uah, cryp, blue] = buttons();
+  assert.equal(uah.textContent, 'Відкрити рахунок UAH');
+  assert.equal(uah.disabled, false);
+  assert.equal(cryp.textContent, 'Придбати за ' + Bank.formatBalance('cryp', 10000));
+  assert.equal(cryp.disabled, true, '9999 CRYP is not enough');
+  assert.equal(blue.textContent, 'Придбати за ' + Bank.formatBalance('blue', 1000));
+  assert.equal(blue.disabled, false, 'exactly 1000 Blue is enough');
+  bank.setBalances({ cash: 490, cryp: 10000, blue: 1000 });
+  assert.equal(buttons()[1].disabled, false);
+});
+
 test('one account per currency: a second opening is refused and nothing is written', async () => {
   const db = makeDb();
   const { bank, functions } = startBank(db);

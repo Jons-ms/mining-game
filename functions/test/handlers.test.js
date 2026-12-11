@@ -388,6 +388,8 @@ test("openBankAccount: the server opens one account per currency with a valid ca
   assert.deepEqual(ids, ["blue", "cryp", "uah"], "the browser and the server know the same currencies");
 
   const prefixes = { uah: "9001", cryp: "9002", blue: "9003" };
+  await fns.initPlayer(as("u1"));
+  db.put("players/u1", { ...db.read("players/u1"), cash: 490, cryp: 10000, blue: 1000 });
   for (const currency of ids) {
     const opened = await fns.openBankAccount(as("u1", { currency }));
     assert.deepEqual(Object.keys(opened).sort(), ["cardNumber", "created", "currency"]);
@@ -408,7 +410,37 @@ test("openBankAccount: the server opens one account per currency with a valid ca
   }
   await rejects(fns.openBankAccount(as("u1", { currency: "euro" })), "invalid-argument");
   await rejects(fns.openBankAccount(as("u1", {})), "invalid-argument");
-  assert.equal(db.read("players/u1"), undefined, "opening an account never touches a game state");
+  const paid = db.read("players/u1");
+  assert.equal(paid.cryp, 0, "the CRYP card cost 10000 CRYP, once");
+  assert.equal(paid.blue, 0, "the Blue card cost 1000 Blue, once");
+  assert.equal(paid.cash, 490, "the UAH card is free");
+});
+
+test("openBankAccount: a new player gets only the free UAH card; CRYP and Blue cards are bought", async () => {
+  const { db, exports: fns } = setup();
+  await rejects(fns.openBankAccount(as("u1", { currency: "cryp" })), "failed-precondition"); // no player yet
+  assert.equal(db.read("players/u1"), undefined, "nothing is written when the card is refused");
+  await fns.initPlayer(as("u1"));
+
+  const uah = await fns.openBankAccount(as("u1", { currency: "uah" }));
+  assert.equal(uah.created, true);
+  const start = db.read("players/u1");
+
+  db.put("players/u1", { ...start, cryp: 9999.999, blue: 999.9999 });
+  await rejects(fns.openBankAccount(as("u1", { currency: "cryp" })), "failed-precondition");
+  await rejects(fns.openBankAccount(as("u1", { currency: "blue" })), "failed-precondition");
+  assert.equal(db.read(`bankAccounts/${CrypBank.accountDocId("u1", "cryp")}`), undefined);
+  assert.equal(db.read(`bankAccounts/${CrypBank.accountDocId("u1", "blue")}`), undefined);
+  assert.equal(db.read("players/u1").cryp, 9999.999, "a refused purchase takes nothing");
+
+  db.put("players/u1", { ...start, cryp: 10500, blue: 1200 });
+  const cryp = await fns.openBankAccount(as("u1", { currency: "cryp" }));
+  assert.equal(cryp.created, true);
+  assert.equal(db.read("players/u1").cryp, 500);
+  assert.equal(db.read("players/u1").blue, 1200, "buying one card never touches the other balance");
+  const again = await fns.openBankAccount(as("u1", { currency: "cryp" }));
+  assert.equal(again.created, false);
+  assert.equal(db.read("players/u1").cryp, 500, "asking again is not charged again");
 });
 
 test("marketTick: creates missing rate documents at their start values; an early repeat writes nothing", async () => {
@@ -727,10 +759,12 @@ async function twoPlayers() {
   const cards = {};
   for (const uid of ["u1", "u2"]) {
     await fns.initPlayer(as(uid, { name: uid === "u1" ? "Ann" : "Bob" }));
-    db.put("players/" + uid, { ...db.read("players/" + uid), cash: 200000, cryp: 20000, blue: 5000 });
+    // The CRYP and Blue cards are bought: give the players enough to pay, then set the balances the tests expect.
+    db.put("players/" + uid, { ...db.read("players/" + uid), cash: 200000, cryp: 30000, blue: 6000 });
     for (const currency of ["uah", "cryp", "blue"]) {
       cards[uid + currency] = (await fns.openBankAccount(as(uid, { currency }))).cardNumber;
     }
+    db.put("players/" + uid, { ...db.read("players/" + uid), cash: 200000, cryp: 20000, blue: 5000 });
   }
   const call = (uid, action, data = {}) => fns.bankTransfer(as(uid, { action, ...data }));
   const send = async (currency, amount, extra = {}) => {
