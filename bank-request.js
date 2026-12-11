@@ -248,7 +248,7 @@
     const centred = centredCurrency();
     const opened = Object.keys(LABELS).filter((currency) => accounts[currency]);
     $("requestSwipeButton").hidden = !functions || !accounts[centred] || Boolean(form);
-    $("requestSwipeLabel").textContent = "Попросити " + (LABELS[centred] || "");
+    $("requestSwipeLabel").textContent = "Попросити " + (centred === "uah" ? "гривні" : LABELS[centred] || "");
     $("requestOpenButton").hidden = !functions || !opened.length || Boolean(form);
     if (form) $("requestChoose").hidden = true;
     $("requestForm").hidden = !form || Boolean(draft);
