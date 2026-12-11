@@ -657,7 +657,8 @@ test('the Podium shows the hourly server snapshot and is not rebuilt when nothin
   const rows = elements.get('podiumRows').children;
   assert.equal(rows.length, 2);
   assert.equal(rows[0].children[1].textContent, 'Miner');
-  assert.equal(rows[0].children[3].textContent, '111,00 ₴');
+  assert.equal(rows[0].children[2].textContent, '111,00 ₴');
+  assert.equal(rows[0].children.length, 3, 'no hryvnia-balance column');
   const first = rows[0];
   api.renderPodium();
   assert.equal(elements.get('podiumRows').children[0], first, 'unchanged snapshot keeps the same DOM rows');
