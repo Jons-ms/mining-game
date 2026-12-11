@@ -569,7 +569,6 @@
     if (!els.podiumRows) return;
     const entries = podiumEntries.slice(0, 10).map((entry) => ({
       nickname: String(entry.nickname || "Гравець").slice(0, 20),
-      cashBalance: Math.max(0, Number(entry.cashBalance) || 0),
       totalCapital: Math.max(0, Number(entry.totalCapital) || 0)
     }));
 
@@ -577,7 +576,7 @@
       renderPodiumMessage("Рейтинг з’явиться після наступного погодинного оновлення.");
     } else {
       // Rebuild the table only when its visible content changed (render runs every second).
-      const key = "rows:" + JSON.stringify(entries.map((entry) => [entry.nickname, money(entry.cashBalance), money(entry.totalCapital)]));
+      const key = "rows:" + JSON.stringify(entries.map((entry) => [entry.nickname, money(entry.totalCapital)]));
       if (key !== podiumRenderKey) {
         podiumRenderKey = key;
         els.podiumRows.replaceChildren();
@@ -585,13 +584,11 @@
           const row = document.createElement("tr");
           const rank = document.createElement("td");
           const nickname = document.createElement("td");
-          const cash = document.createElement("td");
           const total = document.createElement("td");
           rank.textContent = String(index + 1);
           nickname.textContent = entry.nickname;
-          cash.textContent = money(entry.cashBalance);
           total.textContent = money(entry.totalCapital);
-          row.append(rank, nickname, cash, total);
+          row.append(rank, nickname, total);
           els.podiumRows.appendChild(row);
         });
       }
