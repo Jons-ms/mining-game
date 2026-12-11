@@ -24,8 +24,7 @@
   let busy = false;
   let contacts = []; // saved recipients from the server: { cardNumber, currency, nickname }
   let selectedContact = null; // the contact the swipe row is on; its card number fills the form
-  let menu = null; // null | "add" | "view": which contact menu is open
-  let viewing = null; // contact shown in the "view" menu
+  let menu = null; // null | "add": the "new contact" menu is open
 
   const opId = () => "tr" + Date.now().toString(36) + Array.from(root.crypto.getRandomValues(new Uint32Array(3)), (n) => n.toString(36)).join("").slice(0, 30);
 
@@ -69,7 +68,6 @@
     if (selected) $("transferTitle").textContent = "Переказ " + LABELS[selected];
     if (selected || pending) $("transferChoose").hidden = true;
     $("contactAdd").hidden = menu !== "add";
-    $("contactView").hidden = menu !== "view";
     const alreadySaved = contactsOf().some((contact) => draft && contact.cardNumber === draft.cardNumber);
     $("transferAddContact").hidden = !draft || alreadySaved || contactsOf().length >= CONTACT_LIMIT;
   }
@@ -97,7 +95,7 @@
   }
 
   // Saved recipients (контакти) of the open card: a swipe row above the form. Swiping to a contact fills in its card
-  // number, as swiping to a card does in the bank; tapping it opens its menu (card number and "Видалити").
+  // number, as swiping to a card does in the bank; tapping it does the same. Contacts are deleted in the bank settings.
   // Each card has contacts of its own currency only (the server refuses a card of another currency); nicknames may repeat.
   // "+" in the row adds a recipient by card number; "+" on the confirmation step adds the recipient of that transfer,
   // with the card number and nickname already filled in. The nickname can be changed in both cases.
@@ -128,7 +126,7 @@
       name.className = "contact-name";
       name.textContent = contact.nickname;
       chip.append(avatar, name);
-      chip.addEventListener("click", () => { pickContact(contact); openView(contact); });
+      chip.addEventListener("click", () => pickContact(contact));
       return chip;
     });
     if (mine.length < CONTACT_LIMIT) {
@@ -190,10 +188,8 @@
 
   function closeMenu() {
     menu = null;
-    viewing = null;
     $("contactCard").value = "";
     $("contactName").value = "";
-    $("contactViewMessage").textContent = "";
     contactSay("");
     show();
   }
@@ -202,20 +198,48 @@
 
   function openAdd(cardNumber, nickname) {
     menu = "add";
-    viewing = null;
     $("contactCard").value = formatCard(cardNumber);
     $("contactName").value = nickname || "";
     contactSay("");
     show();
   }
 
-  function openView(contact) {
-    menu = "view";
-    viewing = contact;
-    $("contactViewName").textContent = contact.nickname;
-    $("contactViewCard").textContent = formatCard(contact.cardNumber);
-    $("contactViewMessage").textContent = "";
-    show();
+  // Bank settings: all saved contacts, grouped by card (currency), each with "Видалити". Managing contacts lives here,
+  // so tapping a contact in the transfer form only fills in its card number.
+  function settingsSay(text) { $("settingsMessage").textContent = text || ""; }
+
+  function renderSettings() {
+    const groups = Object.keys(LABELS).map((currency) => {
+      const mine = contacts.filter((contact) => contact.currency === currency);
+      if (!mine.length) return null;
+      const group = doc.createElement("div");
+      const title = doc.createElement("h5");
+      title.textContent = "Картка " + LABELS[currency] + " · " + mine.length + " з " + CONTACT_LIMIT;
+      const list = doc.createElement("ul");
+      list.className = "transfer-history";
+      list.append(...mine.map((contact) => {
+        const row = doc.createElement("li");
+        const info = doc.createElement("span");
+        const name = doc.createElement("strong");
+        name.textContent = contact.nickname;
+        const number = doc.createElement("span");
+        number.className = "contact-card-number";
+        number.textContent = formatCard(contact.cardNumber);
+        info.append(name, number);
+        const remove = doc.createElement("button");
+        remove.type = "button";
+        remove.className = "danger-button";
+        remove.textContent = "Видалити";
+        remove.setAttribute("aria-label", "Видалити контакт " + contact.nickname + " " + formatCard(contact.cardNumber));
+        remove.addEventListener("click", () => deleteContact(contact));
+        row.append(info, remove);
+        return row;
+      }));
+      group.append(title, list);
+      return group;
+    }).filter(Boolean);
+    $("settingsContacts").replaceChildren(...groups);
+    $("settingsContactsEmpty").hidden = groups.length > 0;
   }
 
   async function loadContacts() {
@@ -226,6 +250,7 @@
       if (mine !== session) return;
       contacts = Array.isArray(data.items) ? data.items : [];
       renderContacts();
+      renderSettings();
     } catch (error) {
       console.warn("Контакти не завантажено:", error);
     }
@@ -234,6 +259,7 @@
   function applyContacts(data) {
     contacts = Array.isArray(data.items) ? data.items : [];
     renderContacts();
+    renderSettings();
   }
 
   async function saveContact() {
@@ -257,20 +283,19 @@
     }
   }
 
-  async function deleteViewed() {
-    if (busy || !functions || !viewing) return;
+  async function deleteContact(target) {
+    if (busy || !functions) return;
     busy = true;
-    const target = viewing;
+    settingsSay("Видаляємо…");
     const mine = session;
     try {
       const data = await call({ action: "removeContact", cardNumber: target.cardNumber });
       if (mine !== session) return;
       if (selectedContact && selectedContact.cardNumber === target.cardNumber) selectedContact = null;
       applyContacts(data);
-      closeMenu();
-      say("Контакт «" + target.nickname + "» видалено.");
+      settingsSay("Контакт «" + target.nickname + "» видалено.");
     } catch (error) {
-      if (mine === session) $("contactViewMessage").textContent = errorText(error);
+      if (mine === session) settingsSay(errorText(error));
     } finally {
       busy = false;
     }
@@ -425,6 +450,8 @@
     selectedContact = null;
     closeMenu();
     renderContacts();
+    renderSettings();
+    settingsSay("");
     renderHistory([]);
     show();
   }
@@ -467,14 +494,17 @@
   $("transferForm").addEventListener("submit", check);
   $("contactSave").addEventListener("click", saveContact);
   $("contactAddClose").addEventListener("click", closeMenu);
-  $("contactViewClose").addEventListener("click", closeMenu);
-  $("contactDelete").addEventListener("click", deleteViewed);
   $("transferAddContact").addEventListener("click", () => { if (draft) openAdd(draft.cardNumber, draft.nickname); });
   $("transferContacts").addEventListener("scroll", followContactSwipe, { passive: true });
   $("bankSettingsButton").addEventListener("click", () => {
     const panel = $("bankSettings");
     panel.hidden = !panel.hidden;
     $("bankSettingsButton").setAttribute("aria-expanded", String(!panel.hidden));
+    if (!panel.hidden) {
+      settingsSay("");
+      renderSettings();
+      loadContacts();
+    }
   });
   $("transferFormClose").addEventListener("click", () => { say(""); close(); });
   $("transferBack").addEventListener("click", () => { draft = null; say(""); show(); });
