@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#10131d">
   <title>Майнінг-гра</title>
-  <link rel="stylesheet" href="style.css?v=20261210-1">
+  <link rel="stylesheet" href="style.css?v=20261211-1">
   <script>
     // Diagnostics for login issues, including browser-native form validation.
     window.addEventListener("error", function (event) {
@@ -45,7 +45,7 @@
   <script src="market-history.js?v=20261207-1" defer></script>
   <script src="market-chart.js?v=20261207-2" defer></script>
   <script src="bank.js?v=20261209-1" defer></script>
-  <script src="bank-transfer.js?v=20261211-1" defer></script>
+  <script src="bank-transfer.js?v=20261211-2" defer></script>
   <script src="bank-deposit.js?v=20261209-4" defer></script>
   <script src="game.js?v=20261209-1" defer></script>
 </head>
@@ -216,9 +216,15 @@
         <div class="section-heading"><h2>CRYP BANK <span class="status-pill">бета</span></h2><button type="button" class="icon-button" id="bankSettingsButton" aria-label="Налаштування банку" aria-expanded="false" aria-controls="bankSettings"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button></div>
         <div class="transfer-box" id="bankSettings" hidden>
           <h3>Налаштування банку</h3>
-          <h4 class="settings-subtitle">Контакти для переказів</h4>
-          <p class="small-note" id="settingsContactsEmpty">Збережених контактів немає.</p>
-          <div class="settings-contacts" id="settingsContacts"></div>
+          <button type="button" class="settings-item" id="settingsContactsButton" aria-expanded="false" aria-controls="settingsContactsPanel">
+            <span class="settings-item-text"><span>Контакти для переказів</span><span class="settings-item-meta" id="settingsContactsCount"></span></span>
+            <span class="settings-chevron" aria-hidden="true">›</span>
+          </button>
+          <div class="settings-contacts" id="settingsContactsPanel" hidden>
+            <div class="settings-tabs" id="settingsContactTabs" role="tablist" aria-label="Картка"></div>
+            <p class="small-note" id="settingsContactsNote"></p>
+            <ul class="settings-contact-list" id="settingsContacts"></ul>
+          </div>
           <p class="small-note" id="settingsMessage" role="status" aria-live="polite"></p>
         </div>
         <h3 class="bank-subtitle">Мої рахунки</h3>

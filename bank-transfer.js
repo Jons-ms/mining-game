@@ -204,42 +204,60 @@
     show();
   }
 
-  // Bank settings: all saved contacts, grouped by card (currency), each with "Видалити". Managing contacts lives here,
-  // so tapping a contact in the transfer form only fills in its card number.
+  // Bank settings: "Контакти для переказів" is a closed item that opens only when the player taps it. Inside, one tab per
+  // card (₴ / CRYP / Blue) lists that card's contacts with nickname, card number and "Видалити". Managing contacts lives
+  // here, so tapping a contact in the transfer form only fills in its card number.
+  let settingsTab = "uah"; // card whose contacts the settings show
   function settingsSay(text) { $("settingsMessage").textContent = text || ""; }
 
+  function setContactsOpen(open) {
+    $("settingsContactsPanel").hidden = !open;
+    $("settingsContactsButton").setAttribute("aria-expanded", String(open));
+  }
+
   function renderSettings() {
-    const groups = Object.keys(LABELS).map((currency) => {
-      const mine = contacts.filter((contact) => contact.currency === currency);
-      if (!mine.length) return null;
-      const group = doc.createElement("div");
-      const title = doc.createElement("h5");
-      title.textContent = "Картка " + LABELS[currency] + " · " + mine.length + " з " + CONTACT_LIMIT;
-      const list = doc.createElement("ul");
-      list.className = "transfer-history";
-      list.append(...mine.map((contact) => {
-        const row = doc.createElement("li");
-        const info = doc.createElement("span");
-        const name = doc.createElement("strong");
-        name.textContent = contact.nickname;
-        const number = doc.createElement("span");
-        number.className = "contact-card-number";
-        number.textContent = formatCard(contact.cardNumber);
-        info.append(name, number);
-        const remove = doc.createElement("button");
-        remove.type = "button";
-        remove.className = "danger-button";
-        remove.textContent = "Видалити";
-        remove.setAttribute("aria-label", "Видалити контакт " + contact.nickname + " " + formatCard(contact.cardNumber));
-        remove.addEventListener("click", () => deleteContact(contact));
-        row.append(info, remove);
-        return row;
-      }));
-      group.append(title, list);
-      return group;
-    }).filter(Boolean);
-    $("settingsContacts").replaceChildren(...groups);
-    $("settingsContactsEmpty").hidden = groups.length > 0;
+    const total = contacts.length;
+    $("settingsContactsCount").textContent = total ? "Збережено: " + total : "Немає збережених контактів";
+    const counts = {};
+    Object.keys(LABELS).forEach((currency) => { counts[currency] = contacts.filter((contact) => contact.currency === currency).length; });
+    $("settingsContactTabs").replaceChildren(...Object.keys(LABELS).map((currency) => {
+      const tab = doc.createElement("button");
+      tab.type = "button";
+      tab.className = "settings-tab";
+      tab.setAttribute("role", "tab");
+      tab.setAttribute("aria-selected", String(currency === settingsTab));
+      tab.textContent = LABELS[currency] + " · " + counts[currency];
+      tab.addEventListener("click", () => { settingsTab = currency; settingsSay(""); renderSettings(); });
+      return tab;
+    }));
+    const label = LABELS[settingsTab];
+    const mine = contacts.filter((contact) => contact.currency === settingsTab);
+    $("settingsContactsNote").textContent = mine.length
+      ? "Картка " + label + ": " + mine.length + " з " + CONTACT_LIMIT + " контактів."
+      : "На картці " + label + " контактів немає. Додай їх через «+» у формі переказу " + label + ".";
+    $("settingsContacts").replaceChildren(...mine.map((contact) => {
+      const row = doc.createElement("li");
+      const avatar = doc.createElement("span");
+      avatar.className = "contact-avatar";
+      avatar.setAttribute("aria-hidden", "true");
+      avatar.textContent = initial(contact.nickname);
+      const info = doc.createElement("span");
+      info.className = "settings-contact-info";
+      const name = doc.createElement("strong");
+      name.textContent = contact.nickname;
+      const number = doc.createElement("span");
+      number.className = "contact-card-number";
+      number.textContent = formatCard(contact.cardNumber);
+      info.append(name, number);
+      const remove = doc.createElement("button");
+      remove.type = "button";
+      remove.className = "danger-button";
+      remove.textContent = "Видалити";
+      remove.setAttribute("aria-label", "Видалити контакт " + contact.nickname + " " + formatCard(contact.cardNumber));
+      remove.addEventListener("click", () => deleteContact(contact));
+      row.append(avatar, info, remove);
+      return row;
+    }));
   }
 
   async function loadContacts() {
@@ -502,6 +520,17 @@
     $("bankSettingsButton").setAttribute("aria-expanded", String(!panel.hidden));
     if (!panel.hidden) {
       settingsSay("");
+      setContactsOpen(false);
+      renderSettings();
+      loadContacts();
+    }
+  });
+  $("settingsContactsButton").addEventListener("click", () => {
+    const open = $("settingsContactsPanel").hidden;
+    setContactsOpen(open);
+    settingsSay("");
+    if (open) {
+      if (selected) settingsTab = selected; // the card whose transfer form is open
       renderSettings();
       loadContacts();
     }
