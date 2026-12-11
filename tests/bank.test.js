@@ -219,7 +219,7 @@ test('logging out clears the accounts and ignores a late load', async () => {
 
 test('balances are formatted per currency and never negative', () => {
   assert.equal(Bank.formatBalance('uah', 1234.5), (1234.5).toLocaleString('uk-UA', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' ₴');
-  assert.match(Bank.formatBalance('blue', 0.5), /0,500000 Blue$/);
+  assert.match(Bank.formatBalance('blue', 0.5), /0,5000 Blue$/);
   assert.match(Bank.formatBalance('cryp', -5), /^0,000 CRYP$/);
 });
 

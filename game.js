@@ -508,7 +508,7 @@
     els.cash.textContent = money(state.cash);
     els.cryp.textContent = number(state.cryp) + " CRYP";
     els.rate.textContent = number(totalRate()) + " CRYP/с";
-    if (els.blue) els.blue.textContent = number(state.blue, 6) + " Blue";
+    if (els.blue) els.blue.textContent = number(state.blue, 4) + " Blue";
     if (els.blueRate) els.blueRate.textContent = number(totalRate("blue")) + " Blue/с";
     if (els.bluePrice) els.bluePrice.textContent = blueMarketReady ? money(blueMarketState.price) : "—";
     const availableSlots = SLOT_COUNT + (state.hasExtraField ? state.extraUnlockedSlots.filter(Boolean).length : 0);
@@ -520,13 +520,13 @@
     $("infoRate").textContent = number(totalRate()) + " CRYP/с";
     $("infoInventory").textContent = String(state.inventory.length);
     $("infoPrice").textContent = marketReady ? money(marketState.price) : "—";
-    $("infoBlue").textContent = number(state.blue, 6) + " Blue";
+    $("infoBlue").textContent = number(state.blue, 4) + " Blue";
     $("infoBlueRate").textContent = number(totalRate("blue")) + " Blue/с";
     $("infoBluePrice").textContent = blueMarketReady ? money(blueMarketState.price) : "—";
     if (els.exchangePrice) els.exchangePrice.textContent = marketReady ? money(marketState.price) : "—";
     if (els.exchangeBalance) els.exchangeBalance.textContent = number(state.cryp) + " CRYP";
     if (els.blueExchangePrice) els.blueExchangePrice.textContent = blueMarketReady ? money(blueMarketState.price) : "—";
-    if (els.blueExchangeBalance) els.blueExchangeBalance.textContent = number(state.blue, 6) + " Blue";
+    if (els.blueExchangeBalance) els.blueExchangeBalance.textContent = number(state.blue, 4) + " Blue";
     updateSellPreview();
     renderPodium();
   }
@@ -877,7 +877,7 @@
   }
 
   const CRYP_DISPLAY_DIGITS = 3;
-  const BLUE_DISPLAY_DIGITS = 6;
+  const BLUE_DISPLAY_DIGITS = 4;
 
   // Accepts "1.5", "1,5" and numbers copied from the UI such as "1 234,5".
   function parseAmount(raw) {

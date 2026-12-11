@@ -12,7 +12,7 @@ const INITIAL_EXTRA_UNLOCKED = 8;
 const START_CASH = 490;
 const SELL_BACK_RATE = 0.5;
 const MIN_SELL_AMOUNT = 0.000001;
-const SELL_TOLERANCE_DIGITS = { cryp: 3, blue: 6 }; // balances are shown rounded on screen
+const SELL_TOLERANCE_DIGITS = { cryp: 3, blue: 4 }; // balances are shown rounded on screen
 const MAX_RECENT_OPS = 30;
 // Mining: the client sends a heartbeat every 60 s while the game is open. Background mining is capped at
 // MAX_CREDIT_MS (the owner's rule): if the player was away 20 s, 20 s are credited; 50 s, 50 s; 5 minutes or
