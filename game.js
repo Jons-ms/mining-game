@@ -514,7 +514,7 @@
     const availableSlots = SLOT_COUNT + (state.hasExtraField ? state.extraUnlockedSlots.filter(Boolean).length : 0);
     els.gpuCount.textContent = allGPUs().length + " / " + availableSlots + " встановлено";
     els.price.textContent = marketReady ? money(marketState.price) : "—";
-    if (window.CrypBank) window.CrypBank.setBalances({ cash: state.cash, cryp: state.cryp, blue: state.blue });
+    if (window.CrypBank) window.CrypBank.setBalances({ cash: state.cash, cryp: state.cryp, blue: state.blue, hasExtraField: state.hasExtraField });
     $("infoCash").textContent = money(state.cash);
     $("infoCryp").textContent = number(state.cryp) + " CRYP";
     $("infoRate").textContent = number(totalRate()) + " CRYP/с";
@@ -695,8 +695,9 @@
     const buy = document.createElement("button");
     buy.type = "button";
     buy.className = "shop-buy";
-    buy.textContent = money(gpuType.price);
-    buy.disabled = state.cash < gpuType.price;
+    const locked = gpuType.currency === "blue" && !state.hasExtraField;
+    buy.textContent = (locked ? "🔒 " : "") + money(gpuType.price);
+    buy.disabled = locked || state.cash < gpuType.price;
     buy.addEventListener("click", () => purchaseGPU(gpuType));
     item.append(icon, info, buy);
     return item;
@@ -735,6 +736,12 @@
       heading.className = "shop-currency-heading " + currency + "-shop-heading";
       heading.textContent = currency === "blue" ? "Відеокарти для майнінгу Blue" : "Відеокарти для майнінгу CRYP";
       group.appendChild(heading);
+      if (currency === "blue" && !state.hasExtraField) {
+        const note = document.createElement("p");
+        note.className = "small-note";
+        note.textContent = "🔒 Відкриється після купівлі другого поля.";
+        group.appendChild(note);
+      }
       GPU_TYPES.filter((gpu) => gpu.currency === currency).forEach((gpu) => group.appendChild(shopCard(gpu)));
       els.shop.appendChild(group);
     });

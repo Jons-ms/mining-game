@@ -389,7 +389,7 @@ test("openBankAccount: the server opens one account per currency with a valid ca
 
   const prefixes = { uah: "9001", cryp: "9002", blue: "9003" };
   await fns.initPlayer(as("u1"));
-  db.put("players/u1", { ...db.read("players/u1"), cash: 490, cryp: 10000, blue: 1000 });
+  db.put("players/u1", { ...db.read("players/u1"), cash: 490, cryp: 10000, blue: 1000, hasExtraField: true });
   for (const currency of ids) {
     const opened = await fns.openBankAccount(as("u1", { currency }));
     assert.deepEqual(Object.keys(opened).sort(), ["cardNumber", "created", "currency"]);
@@ -760,7 +760,7 @@ async function twoPlayers() {
   for (const uid of ["u1", "u2"]) {
     await fns.initPlayer(as(uid, { name: uid === "u1" ? "Ann" : "Bob" }));
     // The CRYP and Blue cards are bought: give the players enough to pay, then set the balances the tests expect.
-    db.put("players/" + uid, { ...db.read("players/" + uid), cash: 200000, cryp: 30000, blue: 6000 });
+    db.put("players/" + uid, { ...db.read("players/" + uid), cash: 200000, cryp: 30000, blue: 6000, hasExtraField: true });
     for (const currency of ["uah", "cryp", "blue"]) {
       cards[uid + currency] = (await fns.openBankAccount(as(uid, { currency }))).cardNumber;
     }
@@ -1087,4 +1087,25 @@ test("hourlyPodium counts the body of unclaimed deposits (also matured ones), no
   assert.deepEqual(podium.entries.map((entry) => [entry.nickname, entry.cashBalance, entry.totalCapital]), [
     ["Анна", 1000, 1000 + 400 + 100 + 10], ["Богдан", 1500, 1500]
   ]);
+});
+
+test("Blue is locked until the extra field is bought: no Blue GPUs and no new Blue card", async () => {
+  const { db, exports: fns } = setup();
+  await fns.initPlayer(as("u1"));
+  db.put("players/u1", { ...db.read("players/u1"), cash: 20000, blue: 1000 });
+  const buy = () => fns.gameAction(as("u1", { type: "buyGpu", payload: { gpuId: "blue-rtx4060" }, opId: opId() }));
+
+  await rejects(buy(), "failed-precondition");
+  await rejects(fns.openBankAccount(as("u1", { currency: "blue" })), "failed-precondition");
+  assert.equal(db.read("players/u1").cash, 20000);
+  assert.equal(db.read("players/u1").blue, 1000);
+  assert.equal(db.read(`bankAccounts/${CrypBank.accountDocId("u1", "blue")}`), undefined);
+
+  await fns.gameAction(as("u1", { type: "buyExtraField", payload: {}, opId: opId() }));
+  assert.equal((await buy()).state.inventory.length, 1);
+  assert.equal((await fns.openBankAccount(as("u1", { currency: "blue" }))).created, true);
+
+  // a Blue card opened before the lock stays, field or not
+  db.put("players/u1", { ...db.read("players/u1"), hasExtraField: false });
+  assert.equal((await fns.openBankAccount(as("u1", { currency: "blue" }))).created, false);
 });

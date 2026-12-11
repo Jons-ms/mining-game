@@ -180,6 +180,10 @@ const ACTIONS = {
   buyGpu(state, payload, ctx) {
     const type = gpuType(payload.gpuId);
     if (!type) throw new GameError("invalid-argument", "Невідома відеокарта.");
+    // Blue unlocks with the extra field. Blue cards a player already owns keep working.
+    if (type.currency === "blue" && !state.hasExtraField) {
+      throw new GameError("failed-precondition", "Відеокарти Blue відкриваються після купівлі другого поля.");
+    }
     if (state.cash < type.price) throw new GameError("failed-precondition", "Недостатньо гривень для цієї відеокарти.");
     state.cash = roundCash(state.cash - type.price);
     state.inventory.push({

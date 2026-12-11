@@ -28,10 +28,11 @@
   // The card number starts with a bank prefix per currency, then 11 random digits and a Luhn check digit.
   // `price`: a new player has only the UAH card; the CRYP and Blue cards are bought for that many coins of their own
   // currency. The server (openBankAccount) takes the price and checks the balance; the browser only shows it.
+  // `needsExtraField`: the card is locked until the player buys the extra farm field.
   const CURRENCIES = [
     { id: "uah", code: "UAH", name: "Українська гривня", symbol: "₴", digits: 2, prefix: "9001", balanceKey: "cash" },
     { id: "cryp", code: "CRYP", name: "Криптовалюта CRYP", symbol: "CRYP", digits: 3, prefix: "9002", balanceKey: "cryp", price: 10000 },
-    { id: "blue", code: "Blue", name: "Криптовалюта Blue", symbol: "Blue", digits: 4, prefix: "9003", balanceKey: "blue", price: 1000 }
+    { id: "blue", code: "Blue", name: "Криптовалюта Blue", symbol: "Blue", digits: 4, prefix: "9003", balanceKey: "blue", price: 1000, needsExtraField: true }
   ];
 
   function currencyById(id) {
@@ -88,6 +89,7 @@
     let accounts = {};
     let balances = { cash: 0, cryp: 0, blue: 0 };
     let opening = {};
+    let hasExtraField = false;
     const listeners = []; // bank-transfer.js and bank-deposit.js: told which accounts are open
 
     const element = (id) => (doc ? doc.getElementById(id) : null);
@@ -120,13 +122,16 @@
       const top = make("div", "bank-card-top");
       top.append(make("span", "bank-card-brand", "CRYP BANK"), make("span", "bank-card-code", currency.code));
       const price = currency.price || 0;
+      const locked = Boolean(currency.needsExtraField) && !hasExtraField;
       const enough = !price || balances[currency.balanceKey] >= price;
       const label = price ? "Придбати за " + formatBalance(currency.id, price) : "Відкрити рахунок " + currency.code;
-      const button = make("button", "primary-button bank-open-button", opening[currency.id] ? (price ? "Купуємо…" : "Відкриваємо…") : label);
+      const button = make("button", "primary-button bank-open-button", opening[currency.id] ? (price ? "Купуємо…" : "Відкриваємо…") : (locked ? "🔒 " : "") + label);
       button.setAttribute("type", "button");
-      button.disabled = Boolean(opening[currency.id]) || status !== "ready" || !enough;
+      button.disabled = Boolean(opening[currency.id]) || status !== "ready" || locked || !enough;
       button.addEventListener("click", () => openAccount(currency.id));
-      card.append(top, make("div", "bank-card-name", currency.name), make("p", "bank-card-note", price ? "Картка закрита. Її можна лише придбати: " + formatBalance(currency.id, price) + "." : "Рахунок ще не відкрито."), button);
+      let note = price ? "Картка закрита. Її можна лише придбати: " + formatBalance(currency.id, price) + "." : "Рахунок ще не відкрито.";
+      if (locked) note = "Відкриється після купівлі другого поля.";
+      card.append(top, make("div", "bank-card-name", currency.name), make("p", "bank-card-note", note), button);
       return card;
     }
 
@@ -170,8 +175,10 @@
       const shownChanged = CURRENCIES.some((currency) => (
         formatBalance(currency.id, updated[currency.balanceKey]) !== formatBalance(currency.id, balances[currency.balanceKey])
       ));
+      const unlockChanged = hasExtraField !== (next.hasExtraField === true);
       balances = updated;
-      if (status === "ready" && shownChanged) render();
+      hasExtraField = next.hasExtraField === true;
+      if (status === "ready" && (shownChanged || unlockChanged)) render();
     }
 
     async function load() {
@@ -247,6 +254,7 @@
       message = "";
       accounts = {};
       opening = {};
+      hasExtraField = false;
       render();
     }
 
