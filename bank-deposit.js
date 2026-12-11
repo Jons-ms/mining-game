@@ -96,12 +96,19 @@
     $("depositListBox").hidden = !functions || !listing;
   }
 
+  // The bank tab's badge is shared with money requests (bank-request.js): each keeps its own count in a data attribute.
   function renderBadge() {
     const matured = data.items.filter((item) => item.maturesAt <= now()).length;
     const badge = $("bankBadge");
-    badge.hidden = matured === 0;
-    badge.textContent = matured ? String(matured) : "";
-    badge.setAttribute("aria-label", matured ? "Завершених депозитів: " + matured : "");
+    badge.dataset.deposits = String(matured);
+    const requests = Number(badge.dataset.requests) || 0;
+    const total = matured + requests;
+    badge.hidden = total === 0;
+    badge.textContent = total ? String(total) : "";
+    const parts = [];
+    if (matured) parts.push("Завершених депозитів: " + matured);
+    if (requests) parts.push("Нових запитів і сповіщень: " + requests);
+    badge.setAttribute("aria-label", parts.join(". "));
   }
 
   function renderList() {

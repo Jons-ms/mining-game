@@ -4,6 +4,8 @@
    * CRYP BANK transfers (browser). The server (bankTransfer) checks and moves everything; this file only shows the form,
    * the recipient's nickname, the 10 s countdown and the history. Phone: swipe to a card, then "Переказати" under the
    * cards. Computer: "Переказ коштів", then choose a card.
+   * Paying a money request (bank-request.js) uses the same confirmation and countdown: payRequest() asks the server for
+   * the quote of that request; the amount, the currency and the card come from the request on the server.
    */
   const doc = root.document;
   const bank = root.CrypBank;
@@ -66,10 +68,11 @@
     $("transferConfirm").hidden = !draft || Boolean(pending);
     $("transferPending").hidden = !pending;
     if (selected) $("transferTitle").textContent = "Переказ " + LABELS[selected];
+    $("transferSubmit").textContent = draft && draft.requestId ? "Сплатити запит" : "Підтвердити";
     if (selected || pending) $("transferChoose").hidden = true;
     $("contactAdd").hidden = menu !== "add";
     const alreadySaved = contactsOf().some((contact) => draft && contact.cardNumber === draft.cardNumber);
-    $("transferAddContact").hidden = !draft || alreadySaved || contactsOf().length >= CONTACT_LIMIT;
+    $("transferAddContact").hidden = !draft || Boolean(draft.requestId) || alreadySaved || contactsOf().length >= CONTACT_LIMIT;
   }
 
   function open(currency) {
@@ -348,6 +351,45 @@
     }
   }
 
+  // "Сплатити" on a request to me: the same confirmation step as a transfer, with the request's amount and asker.
+  async function payRequest(item) {
+    if (busy || !functions) return;
+    if (pending) {
+      say("Попередній переказ ще виконується.");
+      return;
+    }
+    if (!accounts[item.currency]) {
+      say("Щоб сплатити запит, відкрий картку " + LABELS[item.currency] + ".");
+      return;
+    }
+    busy = true;
+    say("Перевіряємо…");
+    const mine = session;
+    try {
+      const quoted = await call({ action: "quote", requestId: item.id });
+      if (mine !== session) return;
+      selected = item.currency;
+      selectedContact = null;
+      closeMenu();
+      renderContacts();
+      draft = { requestId: item.id, currency: item.currency, cardNumber: "", amount: quoted.amount, fee: quoted.fee, opId: opId(), nickname: quoted.nickname };
+      const label = " " + LABELS[item.currency];
+      $("transferRecipient").textContent = quoted.nickname;
+      $("transferSum").textContent = money(quoted.amount) + label;
+      $("transferFee").textContent = money(quoted.fee) + label;
+      $("transferReceive").textContent = money(quoted.receive) + label;
+      say("");
+    } catch (error) {
+      if (mine === session) say(errorText(error));
+    } finally {
+      busy = false;
+      show();
+      if (draft && draft.requestId && $("transferConfirm").scrollIntoView) $("transferConfirm").scrollIntoView({ block: "center", behavior: "smooth" });
+    }
+  }
+
+  const refreshRequests = () => { if (root.CrypRequests) root.CrypRequests.refresh(); };
+
   function startCountdown(item) {
     pending = item;
     selected = null;
@@ -380,9 +422,11 @@
       } else {
         close();
       }
+      if (request.requestId) refreshRequests();
     } catch (error) {
       say(errorText(error));
       if (String(error.code).endsWith("aborted")) draft = null;
+      if (request.requestId) refreshRequests();
       // The answer was lost, but the server may have created the transfer (money already left): show its countdown.
       if (mine === session) loadHistory();
     } finally {
@@ -409,6 +453,7 @@
     pending = null;
     show();
     loadHistory();
+    refreshRequests();
   }
 
   // The bank's operation history: transfers, plus closed deposits from bank-deposit.js (setExtraHistory), newest first.
@@ -536,14 +581,21 @@
     }
   });
   $("transferFormClose").addEventListener("click", () => { say(""); close(); });
-  $("transferBack").addEventListener("click", () => { draft = null; say(""); show(); });
+  $("transferBack").addEventListener("click", () => {
+    say("");
+    if (draft && draft.requestId) close(); // a request's payment has no form to go back to
+    else { draft = null; show(); }
+  });
   $("transferSubmit").addEventListener("click", confirm);
   $("transferCancel").addEventListener("click", () => finish("cancel"));
   $("transferNow").addEventListener("click", () => finish("complete"));
   doc.querySelector('.nav-button[data-page="bank"]').addEventListener("click", () => { show(); loadHistory(); setTimeout(show, 50); });
 
   root.CrypTransfers = {
-    start, stop,
+    start, stop, payRequest,
+    // Saved recipients for the money-request form (bank-request.js): the same contacts as in a transfer.
+    contactsFor: (currency) => contacts.filter((contact) => contact.currency === currency),
+    loadContacts: () => loadContacts(),
     setExtraHistory: (items) => { extraItems = Array.isArray(items) ? items : []; renderHistory(); }
   };
 })(typeof self !== "undefined" ? self : this);

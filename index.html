@@ -45,9 +45,10 @@
   <script src="market-history.js?v=20261207-1" defer></script>
   <script src="market-chart.js?v=20261207-2" defer></script>
   <script src="bank.js?v=20261209-1" defer></script>
-  <script src="bank-transfer.js?v=20261211-2" defer></script>
-  <script src="bank-deposit.js?v=20261209-4" defer></script>
-  <script src="game.js?v=20261209-1" defer></script>
+  <script src="bank-transfer.js?v=20261211-3" defer></script>
+  <script src="bank-deposit.js?v=20261211-1" defer></script>
+  <script src="bank-request.js?v=20261211-1" defer></script>
+  <script src="game.js?v=20261211-1" defer></script>
 </head>
 <body>
 
@@ -225,8 +226,26 @@
             <p class="small-note" id="settingsContactsNote"></p>
             <ul class="settings-contact-list" id="settingsContacts"></ul>
           </div>
+          <button type="button" class="settings-item" id="settingsBlocksButton" aria-expanded="false" aria-controls="settingsBlocksPanel">
+            <span class="settings-item-text"><span>Заблоковані гравці</span><span class="settings-item-meta" id="settingsBlocksCount"></span></span>
+            <span class="settings-chevron" aria-hidden="true">›</span>
+          </button>
+          <div class="settings-contacts" id="settingsBlocksPanel" hidden>
+            <p class="small-note" id="settingsBlocksNote">Заблоковані гравці не можуть надсилати тобі запити коштів.</p>
+            <ul class="settings-contact-list" id="settingsBlocks"></ul>
+          </div>
           <p class="small-note" id="settingsMessage" role="status" aria-live="polite"></p>
         </div>
+        <div class="request-panel" id="requestIncomingBox" hidden>
+          <h3 class="bank-subtitle">Запити до мене</h3>
+          <ul class="request-list" id="requestIncoming"></ul>
+        </div>
+        <div class="request-panel" id="requestOutgoingBox" hidden>
+          <h3 class="bank-subtitle">Мої запити <span class="small-note" id="requestOutgoingCount"></span></h3>
+          <ul class="request-list" id="requestNotices"></ul>
+          <ul class="request-list" id="requestOutgoing"></ul>
+        </div>
+        <p class="small-note" id="requestListMessage" role="status" aria-live="polite"></p>
         <h3 class="bank-subtitle">Мої рахунки</h3>
         <p class="small-note" id="bankStatus" role="status" aria-live="polite"></p>
         <div class="bank-cards" id="bankCards"></div>
@@ -239,11 +258,17 @@
             <span class="bank-action-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v2"/></svg></span>
             <span>Депозит</span>
           </button>
+          <button type="button" class="bank-action" id="requestSwipeButton" hidden>
+            <span class="bank-action-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11m-5-5 5 5 5-5M5 20h14"/></svg></span>
+            <span id="requestSwipeLabel">Попросити</span>
+          </button>
         </div>
         <div class="transfer-desktop">
           <button type="button" class="primary-button" id="transferOpenButton" hidden>Переказ коштів</button>
           <button type="button" class="primary-button" id="depositOpenButton" hidden>Депозит</button>
+          <button type="button" class="primary-button" id="requestOpenButton" hidden>Запит коштів</button>
           <div class="transfer-choose" id="transferChoose" hidden></div>
+          <div class="transfer-choose" id="requestChoose" hidden></div>
         </div>
         <form class="transfer-box" id="transferForm" autocomplete="off" hidden>
           <h3 id="transferTitle">Переказ</h3>
@@ -273,6 +298,32 @@
           <div class="transfer-actions"><button type="button" class="primary-button" id="transferNow">Переказати зараз</button><button type="button" class="secondary-button" id="transferCancel">Скасувати операцію</button></div>
         </div>
         <p class="small-note" id="transferMessage" role="status" aria-live="polite"></p>
+        <form class="transfer-box" id="requestForm" autocomplete="off" hidden>
+          <h3 id="requestTitle">Запит коштів</h3>
+          <div class="request-modes" role="radiogroup" aria-label="У кого попросити">
+            <button type="button" class="deposit-chip active" id="requestByCard" role="radio" aria-checked="true">За карткою</button>
+            <button type="button" class="deposit-chip" id="requestByName" role="radio" aria-checked="false">За нікнеймом</button>
+          </div>
+          <div class="contact-row" id="requestContacts"></div>
+          <label id="requestCardLabel">Номер картки гравця<input id="requestCard" inputmode="numeric" maxlength="19"></label>
+          <label id="requestNameLabel" hidden>Нікнейм гравця<input id="requestName" maxlength="20" autocapitalize="off" spellcheck="false"></label>
+          <label>Сума<input id="requestAmount" inputmode="decimal" required></label>
+          <label>Коментар (необов'язково)<input id="requestComment" maxlength="40" placeholder="Наприклад: за вчорашній обмін"></label>
+          <p class="small-note" id="requestMessage" role="status" aria-live="polite"></p>
+          <div class="transfer-actions"><button type="submit" class="primary-button">Далі</button><button type="button" class="secondary-button" id="requestFormClose">Закрити</button></div>
+        </form>
+        <div class="transfer-box" id="requestConfirm" hidden>
+          <h3>Перевір запит</h3>
+          <dl>
+            <dt>У кого</dt><dd id="requestConfirmName"></dd>
+            <dt>Сума</dt><dd id="requestConfirmSum"></dd>
+            <dt>Коментар</dt><dd id="requestConfirmComment"></dd>
+            <dt>Діє</dt><dd>24 години</dd>
+          </dl>
+          <p class="small-note">Гроші не списуються: гравець сам вирішить, сплатити запит чи відхилити.</p>
+          <p class="small-note" id="requestConfirmMessage" role="status" aria-live="polite"></p>
+          <div class="transfer-actions"><button type="button" class="primary-button" id="requestSubmit">Надіслати запит</button><button type="button" class="secondary-button" id="requestBack">Назад</button></div>
+        </div>
         <form class="transfer-box deposit-box" id="depositForm" autocomplete="off" hidden>
           <div class="deposit-form-head"><h3>Новий депозит</h3><button type="button" class="secondary-button" id="depositShowList">Наявні депозити</button></div>
           <div class="deposit-currencies" id="depositCurrencies" role="radiogroup" aria-label="Валюта депозиту"></div>

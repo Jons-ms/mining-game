@@ -524,3 +524,23 @@ footer { color: #69758b; font-size: 10px; margin-top: 22px; justify-content: fle
 .danger-list { margin:0; padding-left:20px; display:grid; gap:6px; font-size:13px; color:var(--muted); }
 .danger-confirm { display:flex; gap:10px; align-items:flex-start; margin:12px 0; font-size:13px; cursor:pointer; }
 .danger-confirm input { margin-top:2px; flex:none; }
+
+/* CRYP BANK money requests (bank-request.js): requests to me, my requests, the request form, blocked players. */
+#settingsBlocksPanel[hidden], #requestContacts[hidden], .request-panel[hidden], .transfer-box label[hidden] { display: none; }
+.request-panel { margin-top: 14px; padding: 14px; border-radius: 16px; background: var(--panel-soft); }
+.request-panel .bank-subtitle { margin-top: 0; }
+.request-list { list-style: none; display: grid; gap: 8px; margin: 0; padding: 0; }
+.request-list:empty { display: none; }
+.request-list + .request-list { margin-top: 8px; }
+.request-item { display: grid; gap: 8px; padding: 10px 12px; border-radius: 12px; background: var(--panel); }
+.request-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.request-head strong { overflow-wrap: anywhere; }
+.request-sum { color: var(--accent); font-weight: 800; white-space: nowrap; }
+.request-comment { margin: 0; font-size: 13px; overflow-wrap: anywhere; }
+.request-meta { color: var(--muted); font-size: 12px; }
+.request-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.request-actions button { padding: 8px 12px; font-size: 13px; }
+.request-actions button:disabled { opacity: .55; cursor: default; }
+.request-notice { border: 1px solid rgba(255, 122, 138, .35); }
+.request-notice .request-sum { color: var(--muted); }
+.request-modes { display: flex; gap: 8px; }

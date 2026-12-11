@@ -353,6 +353,8 @@
       const response = await functions.httpsCallable("heartbeat")({ client: CLIENT_VERSION });
       // An action finished while this request was in flight: its state is newer, keep it.
       if (epoch === stateEpoch && !actionBusy) applyServerState(response.data);
+      // Money requests changed (a new one to me, mine declined or expired): bank-request.js asks for the lists again.
+      if (window.CrypRequests && response.data) window.CrypRequests.noteInbox(response.data.bankInboxAt);
     } catch (error) {
       console.warn("Heartbeat не виконано:", error);
     }
@@ -1376,6 +1378,7 @@
       if (window.CrypBank) window.CrypBank.stop();
       if (window.CrypTransfers) window.CrypTransfers.stop();
       if (window.CrypDeposits) window.CrypDeposits.stop();
+      if (window.CrypRequests) window.CrypRequests.stop();
       stopHeartbeat();
 
       if (!user) {
@@ -1413,6 +1416,7 @@
         if (window.CrypBank && db) window.CrypBank.start(db, user.uid, functions);
         if (window.CrypTransfers) window.CrypTransfers.start(functions, applyServerState);
         if (window.CrypDeposits) window.CrypDeposits.start(functions, applyServerState);
+        if (window.CrypRequests) window.CrypRequests.start(functions, applyServerState);
 
         els.playerName.value = state.playerName;
         render();

@@ -22,6 +22,8 @@ const bank = require("./lib/bank.js");
 const podium = require("./lib/podium.js");
 const transferService = require("./lib/transfer-service.js");
 const depositService = require("./lib/deposit-service.js");
+const requestService = require("./lib/request-service.js");
+const requestRules = require("./lib/requests.js");
 const market = require("./lib/market.js");
 const marketClock = require("./lib/market-clock.js");
 const { errorCode } = require("./lib/errors.js");
@@ -48,7 +50,7 @@ const PLAYERS = "players";
 // Unique nicknames: playerNames/{key} = { uid }. The key is the lower-cased name, so "Ann" and "ann" are one name.
 const NAMES = "playerNames";
 const DEFAULT_NAME = "Гравець 1";
-const nameKey = (name) => "n_" + encodeURIComponent(String(name).trim().toLowerCase());
+const nameKey = requestRules.nameKey; // "n_" + the lower-cased name, URI-encoded; money requests look nicknames up the same way
 const cleanName = (value) => String(value == null ? "" : value).trim().slice(0, 20);
 const isDefaultName = (name) => !name || name === DEFAULT_NAME;
 const nameRef = (name) => getDb().collection(NAMES).doc(nameKey(name));
@@ -237,11 +239,23 @@ exports.heartbeat = onCall(async (request) => {
       return beat.state;
     });
     await notePlayerOnline(isLegacyClient(request));
-    return { state: publicState(result), serverNow: Date.now() };
+    return { state: publicState(result), bankInboxAt: await readBankInbox(uid), serverNow: Date.now() };
   } catch (error) {
     throw wrap(error);
   }
 });
+
+// When something last changed in the player's money requests (lib/request-service.js, bankInbox/{uid}). The heartbeat
+// returns it, so the browser asks for the request lists only when they changed. Best effort: 0 when it cannot be read.
+async function readBankInbox(uid) {
+  try {
+    const snapshot = await getDb().collection("bankInbox").doc(uid).get();
+    return snapshot.exists ? Number(snapshot.data().at) || 0 : 0;
+  } catch (error) {
+    console.warn("bank inbox not read:", errorCode(error) || error);
+    return 0;
+  }
+}
 
 // Permanent account deletion (Information page). Removes the player save, the reserved nickname, the bank accounts and
 // their card numbers, deposits and contacts, and finally the sign-in account itself. Irreversible by design.
@@ -274,6 +288,8 @@ exports.deleteAccount = onCall(async (request) => {
     }
     batch.delete(db.collection("bankDeposits").doc(uid));
     batch.delete(db.collection("bankContacts").doc(uid));
+    batch.delete(db.collection("bankBlocks").doc(uid));
+    batch.delete(db.collection("bankInbox").doc(uid));
     await batch.commit();
     if (!getApps().some((app) => app.name === "[DEFAULT]")) initializeApp();
     await require("firebase-admin/auth").getAuth().deleteUser(uid);
@@ -314,7 +330,21 @@ exports.openBankAccount = onCall(async (request) => {
 });
 
 // CRYP BANK transfers (lib/transfer-service.js). One callable: quote -> create -> complete | cancel, and history.
+// Money requests (lib/request-service.js) use the same callable: request* actions, blocks / unblock. A request is paid
+// with quote / create and { requestId }.
 const transfers = () => transferService.createService(getDb(), FieldValue);
+const requests = () => requestService.createService(getDb(), FieldValue, { countLookup: transfers().countLookup });
+const REQUEST_ACTIONS = {
+  requestCheck: (service, uid, data) => service.check(uid, data),
+  requestCreate: (service, uid, data) => service.create(uid, data),
+  requests: (service, uid) => service.list(uid),
+  requestCancel: (service, uid, data) => service.cancel(uid, data.id),
+  requestDecline: (service, uid, data) => service.decline(uid, data.id),
+  requestBlock: (service, uid, data) => service.block(uid, data.id),
+  requestSeen: (service, uid, data) => service.dismiss(uid, data.id),
+  blocks: (service, uid) => service.blocks(uid),
+  unblock: (service, uid, data) => service.unblock(uid, data.key)
+};
 exports.bankTransfer = onCall(async (request) => {
   const uid = requireUid(request);
   const data = request.data || {};
@@ -329,6 +359,7 @@ exports.bankTransfer = onCall(async (request) => {
     else if (data.action === "contacts") result = await service.contacts(uid);
     else if (data.action === "addContact") result = await service.addContact(uid, data);
     else if (data.action === "removeContact") result = await service.removeContact(uid, data.cardNumber);
+    else if (Object.prototype.hasOwnProperty.call(REQUEST_ACTIONS, data.action)) result = await REQUEST_ACTIONS[data.action](requests(), uid, data);
     else throw new HttpsError("invalid-argument", "Невідома дія.");
     const { state, ...rest } = result;
     return { ...rest, ...(state ? { state: publicState(state) } : {}), serverNow: Date.now() };
@@ -436,6 +467,12 @@ exports.marketClock = onSchedule(
       await transfers().settleDue();
     } catch (error) {
       console.error("transfers not settled:", errorCode(error) || error);
+    }
+    // Money requests past their 24 h: expired, and the asker is told. A failure here never stops the market either.
+    try {
+      await requests().expireDue();
+    } catch (error) {
+      console.error("requests not expired:", errorCode(error) || error);
     }
     await marketClock.runMarketClock({
       runStep: (step, options) => runMarketStep(step, options),
