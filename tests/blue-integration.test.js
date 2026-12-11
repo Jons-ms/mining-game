@@ -344,6 +344,25 @@ test('shop and farm distinguish Blue cards visually and by currency label', () =
   assert.match(elements.get('farmGrid').children[0].className, /blue-gpu-slot/);
 });
 
+test('buying the extra field opens Blue in the shop at once: no lock note, Blue buy buttons enabled', () => {
+  const { api, elements } = createGame();
+  api.setRenderNoop();
+  const state = api.newState();
+  state.cash = 20000;
+  api.setState(state);
+  api.renderShop();
+  const blueGroup = () => elements.get('shopList').children.filter((child) => child.className.includes('shop-currency-group'))[1];
+  assert.match(blueGroup().children[1].textContent, /після купівлі другого поля/);
+  assert.equal(blueGroup().children[2].children[2].disabled, true, 'locked even with enough cash');
+  assert.match(blueGroup().children[2].children[2].textContent, /🔒/);
+
+  state.hasExtraField = true;
+  api.renderShop();
+  assert.doesNotMatch(blueGroup().children[1].textContent, /після купівлі другого поля/);
+  assert.equal(blueGroup().children[1].children[2].disabled, false);
+  assert.doesNotMatch(blueGroup().children[1].children[2].textContent, /🔒/);
+});
+
 test('Blue balances, rates and exchange controls have unique page elements', () => {
   const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
   const ids = [...html.matchAll(/\bid="([^"]+)"/g)].map((match) => match[1]);

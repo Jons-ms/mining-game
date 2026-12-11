@@ -341,6 +341,33 @@ test("heartbeat: needs initPlayer first, pays the real time since the last credi
   assert.equal(early.state.cryp, 1.2, "a heartbeat 5 s after the last one pays nothing");
 });
 
+test("a player who already owns Blue cards and a Blue bank card keeps them without the extra field", async () => {
+  const { db, exports: fns } = setup();
+  await fns.initPlayer(as("u1"));
+  const stored = db.read("players/u1");
+  stored.slots[0] = { id: "blue-rtx4060", name: "RTX 4060", icon: "▰", rate: 0.015, currency: "blue", cost: 2400 };
+  db.put("players/u1", { ...stored, blue: 50, hasExtraField: false });
+  db.put(`bankAccounts/${CrypBank.accountDocId("u1", "blue")}`, { uid: "u1", currency: "blue", cardNumber: "9003000000000000" });
+
+  clock = NOW + 60_000;
+  const paid = await fns.heartbeat(as("u1"));
+  assert.equal(paid.state.blue, 50.9, "60 s x 0.015 Blue/s still mined without the field");
+  assert.equal(paid.state.hasExtraField, false);
+  // the card stays and is returned, nothing is taken for it
+  const again = await fns.openBankAccount(as("u1", { currency: "blue" }));
+  assert.deepEqual([again.created, again.cardNumber], [false, "9003000000000000"]);
+  assert.equal(db.read("players/u1").blue, 50.9);
+  // the owned card can still be moved: taken off the field and put back
+  await fns.gameAction(as("u1", { type: "removeGpu", payload: { field: 0, index: 0 }, opId: opId() }));
+  const inv = db.read("players/u1").inventory[0];
+  assert.equal(inv.currency, "blue");
+  await fns.gameAction(as("u1", { type: "installGpu", payload: { field: 0, index: 1, inventoryId: inv.inventoryId }, opId: opId() }));
+  assert.equal(db.read("players/u1").slots[1].id, "blue-rtx4060");
+  // but a new Blue card still cannot be bought
+  db.put("players/u1", { ...db.read("players/u1"), cash: 20000 });
+  await rejects(fns.gameAction(as("u1", { type: "buyGpu", payload: { gpuId: "blue-rtx4060" }, opId: opId() })), "failed-precondition");
+});
+
 // The owner's rule: at most 60 s of background mining, whatever the length of the absence.
 for (const [awayMs, paidSeconds] of [[20_000, 20], [50_000, 50], [5 * 60_000, 60], [3 * 24 * 3600_000, 60]]) {
   test(`away ${awayMs / 1000} s: the heartbeat credits ${paidSeconds} s`, async () => {
