@@ -303,6 +303,7 @@ exports.deleteAccount = onCall(async (request) => {
 // currency (the document id), idempotent: a repeated call returns the existing card and creates nothing.
 // The UAH card is free. The CRYP card costs 10000 CRYP and the Blue card 1000 Blue (bank.CARD_PRICES): the price is
 // taken from the player's balance, after mining is credited up to now, in the same transaction that opens the account.
+// The Blue card can be bought only after the extra field; a Blue card opened earlier stays.
 const MAX_CARD_ATTEMPTS = 8;
 exports.openBankAccount = onCall(async (request) => {
   const uid = requireUid(request);
@@ -329,6 +330,9 @@ exports.openBankAccount = onCall(async (request) => {
           }
           const nowMs = Date.now();
           const state = engine.settleMining(engine.normalizeState(player.data(), nowMs), nowMs).state;
+          if (currency === "blue" && !state.hasExtraField) {
+            throw new engine.GameError("failed-precondition", "Картка Blue відкривається після купівлі другого поля.");
+          }
           if (state[price.balanceKey] < price.amount) {
             throw new engine.GameError("failed-precondition", `Недостатньо коштів: картка ${currency === "cryp" ? "CRYP" : "Blue"} коштує ${price.amount} ${currency === "cryp" ? "CRYP" : "Blue"}.`);
           }

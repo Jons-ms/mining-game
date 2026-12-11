@@ -332,13 +332,35 @@ test('shop and farm distinguish Blue cards visually and by currency label', () =
   assert.equal(groups.length, 2);
   assert.match(groups[0].children[0].textContent, /CRYP/);
   assert.match(groups[1].children[0].textContent, /Blue/);
-  assert.match(groups[1].children[1].children[1].children[1].textContent, /Blue\/с/);
+  // without the extra field: a lock note, and every Blue buy button is closed
+  assert.match(groups[1].children[1].textContent, /після купівлі другого поля/);
+  assert.match(groups[1].children[2].children[1].children[1].textContent, /Blue\/с/);
+  assert.equal(groups[1].children[2].children[2].disabled, true);
 
   const state = api.newState();
   state.slots[0] = { id: 'blue-rtx4060', name: 'RTX 4060', rate: 0.015, currency: 'blue', cost: 2400 };
   api.setState(state);
   api.renderFarm();
   assert.match(elements.get('farmGrid').children[0].className, /blue-gpu-slot/);
+});
+
+test('buying the extra field opens Blue in the shop at once: no lock note, Blue buy buttons enabled', () => {
+  const { api, elements } = createGame();
+  api.setRenderNoop();
+  const state = api.newState();
+  state.cash = 20000;
+  api.setState(state);
+  api.renderShop();
+  const blueGroup = () => elements.get('shopList').children.filter((child) => child.className.includes('shop-currency-group'))[1];
+  assert.match(blueGroup().children[1].textContent, /після купівлі другого поля/);
+  assert.equal(blueGroup().children[2].children[2].disabled, true, 'locked even with enough cash');
+  assert.match(blueGroup().children[2].children[2].textContent, /🔒/);
+
+  state.hasExtraField = true;
+  api.renderShop();
+  assert.doesNotMatch(blueGroup().children[1].textContent, /після купівлі другого поля/);
+  assert.equal(blueGroup().children[1].children[2].disabled, false);
+  assert.doesNotMatch(blueGroup().children[1].children[2].textContent, /🔒/);
 });
 
 test('Blue balances, rates and exchange controls have unique page elements', () => {
@@ -470,7 +492,7 @@ test('the browser never writes players or podium data directly: only Cloud Funct
 test('Blue cards: buy, install, remove and sell through the server at the approved prices and 50% resale', async () => {
   const { api } = createGame();
   api.setRenderNoop();
-  const server = makeServer(api, (state) => ({ ...state, cash: 50000 }));
+  const server = makeServer(api, (state) => ({ ...state, cash: 50000, hasExtraField: true }));
   const blueTypes = api.GPU_TYPES.filter((gpu) => gpu.currency === 'blue');
 
   for (const gpu of blueTypes) await api.purchaseGPU(gpu);

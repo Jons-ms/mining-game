@@ -46,7 +46,7 @@ const resetLimits = (uid) => db.collection("transferLimits").doc(uid).delete();
   const nameB = (await call(B, "initPlayer", { client: 2, name: "Bob" })).state.playerName;
   const cardA = {}; const cardB = {};
   // The CRYP and Blue cards are bought (10000 CRYP, 1000 Blue): fund both players first, the real balances are seeded below.
-  for (const u of [A, B]) await db.collection("players").doc(u.uid).set({ cryp: 10000, blue: 1000 }, { merge: true });
+  for (const u of [A, B]) await db.collection("players").doc(u.uid).set({ cryp: 10000, blue: 1000, hasExtraField: true }, { merge: true });
   for (const c of ["uah", "cryp", "blue"]) {
     cardA[c] = (await call(A, "openBankAccount", { currency: c })).cardNumber;
     cardB[c] = (await call(B, "openBankAccount", { currency: c })).cardNumber;

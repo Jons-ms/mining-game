@@ -172,8 +172,11 @@ test('the CRYP and Blue cards are closed and show their price; the buy button ne
   assert.equal(uah.disabled, false);
   assert.equal(cryp.textContent, 'Придбати за ' + Bank.formatBalance('cryp', 10000));
   assert.equal(cryp.disabled, true, '9999 CRYP is not enough');
-  assert.equal(blue.textContent, 'Придбати за ' + Bank.formatBalance('blue', 1000));
-  assert.equal(blue.disabled, false, 'exactly 1000 Blue is enough');
+  assert.equal(blue.textContent, '🔒 Придбати за ' + Bank.formatBalance('blue', 1000));
+  assert.equal(blue.disabled, true, 'locked until the extra field is bought');
+  bank.setBalances({ cash: 490, cryp: 9999, blue: 1000, hasExtraField: true });
+  assert.equal(buttons()[2].textContent, 'Придбати за ' + Bank.formatBalance('blue', 1000));
+  assert.equal(buttons()[2].disabled, false, 'exactly 1000 Blue is enough');
   bank.setBalances({ cash: 490, cryp: 10000, blue: 1000 });
   assert.equal(buttons()[1].disabled, false);
 });
