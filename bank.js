@@ -26,10 +26,12 @@
   const COLLECTION_CARD_NUMBERS = "cardNumbers";
 
   // The card number starts with a bank prefix per currency, then 11 random digits and a Luhn check digit.
+  // `price`: a new player has only the UAH card; the CRYP and Blue cards are bought for that many coins of their own
+  // currency. The server (openBankAccount) takes the price and checks the balance; the browser only shows it.
   const CURRENCIES = [
     { id: "uah", code: "UAH", name: "Українська гривня", symbol: "₴", digits: 2, prefix: "9001", balanceKey: "cash" },
-    { id: "cryp", code: "CRYP", name: "Криптовалюта CRYP", symbol: "CRYP", digits: 3, prefix: "9002", balanceKey: "cryp" },
-    { id: "blue", code: "Blue", name: "Криптовалюта Blue", symbol: "Blue", digits: 4, prefix: "9003", balanceKey: "blue" }
+    { id: "cryp", code: "CRYP", name: "Криптовалюта CRYP", symbol: "CRYP", digits: 3, prefix: "9002", balanceKey: "cryp", price: 10000 },
+    { id: "blue", code: "Blue", name: "Криптовалюта Blue", symbol: "Blue", digits: 4, prefix: "9003", balanceKey: "blue", price: 1000 }
   ];
 
   function currencyById(id) {
@@ -117,11 +119,14 @@
       card.setAttribute("aria-label", "Рахунок " + currency.code + " не відкрито");
       const top = make("div", "bank-card-top");
       top.append(make("span", "bank-card-brand", "CRYP BANK"), make("span", "bank-card-code", currency.code));
-      const button = make("button", "primary-button bank-open-button", opening[currency.id] ? "Відкриваємо…" : "Відкрити рахунок " + currency.code);
+      const price = currency.price || 0;
+      const enough = !price || balances[currency.balanceKey] >= price;
+      const label = price ? "Придбати за " + formatBalance(currency.id, price) : "Відкрити рахунок " + currency.code;
+      const button = make("button", "primary-button bank-open-button", opening[currency.id] ? (price ? "Купуємо…" : "Відкриваємо…") : label);
       button.setAttribute("type", "button");
-      button.disabled = Boolean(opening[currency.id]) || status !== "ready";
+      button.disabled = Boolean(opening[currency.id]) || status !== "ready" || !enough;
       button.addEventListener("click", () => openAccount(currency.id));
-      card.append(top, make("div", "bank-card-name", currency.name), make("p", "bank-card-note", "Рахунок ще не відкрито."), button);
+      card.append(top, make("div", "bank-card-name", currency.name), make("p", "bank-card-note", price ? "Картка закрита. Її можна лише придбати: " + formatBalance(currency.id, price) + "." : "Рахунок ще не відкрито."), button);
       return card;
     }
 
@@ -214,7 +219,8 @@
         if (mySession === session) accounts[currencyId] = { currency: currencyId, cardNumber };
       } catch (error) {
         console.error("Не вдалося відкрити рахунок " + currency.code + ":", error);
-        if (mySession === session) message = "Не вдалося відкрити рахунок " + currency.code + ". Спробуй ще раз.";
+        const declined = error && error.code === "functions/failed-precondition" && error.message;
+        if (mySession === session) message = declined ? error.message : "Не вдалося " + (currency.price ? "придбати картку " : "відкрити рахунок ") + currency.code + ". Спробуй ще раз.";
       }
       if (mySession === session) {
         delete opening[currencyId];

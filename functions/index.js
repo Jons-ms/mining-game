@@ -301,6 +301,8 @@ exports.deleteAccount = onCall(async (request) => {
 
 // CRYP BANK: the server opens the account and picks a unique 16-digit number. One account per player and
 // currency (the document id), idempotent: a repeated call returns the existing card and creates nothing.
+// The UAH card is free. The CRYP card costs 10000 CRYP and the Blue card 1000 Blue (bank.CARD_PRICES): the price is
+// taken from the player's balance, after mining is credited up to now, in the same transaction that opens the account.
 const MAX_CARD_ATTEMPTS = 8;
 exports.openBankAccount = onCall(async (request) => {
   const uid = requireUid(request);
@@ -308,15 +310,31 @@ exports.openBankAccount = onCall(async (request) => {
   if (!Object.prototype.hasOwnProperty.call(bank.CURRENCIES, currency)) {
     throw new HttpsError("invalid-argument", "Невідома валюта.");
   }
+  const price = bank.CARD_PRICES[currency] || null;
   try {
     const accountRef = getDb().collection("bankAccounts").doc(bank.accountId(uid, currency));
+    const playerRef = getDb().collection(PLAYERS).doc(uid);
     for (let attempt = 1; attempt <= MAX_CARD_ATTEMPTS; attempt += 1) {
       const cardNumber = bank.generateCardNumber(currency);
       const cardRef = getDb().collection("cardNumbers").doc(cardNumber);
       const result = await getDb().runTransaction(async (transaction) => {
-        const [account, card] = await Promise.all([transaction.get(accountRef), transaction.get(cardRef)]);
+        const [account, card, player] = await Promise.all([
+          transaction.get(accountRef), transaction.get(cardRef), price ? transaction.get(playerRef) : null
+        ]);
         if (account.exists) return { cardNumber: account.data().cardNumber, created: false };
         if (card.exists) return null; // number taken: try another one
+        if (price) {
+          if (!player.exists || player.data().serverManaged !== true) {
+            throw new engine.GameError("failed-precondition", "Збереження ще не підключено до сервера. Перезавантаж гру.");
+          }
+          const nowMs = Date.now();
+          const state = engine.settleMining(engine.normalizeState(player.data(), nowMs), nowMs).state;
+          if (state[price.balanceKey] < price.amount) {
+            throw new engine.GameError("failed-precondition", `Недостатньо коштів: картка ${currency === "cryp" ? "CRYP" : "Blue"} коштує ${price.amount} ${currency === "cryp" ? "CRYP" : "Blue"}.`);
+          }
+          state[price.balanceKey] = engine.roundCoin(state[price.balanceKey] - price.amount);
+          transaction.set(playerRef, storedDoc(state));
+        }
         transaction.set(cardRef, { uid, currency, createdAt: FieldValue.serverTimestamp() });
         transaction.set(accountRef, { uid, currency, cardNumber, openedAt: FieldValue.serverTimestamp() });
         return { cardNumber, created: true };
