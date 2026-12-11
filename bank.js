@@ -29,7 +29,7 @@
   const CURRENCIES = [
     { id: "uah", code: "UAH", name: "Українська гривня", symbol: "₴", digits: 2, prefix: "9001", balanceKey: "cash" },
     { id: "cryp", code: "CRYP", name: "Криптовалюта CRYP", symbol: "CRYP", digits: 3, prefix: "9002", balanceKey: "cryp" },
-    { id: "blue", code: "Blue", name: "Криптовалюта Blue", symbol: "Blue", digits: 6, prefix: "9003", balanceKey: "blue" }
+    { id: "blue", code: "Blue", name: "Криптовалюта Blue", symbol: "Blue", digits: 4, prefix: "9003", balanceKey: "blue" }
   ];
 
   function currencyById(id) {
