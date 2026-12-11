@@ -52,5 +52,18 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // CRYP BANK money requests (moneyRequests/{id}), blocked players (bankBlocks/{uid}) and the "something changed" marker
+    // (bankInbox/{uid}): read and written only by the Cloud Functions bankTransfer (request* / blocks / unblock actions),
+    // heartbeat (reads bankInbox) and marketClock (expires requests after 24 h).
+    match /moneyRequests/{requestId} {
+      allow read, write: if false;
+    }
+    match /bankBlocks/{uid} {
+      allow read, write: if false;
+    }
+    match /bankInbox/{uid} {
+      allow read, write: if false;
+    }
+
   }
 }

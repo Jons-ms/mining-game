@@ -108,7 +108,8 @@ function makeFirestore() {
     runTransaction: async (callback) => {
       const writes = [];
       const transaction = {
-        get: async (target) => snapshot(target.path),
+        // A document, or a query (like the real Firestore, a transaction may read a query too).
+        get: async (target) => (target.path ? snapshot(target.path) : target.get()),
         set: (target, data, options) => writes.push({ docPath: target.path, data, merge: Boolean(options && options.merge) }),
         delete: (target) => writes.push({ docPath: target.path, remove: true })
       };
@@ -213,7 +214,7 @@ test("exports exactly the ten deployable functions the workflow publishes, in th
 
 test("every function the browser calls exists, and every action type it sends is known to the server", () => {
   const { exports: fns } = setup();
-  const source = read("game.js") + "\n" + read("bank.js") + "\n" + read("bank-transfer.js") + "\n" + read("bank-deposit.js");
+  const source = read("game.js") + "\n" + read("bank.js") + "\n" + read("bank-transfer.js") + "\n" + read("bank-deposit.js") + "\n" + read("bank-request.js");
   const called = [...new Set([...source.matchAll(/httpsCallable\("([A-Za-z]+)"\)/g)].map((match) => match[1]))].sort();
   assert.deepEqual(called, ["bankDeposit", "bankTransfer", "deleteAccount", "gameAction", "heartbeat", "initPlayer", "openBankAccount"]);
   for (const name of called) assert.equal(typeof fns[name], "function", name);
@@ -330,7 +331,8 @@ test("heartbeat: needs initPlayer first, pays the real time since the last credi
 
   clock = NOW + 60_000;
   const paid = await fns.heartbeat(as("u1"));
-  assert.deepEqual(Object.keys(paid).sort(), ["serverNow", "state"]);
+  assert.deepEqual(Object.keys(paid).sort(), ["bankInboxAt", "serverNow", "state"]);
+  assert.equal(paid.bankInboxAt, 0, "no money requests yet");
   assert.equal(paid.state.cryp, 1.2, "60 s x 0.02 CRYP/s");
   assert.equal(paid.serverNow, clock);
 
@@ -849,6 +851,164 @@ test("bankTransfer: if the recipient is gone, the money returns to the sender", 
   db.docs.delete("players/u2");
   assert.equal((await call("u1", "complete", { id: created.id })).status, "cancelled");
   assert.equal(db.read("players/u1").cash, 200000);
+});
+
+// ---- CRYP BANK money requests ----
+const ask = (call, uid, input) => call(uid, "requestCreate", { opId: opId(), ...input });
+
+test("money requests: by nickname (any case), card or contact; the payer sees the asker, the comment and no UIDs", async () => {
+  const { db, call, cards } = await twoPlayers();
+  const checked = await call("u1", "requestCheck", { currency: "uah", nickname: "bOB", amount: 150, comment: "  за   обмін " });
+  assert.deepEqual([checked.nickname, checked.amount, checked.comment, checked.ttlMs], ["Bob", 150, "за обмін", 86400000]);
+  assert.equal(db.read("players/u1").cash, 200000, "nothing moves when a request is made");
+  const created = await ask(call, "u1", { currency: "uah", nickname: "bob", amount: 150, comment: "за обмін" });
+  assert.match(created.id, /^rq[0-9a-f]{30}$/);
+  assert.deepEqual(created.outgoing.map((item) => [item.nickname, item.amount, item.status]), [["Bob", 150, "open"]]);
+  await ask(call, "u1", { currency: "cryp", cardNumber: cards.u2cryp, amount: 2.5 });
+  const inbox = await call("u2", "requests");
+  assert.deepEqual(inbox.incoming.map((item) => [item.nickname, item.currency, item.amount, item.comment]).sort(),
+    [["Ann", "cryp", 2.5, ""], ["Ann", "uah", 150, "за обмін"]]);
+  assert.equal(inbox.incoming[0].expiresAt, NOW + 86400000);
+  assert.ok(!JSON.stringify(inbox).includes("u1") && !JSON.stringify(created).includes("u2"), "no UID sent back");
+  assert.equal(db.read("bankInbox/u2").at, NOW, "the payer's heartbeat learns about the new request");
+});
+
+test("money requests: a repeated create makes one request; 3 per player and 6 in all are active at most", async () => {
+  const context = await twoPlayers();
+  const { call, exports: fns, db } = context;
+  for (const uid of ["u3", "u4"]) {
+    await fns.initPlayer(as(uid, { name: uid.toUpperCase() }));
+    await fns.openBankAccount(as(uid, { currency: "uah" }));
+  }
+  const same = { currency: "uah", nickname: "Bob", amount: 1, opId: opId() };
+  await call("u1", "requestCreate", same);
+  await call("u1", "requestCreate", same);
+  assert.equal((await call("u2", "requests")).incoming.length, 1);
+  await ask(call, "u1", { currency: "uah", nickname: "Bob", amount: 2 });
+  await ask(call, "u1", { currency: "uah", nickname: "Bob", amount: 3 });
+  await rejects(ask(call, "u1", { currency: "uah", nickname: "Bob", amount: 4 }), "resource-exhausted");
+  clock += 60000; // the per-minute lookup limit is not what is tested here
+  await ask(call, "u1", { currency: "uah", nickname: "U3", amount: 1 });
+  await ask(call, "u1", { currency: "uah", nickname: "U3", amount: 1 });
+  await ask(call, "u1", { currency: "uah", nickname: "U3", amount: 1 });
+  await rejects(ask(call, "u1", { currency: "uah", nickname: "U4", amount: 1 }), "resource-exhausted");
+  const mine = await call("u1", "requests");
+  assert.equal(mine.outgoing.length, 6);
+  await call("u1", "requestCancel", { id: mine.outgoing[0].id });
+  await ask(call, "u1", { currency: "uah", nickname: "U4", amount: 1 });
+  assert.equal(db.read("bankInbox/u4").at, clock);
+});
+
+test("money requests: paying is a transfer to the asker's card; a cancelled payment reopens the request", async () => {
+  const { db, call } = await twoPlayers();
+  const { id } = await ask(call, "u1", { currency: "uah", nickname: "Bob", amount: 300 });
+  const quoted = await call("u2", "quote", { requestId: id, currency: "blue", amount: 99999, cardNumber: "0" });
+  assert.deepEqual([quoted.nickname, quoted.amount, quoted.fee, quoted.receive], ["Ann", 300, 0, 300], "the request decides, not the browser");
+  const first = await call("u2", "create", { requestId: id, fee: quoted.fee, opId: opId() });
+  assert.equal(first.state.cash, 199700);
+  assert.equal((await call("u2", "requests")).incoming[0].status, "paying");
+  await rejects(call("u2", "requestDecline", { id }), "failed-precondition");
+  await call("u2", "cancel", { id: first.id });
+  assert.equal(db.read("players/u2").cash, 200000);
+  assert.equal((await call("u2", "requests")).incoming[0].status, "open");
+  const second = await call("u2", "create", { requestId: id, fee: 0, opId: opId() });
+  await call("u2", "complete", { id: second.id });
+  assert.equal(db.read("players/u1").cash, 200300);
+  assert.equal(db.read("moneyRequests/" + id).status, "paid");
+  assert.deepEqual([(await call("u2", "requests")).incoming, (await call("u1", "requests")).outgoing], [[], []]);
+  await rejects(call("u2", "quote", { requestId: id }), "failed-precondition");
+  await rejects(call("u1", "quote", { requestId: id }), "not-found");
+});
+
+test("money requests: after 24 h the market clock expires a request and the asker gets a notice", async () => {
+  const { db, call, exports: fns } = await twoPlayers();
+  const { id } = await ask(call, "u1", { currency: "uah", nickname: "Bob", amount: 5 });
+  clock = NOW + 86400000;
+  await fns.marketClock();
+  assert.equal(db.read("moneyRequests/" + id).status, "expired");
+  assert.equal(db.read("bankInbox/u1").at, clock);
+  assert.equal((await fns.heartbeat(as("u1", { client: 2 }))).bankInboxAt, clock);
+  const mine = await call("u1", "requests");
+  assert.deepEqual(mine.notices.map((item) => [item.nickname, item.amount, item.status]), [["Bob", 5, "expired"]]);
+  assert.deepEqual((await call("u2", "requests")).incoming, []);
+  await rejects(call("u2", "quote", { requestId: id }), "failed-precondition");
+  assert.deepEqual((await call("u1", "requestSeen", { id })).notices, []);
+});
+
+test("money requests: a request is expired when listed even before the sweep; a payment cancelled too late expires it", async () => {
+  const { db, call } = await twoPlayers();
+  const late = await ask(call, "u1", { currency: "uah", nickname: "Bob", amount: 5 });
+  const paying = await ask(call, "u1", { currency: "uah", nickname: "Bob", amount: 6 });
+  clock = NOW + 86400000 - 5000;
+  const transfer = await call("u2", "create", { requestId: paying.id, fee: 0, opId: opId() });
+  clock = NOW + 86400000 + 1000;
+  assert.deepEqual((await call("u2", "requests")).incoming.map((item) => item.amount), [6], "the paying one stays until its transfer ends");
+  assert.equal(db.read("moneyRequests/" + late.id).status, "expired");
+  await call("u2", "cancel", { id: transfer.id });
+  assert.equal(db.read("moneyRequests/" + paying.id).status, "expired");
+  assert.equal((await call("u1", "requests")).notices.length, 2);
+});
+
+test("money requests: decline tells the asker; block declines the rest and stops new requests until unblocked", async () => {
+  const { db, call } = await twoPlayers();
+  const one = await ask(call, "u1", { currency: "uah", nickname: "Bob", amount: 1, comment: "раз" });
+  const two = await ask(call, "u1", { currency: "cryp", nickname: "Bob", amount: 1 });
+  const three = await ask(call, "u1", { currency: "blue", nickname: "Bob", amount: 1 });
+  await rejects(call("u1", "requestDecline", { id: one.id }), "not-found");
+  await call("u2", "requestDecline", { id: one.id });
+  assert.deepEqual((await call("u1", "requests")).notices.map((item) => [item.status, item.comment]), [["declined", "раз"]]);
+  const after = await call("u2", "requestBlock", { id: two.id });
+  assert.deepEqual(after.incoming, []);
+  assert.equal(db.read("moneyRequests/" + three.id).status, "declined");
+  await rejects(ask(call, "u1", { currency: "uah", nickname: "Bob", amount: 1 }), "permission-denied");
+  const blocked = await call("u2", "blocks");
+  assert.deepEqual(blocked.items.map((item) => item.nickname), ["Ann"]);
+  assert.match(blocked.items[0].key, /^b[0-9a-f]{20}$/);
+  assert.ok(!JSON.stringify(blocked).includes("u1"), "no UID sent back");
+  await call("u2", "requestBlock", { id: two.id }); // blocking twice keeps one entry
+  assert.equal((await call("u2", "blocks")).items.length, 1);
+  assert.deepEqual((await call("u2", "unblock", { key: blocked.items[0].key })).items, []);
+  clock += 60000;
+  await ask(call, "u1", { currency: "uah", nickname: "Bob", amount: 1 });
+});
+
+test("money requests: refuses yourself, unknown players, a player without that card, long comments and bad amounts", async () => {
+  const { call, cards, exports: fns } = await twoPlayers();
+  await fns.initPlayer(as("u3", { name: "Cid" }));
+  const bad = [
+    [{ currency: "uah", nickname: "ann", amount: 1 }, "failed-precondition"],
+    [{ currency: "uah", cardNumber: cards.u1uah, amount: 1 }, "failed-precondition"],
+    [{ currency: "uah", nickname: "Nobody", amount: 1 }, "not-found"],
+    [{ currency: "uah", nickname: "Cid", amount: 1 }, "failed-precondition"],
+    [{ currency: "cryp", cardNumber: cards.u2uah, amount: 1 }, "failed-precondition"],
+    [{ currency: "uah", nickname: "Bob", amount: 1, comment: "x".repeat(41) }, "invalid-argument"],
+    [{ currency: "blue", nickname: "Bob", amount: 1001 }, "invalid-argument"],
+    [{ currency: "uah", nickname: "Bob", amount: 0 }, "invalid-argument"],
+    [{ currency: "gold", nickname: "Bob", amount: 1 }, "invalid-argument"]
+  ];
+  for (const [input, code] of bad) await rejects(ask(call, "u1", input), code);
+  await rejects(fns.bankTransfer(as("u3", { action: "requestCreate", currency: "uah", nickname: "Bob", amount: 1, opId: opId() })), "failed-precondition");
+  await rejects(call("u1", "requestCreate", { currency: "uah", nickname: "Bob", amount: 1 }), "invalid-argument");
+});
+
+test("money requests: every bankTransfer action the browser sends is known to the server", async () => {
+  const { exports: fns } = setup();
+  await fns.initPlayer(as("u1"));
+  const source = read("bank-transfer.js") + "\n" + read("bank-request.js");
+  const actions = [...new Set([...source.matchAll(/action: "([A-Za-z]+)"/g)].map((match) => match[1]))];
+  for (const name of ["requestCheck", "requestCreate", "requests", "blocks", "unblock"]) assert.ok(actions.includes(name), name);
+  const sentById = [...source.matchAll(/call\("(request[A-Za-z]+)"/g), ...source.matchAll(/act\("(request[A-Za-z]+)"/g)].map((match) => match[1]);
+  for (const name of [...actions, ...sentById]) {
+    const error = await fns.bankTransfer(as("u1", { action: name })).then(() => null, (failure) => failure);
+    assert.ok(!error || error.message !== "Невідома дія.", name);
+  }
+});
+
+test("money requests: every element bank-request.js uses is in index.html, and the page loads the script", () => {
+  const html = read("index.html");
+  const ids = [...new Set([...read("bank-request.js").matchAll(/\$\("([A-Za-z]+)"\)/g)].map((match) => match[1]))];
+  for (const id of ids) assert.ok(html.includes(`id="${id}"`), id);
+  assert.match(html, /<script src="bank-request\.js\?v=[^"]+" defer><\/script>\s*<script src="game\.js/);
 });
 
 // ---- CRYP BANK deposits ----

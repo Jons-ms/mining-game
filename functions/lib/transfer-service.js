@@ -5,6 +5,8 @@
  *  - transfers/{senderUid}_{opId}: { from, to, currency, amount, fee, receive, day, status, createdAt, executeAt, doneAt }
  *    status: pending -> done | cancelled. The fixed id makes a repeated "create" harmless.
  *  - transferLimits/{uid}: { day, uah, cryp, blue, pending, windowStart, lookups }
+ *  A transfer that pays a money request (lib/request-service.js) carries requestId: "create" moves the request to
+ *  "paying", "done" to "paid", "cancelled" back to "open" (or to "expired" when its 24 h are over).
  * Money leaves the sender at "create" and reaches the recipient (or returns) exactly once, in a transaction.
  */
 const engine = require("./engine.js");
@@ -19,6 +21,8 @@ function createService(db, FieldValue) {
   const account = (uid, currency) => db.collection("bankAccounts").doc(bank.accountId(uid, currency));
   const limitsRef = (uid) => db.collection("transferLimits").doc(uid);
   const transferRef = (id) => db.collection("transfers").doc(id);
+  const requestRef = (id) => db.collection("moneyRequests").doc(id);
+  const inboxRef = (uid) => db.collection("bankInbox").doc(uid);
   const nameOf = (data) => String((data && data.playerName) || "Гравець").slice(0, 20);
 
   async function countLookup(uid) {
@@ -55,8 +59,28 @@ function createService(db, FieldValue) {
     return { rule, to, sender: sender.data(), nickname: nameOf(recipient.data()), day, used, limits: stored, ...rules.price(input.currency, input.amount, used) };
   }
 
-  async function quote(uid, input) {
+  // Paying a money request: the currency, the amount and the asker's card come from the request, never from the browser.
+  // Reads only; `get` is transaction.get or ref.get().
+  async function fromRequest(get, uid, input) {
+    if (!input.requestId) return { input, request: null };
+    const id = String(input.requestId);
+    const snapshot = await get(requestRef(id));
+    if (!snapshot.exists || snapshot.data().to !== uid) fail("not-found", "Запит не знайдено.");
+    const request = snapshot.data();
+    if (request.status === "paying") fail("failed-precondition", "Запит уже оплачується.");
+    if (request.status !== "open") fail("failed-precondition", "Запит уже закрито.");
+    if (request.expiresAt <= Date.now()) fail("failed-precondition", "Термін дії запиту минув.");
+    const target = await get(account(request.from, request.currency));
+    if (!target.exists) fail("failed-precondition", "Гравець закрив картку, на яку просив кошти.");
+    return {
+      input: { ...input, currency: request.currency, amount: request.amount, cardNumber: target.data().cardNumber },
+      request: { id, ...request }
+    };
+  }
+
+  async function quote(uid, original) {
     await countLookup(uid);
+    const { input } = await fromRequest((ref) => ref.get(), uid, original);
     const found = await inspect((ref) => ref.get(), uid, input);
     const balance = Number(found.sender[found.rule.balanceKey]) || 0;
     // The displayed balance may be older than the real one by up to a minute of mining; "create" checks it again.
@@ -65,8 +89,8 @@ function createService(db, FieldValue) {
     return { nickname: found.nickname, amount: found.amount, fee: found.fee, receive: found.receive };
   }
 
-  async function create(uid, input) {
-    const opId = String(input.opId || "");
+  async function create(uid, original) {
+    const opId = String(original.opId || "");
     if (!/^[A-Za-z0-9_-]{8,64}$/.test(opId)) fail("invalid-argument", "Відсутній ідентифікатор операції.");
     const id = uid + "_" + opId;
     await countLookup(uid);
@@ -77,7 +101,9 @@ function createService(db, FieldValue) {
         const sender = await get(player(uid));
         return { id, status: existing.data().status, executeAt: existing.data().executeAt, state: engine.normalizeState(sender.data(), Date.now()) };
       }
+      const { input, request } = await fromRequest(get, uid, original);
       const found = await inspect(get, uid, input);
+      if (request && found.to !== request.from) fail("failed-precondition", "Запит не знайдено.");
       if (found.limits.pending) fail("failed-precondition", "Попередній переказ ще виконується.");
       if (Number(input.fee) !== found.fee) fail("aborted", "Комісія змінилася. Перевір переказ ще раз.");
       const nowMs = Date.now();
@@ -89,8 +115,9 @@ function createService(db, FieldValue) {
       transaction.set(player(uid), { ...state, serverManaged: true, schema: 2, updatedAt: FieldValue.serverTimestamp() });
       transaction.set(transferRef(id), {
         from: uid, to: found.to, currency: input.currency, amount: found.amount, fee: found.fee, receive: found.receive,
-        day: found.day, status: "pending", createdAt: nowMs, executeAt
+        day: found.day, status: "pending", createdAt: nowMs, executeAt, ...(request ? { requestId: request.id } : {})
       });
+      if (request) transaction.set(requestRef(request.id), { status: "paying", transferId: id }, { merge: true });
       const sameDay = found.limits.day === found.day;
       const totals = {};
       for (const currency of Object.keys(rules.RULES)) totals[currency] = sameDay ? Number(found.limits[currency]) || 0 : 0;
@@ -106,9 +133,10 @@ function createService(db, FieldValue) {
       const snapshot = await transaction.get(transferRef(id));
       if (!snapshot.exists || (byUid && snapshot.data().from !== byUid)) fail("not-found", "Переказ не знайдено.");
       const item = snapshot.data();
-      const [sender, recipient, recipientAccount, limits] = await Promise.all([
+      const [sender, recipient, recipientAccount, limits, requestDoc] = await Promise.all([
         transaction.get(player(item.from)), transaction.get(player(item.to)),
-        transaction.get(account(item.to, item.currency)), transaction.get(limitsRef(item.from))
+        transaction.get(account(item.to, item.currency)), transaction.get(limitsRef(item.from)),
+        item.requestId ? transaction.get(requestRef(item.requestId)) : null
       ]);
       const key = rules.RULES[item.currency].balanceKey;
       const senderState = sender.exists ? engine.normalizeState(sender.data(), Date.now()) : null;
@@ -131,6 +159,16 @@ function createService(db, FieldValue) {
       }
       transaction.set(limitsRef(item.from), change, { merge: true });
       transaction.set(transferRef(id), { status, doneAt: Date.now() }, { merge: true });
+      if (requestDoc && requestDoc.exists && requestDoc.data().status === "paying" && requestDoc.data().transferId === id) {
+        const nowMs = Date.now();
+        const request = requestDoc.data();
+        let change;
+        if (status === "done") change = { status: "paid", closedAt: nowMs };
+        else if (request.expiresAt > nowMs) change = { status: "open", transferId: null };
+        else change = { status: "expired", closedAt: nowMs, notice: true };
+        transaction.set(requestRef(item.requestId), change, { merge: true });
+        transaction.set(inboxRef(request.from), { at: nowMs }, { merge: true });
+      }
       return { id, status, state: senderState };
     });
   }
@@ -261,7 +299,7 @@ function createService(db, FieldValue) {
     return contacts(uid);
   }
 
-  return { quote, create, finish, settleDue, history, contacts, addContact, removeContact };
+  return { quote, create, finish, settleDue, history, contacts, addContact, removeContact, countLookup };
 }
 
 module.exports = { createService };
