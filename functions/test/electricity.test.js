@@ -375,3 +375,44 @@ test("prepaid money is not part of the Podium capital and survives normalization
   assert.equal(E.normalizeState(JSON.parse(JSON.stringify(state)), T0 + 2000).electricity.prepaid, 400);
   assert.equal(E.normalizeState({}, T0).electricity.prepaid, 0);
 });
+
+test("a top-up retried with the same opId is applied once", () => {
+  const state = player({ cash: 1000 });
+  const action = { type: "topUpElectricity", payload: { amount: 250.55 }, opId: "electricity-topup-retry" };
+  const ctx = { nowMs: T0 + 1000, rates: {}, random: Math.random };
+  const once = E.applyAction(state, action, ctx).state;
+  const again = E.applyAction(once, action, { ...ctx, nowMs: T0 + 2000 });
+  assert.equal(again.duplicate, true);
+  assert.equal(again.state.electricity.prepaid, 250.55);
+  assert.equal(again.state.cash, 749.45);
+});
+
+test("an old save without `prepaid` tops up and pays bills like a new one", () => {
+  const old = JSON.parse(JSON.stringify(indebted()));
+  delete old.electricity.prepaid;
+  const state = act(E.normalizeState(old, T0 + 2 * H + 500), "topUpElectricity", { amount: 720.01 }, T0 + 2 * H + 1000);
+  assert.equal(state.electricity.debt, 0);
+  assert.equal(state.electricity.prepaid, 0.01);
+});
+
+test("kopecks: many small top-ups and bills never drift", () => {
+  let state = player({ cards: ["blue-rtx4060"], cash: 1000 });
+  for (let i = 0; i < 30; i += 1) state = act(state, "topUpElectricity", { amount: 0.1 }, T0 + 1000 + i);
+  assert.equal(state.electricity.prepaid, 3);
+  assert.equal(state.cash, 997);
+  state = play(state, T0 + H + 60000); // a 100 UAH bill: 3 from the balance, 97 debt (auto-pay off)
+  assert.equal(state.electricity.prepaid, 0);
+  assert.equal(state.electricity.debt, 97);
+  assert.equal(state.electricity.bills.at(-1).paid, 3);
+});
+
+test("paying the shown amount as a top-up never takes more than confirmed when a new bill arrives first", () => {
+  const shown = E.electricityOwed(indebted()); // 720 seen on the screen
+  const later = play(indebted(), T0 + 3 * H); // another hour: one more bill, more debt
+  assert.ok(E.electricityOwed(later) > shown);
+  const cashBefore = later.cash;
+  const state = act(later, "topUpElectricity", { amount: shown }, T0 + 3 * H + 1000);
+  assert.equal(state.cash, E.roundCash(cashBefore - shown));
+  assert.equal(state.electricity.prepaid, 0);
+  assert.ok(E.electricityOwed(state) > 0);
+});
