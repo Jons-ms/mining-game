@@ -428,6 +428,8 @@ footer { color: #69758b; font-size: 10px; margin-top: 22px; justify-content: fle
 /* CRYP BANK deposits */
 .nav-badge { display: inline-grid; place-items: center; min-width: 18px; height: 18px; margin-left: 6px; padding: 0 5px; border-radius: 99px; background: #ff7a8a; color: #1a0a0e; font-size: 11px; font-weight: 800; vertical-align: 1px; }
 .nav-badge[hidden] { display: none; }
+.bank-action-icon { position: relative; }
+.action-badge { position: absolute; top: -4px; right: -6px; margin: 0; }
 .transfer-desktop { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; }
 .transfer-desktop .transfer-choose { flex-basis: 100%; margin-top: 0; }
 .transfer-desktop [hidden], .deposit-list-box[hidden] { display: none; }
@@ -461,8 +463,8 @@ footer { color: #69758b; font-size: 10px; margin-top: 22px; justify-content: fle
 .deposit-done { color: var(--accent); font-size: 13px; font-weight: 750; }
 .deposit-matured .deposit-info strong { color: var(--accent); }
 @media (max-width: 760px) {
-  .bank-actions { display: flex; justify-content: center; gap: 24px; margin-top: 14px; }
-  .bank-action { display: grid; justify-items: center; gap: 8px; width: 112px; padding: 0; border: 0; background: none; color: var(--text); font: inherit; font-size: 13px; cursor: pointer; }
+  .bank-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 14px 6px; margin-top: 14px; }
+  .bank-action { display: grid; justify-items: center; gap: 8px; width: 104px; padding: 0; border: 0; background: none; color: var(--text); font: inherit; font-size: 13px; cursor: pointer; }
   .bank-action-icon { display: grid; place-items: center; width: 60px; height: 60px; border-radius: 50%; background: var(--panel-soft); border: 1px solid rgba(255, 255, 255, .12); }
   .bank-note { display: none; }
   .bank-history { margin-top: 18px; padding: 14px; border-radius: 18px; background: var(--panel-soft); }
