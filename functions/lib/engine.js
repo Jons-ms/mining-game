@@ -25,12 +25,13 @@ const MIN_HEARTBEAT_GAP_MS = 15000; // faster heartbeats are ignored (protects t
 // `kw` (CRYP cards 0). While a card mines, the meter counts kWh = kW x mining time, including the up-to-60 s background
 // mining. Every clock hour (Kyiv time; Kyiv is a whole number of hours from UTC, so its hours start with the UTC hours)
 // closes into a bill of kWh x ELECTRICITY_PRICE UAH. The player has PAY_WINDOW_MS to pay it; then the unpaid rest becomes
-// debt. With auto-pay on, the bill is paid at once if the UAH balance covers it, otherwise it becomes debt at once.
+// debt. With auto-pay on, the bill is paid at once from the UAH balance; if that is short, the card gives all it has and
+// the rest becomes debt at once.
 // From DEBT_CAP of debt Blue cards stop mining (and consuming) until the debt is paid below the cap.
 // Prepayment (owner's rules 19-27): the player tops up an electricity balance (`prepaid`, UAH) from the UAH card; a top-up
 // first pays the debt and the unpaid bills, the rest stays prepaid. A new bill is taken from `prepaid` first. If it does
-// not cover the bill: with auto-pay the rest comes from the UAH card (or becomes debt if the card is short); without
-// auto-pay the rest becomes debt at once. With nothing prepaid and auto-pay off, the usual hour to pay applies.
+// not cover the bill: with auto-pay the rest comes from the UAH card, as much as it holds, and what is still missing
+// becomes debt; without auto-pay the rest becomes debt at once. With nothing prepaid and auto-pay off, the usual hour to pay applies.
 // Prepaid money never goes back to the UAH card and is not part of the Podium capital.
 // Bills are closed lazily, on the next heartbeat or action: no scheduler, no extra writes. Mining never happens offline
 // (beyond the 60 s), so no kWh can be missed that way.
@@ -113,7 +114,9 @@ function normalizeBill(bill) {
     amount,
     paid: roundCash(Math.min(amount, finiteNonNegative(bill.paid))),
     dueAt: Number.isFinite(Number(bill.dueAt)) ? Number(bill.dueAt) : hour + HOUR_MS + PAY_WINDOW_MS,
-    status
+    status,
+    // UAH taken from the card by auto-pay when the bill was issued (bills issued before this field have none).
+    ...(Number.isFinite(Number(bill.card)) ? { card: roundCash(Math.min(amount, finiteNonNegative(bill.card))) } : {})
   };
 }
 
@@ -203,7 +206,7 @@ function advanceElectricity(state, atMs) {
       const hour = e.meterHour;
       const amount = roundCash(e.meterKwMs * ELECTRICITY_PRICE / HOUR_MS);
       if (amount > 0) {
-        const bill = { id: String(hour), hour, kwh: kwhOf(e.meterKwMs), amount, paid: 0, dueAt: hour + HOUR_MS + PAY_WINDOW_MS, status: "unpaid" };
+        const bill = { id: String(hour), hour, kwh: kwhOf(e.meterKwMs), amount, paid: 0, dueAt: hour + HOUR_MS + PAY_WINDOW_MS, status: "unpaid", card: 0 };
         const fromPrepaid = roundCash(Math.min(e.prepaid || 0, amount));
         if (fromPrepaid > 0) {
           e.prepaid = roundCash(e.prepaid - fromPrepaid);
@@ -213,13 +216,18 @@ function advanceElectricity(state, atMs) {
         if (rest <= 0) {
           bill.status = "paid";
         } else if (e.autoPay) {
-          if (state.cash >= rest) {
-            state.cash = roundCash(state.cash - rest);
+          // The card gives what it has (owner's rule): all of the rest if it can, otherwise everything on it.
+          const fromCard = roundCash(Math.min(Math.max(0, state.cash), rest));
+          state.cash = roundCash(state.cash - fromCard);
+          bill.card = fromCard;
+          bill.paid = roundCash(bill.paid + fromCard);
+          const missing = roundCash(amount - bill.paid);
+          if (missing <= 0) {
             bill.paid = amount;
             bill.status = "paid";
           } else {
             bill.status = "debt";
-            e.debt = roundCash(e.debt + rest);
+            e.debt = roundCash(e.debt + missing);
           }
         } else if (fromPrepaid > 0) {
           // The balance had money but not enough: without auto-pay the rest becomes debt at once (owner's rule 20).
