@@ -21,13 +21,27 @@ const HEARTBEAT_INTERVAL_MS = 60000;
 const MAX_CREDIT_MS = 60000;
 const MIN_HEARTBEAT_GAP_MS = 15000; // faster heartbeats are ignored (protects the free write quota)
 
+// Electricity (owner's rules, project doc ELECTRICITY_SYSTEM_DRAFT.md). Only Blue cards consume power: every card type has
+// `kw` (CRYP cards 0). While a card mines, the meter counts kWh = kW x mining time, including the up-to-60 s background
+// mining. Every clock hour (Kyiv time; Kyiv is a whole number of hours from UTC, so its hours start with the UTC hours)
+// closes into a bill of kWh x ELECTRICITY_PRICE UAH. The player has PAY_WINDOW_MS to pay it; then the unpaid rest becomes
+// debt. With auto-pay on, the bill is paid at once if the UAH balance covers it, otherwise it becomes debt at once.
+// From DEBT_CAP of debt Blue cards stop mining (and consuming) until the debt is paid below the cap.
+// Bills are closed lazily, on the next heartbeat or action: no scheduler, no extra writes. Mining never happens offline
+// (beyond the 60 s), so no kWh can be missed that way.
+const ELECTRICITY_PRICE = 10; // UAH per kWh
+const DEBT_CAP = 50000; // UAH
+const HOUR_MS = 3600000;
+const PAY_WINDOW_MS = HOUR_MS;
+const MAX_BILLS = 24; // bill history kept in the player document
+
 const GPU_TYPES = [
-  { id: "starter", name: "Starter GPU", icon: "▰", price: 250, rate: 0.02, currency: "cryp" },
-  { id: "rtx3060", name: "RTX 3060", icon: "▰", price: 600, rate: 0.06, currency: "cryp" },
-  { id: "rtx4090", name: "RTX 4090", icon: "▰", price: 1200, rate: 0.15, currency: "cryp" },
-  { id: "blue-rtx4060", name: "RTX 4060", icon: "▰", price: 2400, rate: 0.015, currency: "blue" },
-  { id: "blue-rtx3070", name: "RTX 3070", icon: "▰", price: 10000, rate: 0.06, currency: "blue" },
-  { id: "blue-rtx4070", name: "RTX 4070", icon: "▰", price: 15000, rate: 0.08, currency: "blue" }
+  { id: "starter", name: "Starter GPU", icon: "▰", price: 250, rate: 0.02, currency: "cryp", kw: 0 },
+  { id: "rtx3060", name: "RTX 3060", icon: "▰", price: 600, rate: 0.06, currency: "cryp", kw: 0 },
+  { id: "rtx4090", name: "RTX 4090", icon: "▰", price: 1200, rate: 0.15, currency: "cryp", kw: 0 },
+  { id: "blue-rtx4060", name: "RTX 4060", icon: "▰", price: 2400, rate: 0.015, currency: "blue", kw: 10 },
+  { id: "blue-rtx3070", name: "RTX 3070", icon: "▰", price: 10000, rate: 0.06, currency: "blue", kw: 36 },
+  { id: "blue-rtx4070", name: "RTX 4070", icon: "▰", price: 15000, rate: 0.08, currency: "blue", kw: 44 }
 ];
 
 class GameError extends Error {
@@ -64,7 +78,50 @@ function newState(now = 0) {
     extraSlots: Array(SLOT_COUNT).fill(null),
     extraUnlockedSlots: Array.from({ length: SLOT_COUNT }, (_, index) => index < INITIAL_EXTRA_UNLOCKED),
     lastMiningAt: now,
-    recentOps: []
+    recentOps: [],
+    electricity: newElectricity(now)
+  };
+}
+
+const hourStart = (ms) => Math.floor(ms / HOUR_MS) * HOUR_MS;
+const kwhOf = (kwMs) => roundCoin(kwMs / HOUR_MS); // the meter counts kW x ms
+
+function newElectricity(now) {
+  const at = Number(now) || 0;
+  return { since: at, meterHour: hourStart(at), meterKwMs: 0, autoPay: false, bills: [], debt: 0 };
+}
+
+function normalizeBill(bill) {
+  if (!bill || typeof bill !== "object") return null;
+  const hour = Number(bill.hour);
+  const amount = roundCash(finiteNonNegative(bill.amount));
+  if (!Number.isFinite(hour) || hour <= 0 || amount <= 0) return null;
+  const status = ["unpaid", "paid", "debt"].includes(bill.status) ? bill.status : "unpaid";
+  return {
+    id: String(bill.id || hour),
+    hour,
+    kwh: roundCoin(finiteNonNegative(bill.kwh)),
+    amount,
+    paid: roundCash(Math.min(amount, finiteNonNegative(bill.paid))),
+    dueAt: Number.isFinite(Number(bill.dueAt)) ? Number(bill.dueAt) : hour + HOUR_MS + PAY_WINDOW_MS,
+    status
+  };
+}
+
+// A player saved before the electricity system has no `electricity` yet: metering starts now (`since`), so nothing is
+// billed for the time before the release, not even the background seconds after their last save.
+function normalizeElectricity(source, fallbackNow) {
+  const base = newElectricity(fallbackNow);
+  if (!source || typeof source !== "object") return base;
+  const meterHour = Number(source.meterHour);
+  const since = Number(source.since);
+  return {
+    since: Number.isFinite(since) && since >= 0 ? since : 0,
+    meterHour: Number.isFinite(meterHour) && meterHour > 0 ? hourStart(meterHour) : base.meterHour,
+    meterKwMs: Math.round(finiteNonNegative(source.meterKwMs)),
+    autoPay: source.autoPay === true,
+    bills: Array.isArray(source.bills) ? source.bills.map(normalizeBill).filter(Boolean).slice(-MAX_BILLS) : [],
+    debt: roundCash(finiteNonNegative(source.debt))
   };
 }
 
@@ -101,7 +158,8 @@ function normalizeState(saved, now = 0) {
     extraSlots: slotsOf(source.extraSlots),
     extraUnlockedSlots: Array.from({ length: SLOT_COUNT }, (_, index) => unlocks ? unlocks[index] === true : index < INITIAL_EXTRA_UNLOCKED),
     lastMiningAt: Number.isFinite(Number(source.lastMiningAt)) ? Number(source.lastMiningAt) : now,
-    recentOps: Array.isArray(source.recentOps) ? source.recentOps.map(String).slice(-MAX_RECENT_OPS) : []
+    recentOps: Array.isArray(source.recentOps) ? source.recentOps.map(String).slice(-MAX_RECENT_OPS) : [],
+    electricity: normalizeElectricity(source.electricity, now)
   };
 }
 
@@ -113,23 +171,95 @@ function totalRate(state, currency) {
   return installedGpus(state).reduce((sum, gpu) => sum + (gpu.currency === currency ? (gpu.rate || 0) : 0), 0);
 }
 
+// Power of the cards on the field, kW. Taken from the card catalog (stored cards carry no kw).
+function totalPowerKw(state) {
+  return installedGpus(state).reduce((sum, gpu) => sum + (gpuType(gpu.id)?.kw || 0), 0);
+}
+
+// Blue cards stop (no mining, no consumption) while the electricity debt is at or above the cap.
+function blueStopped(state) {
+  return Boolean(state.electricity) && state.electricity.debt >= DEBT_CAP;
+}
+
+/*
+ * Moves the electricity clock to `atMs`: every clock hour that ended closes into a bill (an hour with no kWh gives no
+ * bill), auto-pay is applied, and bills past their due time turn into debt. Mutates `state` (cash and electricity).
+ */
+function advanceElectricity(state, atMs) {
+  const e = state.electricity;
+  const target = hourStart(atMs);
+  while (e.meterHour < target) {
+    if (e.meterKwMs > 0) {
+      const hour = e.meterHour;
+      const amount = roundCash(e.meterKwMs * ELECTRICITY_PRICE / HOUR_MS);
+      if (amount > 0) {
+        const bill = { id: String(hour), hour, kwh: kwhOf(e.meterKwMs), amount, paid: 0, dueAt: hour + HOUR_MS + PAY_WINDOW_MS, status: "unpaid" };
+        if (e.autoPay) {
+          if (state.cash >= amount) {
+            state.cash = roundCash(state.cash - amount);
+            bill.paid = amount;
+            bill.status = "paid";
+          } else {
+            bill.status = "debt";
+            e.debt = roundCash(e.debt + amount);
+          }
+        }
+        e.bills.push(bill);
+      }
+      e.meterKwMs = 0;
+      e.meterHour += HOUR_MS;
+    } else {
+      e.meterHour = target; // nothing to bill: skip the empty hours at once
+    }
+  }
+  e.bills.forEach((bill) => {
+    if (bill.status === "unpaid" && bill.dueAt <= atMs) {
+      bill.status = "debt";
+      e.debt = roundCash(e.debt + bill.amount - bill.paid);
+    }
+  });
+  if (e.bills.length > MAX_BILLS) e.bills = e.bills.slice(-MAX_BILLS);
+}
+
 /*
  * Credits mining for the time since the last credit, using SERVER time only.
  * Every credit moves lastMiningAt forward, so the same seconds can never be paid twice,
  * whichever device or tab asks. Returns { state, credited: {cryp, blue}, gapMs }.
+ * The credited time (at most MAX_CREDIT_MS, right after the last credit) is cut at clock hours, so the kWh of each
+ * hour go to that hour's bill, and Blue is checked against the debt cap at the start of every piece.
  */
 function settleMining(state, nowMs) {
   const last = Number(state.lastMiningAt) || 0;
   const gapMs = nowMs - last;
-  const result = { ...state, lastMiningAt: nowMs };
+  const result = { ...state, lastMiningAt: nowMs, electricity: JSON.parse(JSON.stringify(state.electricity || newElectricity(last || nowMs))) };
   const credited = { cryp: 0, blue: 0 };
   if (last > 0 && gapMs > 0) {
-    const creditMs = Math.min(gapMs, MAX_CREDIT_MS);
-    credited.cryp = roundCoin(totalRate(state, "cryp") * creditMs / 1000);
-    credited.blue = roundCoin(totalRate(state, "blue") * creditMs / 1000);
+    const creditEnd = last + Math.min(gapMs, MAX_CREDIT_MS);
+    const crypRate = totalRate(state, "cryp");
+    const blueRate = totalRate(state, "blue");
+    const powerKw = totalPowerKw(state);
+    let crypMined = 0;
+    let blueMined = 0;
+    let cursor = last;
+    while (cursor < creditEnd) {
+      advanceElectricity(result, cursor);
+      const pieceEnd = Math.min(creditEnd, hourStart(cursor) + HOUR_MS);
+      const seconds = (pieceEnd - cursor) / 1000;
+      crypMined += crypRate * seconds;
+      if (!blueStopped(result)) {
+        blueMined += blueRate * seconds;
+        // Kept as an exact integer (kW x ms), so minute-by-minute heartbeats add up to exact kWh.
+        const meteredMs = Math.max(0, pieceEnd - Math.max(cursor, result.electricity.since));
+        result.electricity.meterKwMs += Math.round(powerKw * meteredMs);
+      }
+      cursor = pieceEnd;
+    }
+    credited.cryp = roundCoin(crypMined);
+    credited.blue = roundCoin(blueMined);
     result.cryp = roundCoin(state.cryp + credited.cryp);
     result.blue = roundCoin(state.blue + credited.blue);
   }
+  if (nowMs > 0) advanceElectricity(result, nowMs);
   return { state: result, credited, gapMs };
 }
 
@@ -307,7 +437,9 @@ function buildPodium(players, rates, limit = 10, deposits = {}) {
 
 module.exports = {
   SLOT_COUNT, FIELD_PRICE, FIELD_CELL_PRICE, START_CASH, HEARTBEAT_INTERVAL_MS, MAX_CREDIT_MS, MIN_HEARTBEAT_GAP_MS,
+  ELECTRICITY_PRICE, DEBT_CAP, HOUR_MS, PAY_WINDOW_MS, MAX_BILLS,
   ACTION_TYPES: Object.keys(ACTIONS),
-  GPU_TYPES, GameError, newState, normalizeState, normalizeGpu, totalRate, settleMining, applyAction, applyHeartbeat,
+  GPU_TYPES, GameError, newState, normalizeState, normalizeGpu, totalRate, totalPowerKw, blueStopped, hourStart,
+  advanceElectricity, kwhOf, settleMining, applyAction, applyHeartbeat,
   buildPodium, capitalOf, round, roundCash, roundCoin
 };
