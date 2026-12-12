@@ -27,6 +27,11 @@ const MIN_HEARTBEAT_GAP_MS = 15000; // faster heartbeats are ignored (protects t
 // closes into a bill of kWh x ELECTRICITY_PRICE UAH. The player has PAY_WINDOW_MS to pay it; then the unpaid rest becomes
 // debt. With auto-pay on, the bill is paid at once if the UAH balance covers it, otherwise it becomes debt at once.
 // From DEBT_CAP of debt Blue cards stop mining (and consuming) until the debt is paid below the cap.
+// Prepayment (owner's rules 19-27): the player tops up an electricity balance (`prepaid`, UAH) from the UAH card; a top-up
+// first pays the debt and the unpaid bills, the rest stays prepaid. A new bill is taken from `prepaid` first. If it does
+// not cover the bill: with auto-pay the rest comes from the UAH card (or becomes debt if the card is short); without
+// auto-pay the rest becomes debt at once. With nothing prepaid and auto-pay off, the usual hour to pay applies.
+// Prepaid money never goes back to the UAH card and is not part of the Podium capital.
 // Bills are closed lazily, on the next heartbeat or action: no scheduler, no extra writes. Mining never happens offline
 // (beyond the 60 s), so no kWh can be missed that way.
 const ELECTRICITY_PRICE = 10; // UAH per kWh
@@ -92,7 +97,7 @@ const kwhOf = (kwMs) => roundCoin(kwMs / HOUR_MS); // the meter counts kW x ms
 
 function newElectricity(now) {
   const at = Number(now) || 0;
-  return { since: at, meterHour: hourStart(at), meterKwMs: 0, autoPay: false, bills: [], debt: 0 };
+  return { since: at, meterHour: hourStart(at), meterKwMs: 0, autoPay: false, bills: [], debt: 0, prepaid: 0 };
 }
 
 function normalizeBill(bill) {
@@ -125,7 +130,8 @@ function normalizeElectricity(source, fallbackNow) {
     meterKwMs: Math.round(finiteNonNegative(source.meterKwMs)),
     autoPay: source.autoPay === true,
     bills: Array.isArray(source.bills) ? source.bills.map(normalizeBill).filter(Boolean).slice(-MAX_BILLS) : [],
-    debt: roundCash(finiteNonNegative(source.debt))
+    debt: roundCash(finiteNonNegative(source.debt)),
+    prepaid: roundCash(finiteNonNegative(source.prepaid))
   };
 }
 
@@ -198,15 +204,27 @@ function advanceElectricity(state, atMs) {
       const amount = roundCash(e.meterKwMs * ELECTRICITY_PRICE / HOUR_MS);
       if (amount > 0) {
         const bill = { id: String(hour), hour, kwh: kwhOf(e.meterKwMs), amount, paid: 0, dueAt: hour + HOUR_MS + PAY_WINDOW_MS, status: "unpaid" };
-        if (e.autoPay) {
-          if (state.cash >= amount) {
-            state.cash = roundCash(state.cash - amount);
+        const fromPrepaid = roundCash(Math.min(e.prepaid || 0, amount));
+        if (fromPrepaid > 0) {
+          e.prepaid = roundCash(e.prepaid - fromPrepaid);
+          bill.paid = fromPrepaid;
+        }
+        const rest = roundCash(amount - bill.paid);
+        if (rest <= 0) {
+          bill.status = "paid";
+        } else if (e.autoPay) {
+          if (state.cash >= rest) {
+            state.cash = roundCash(state.cash - rest);
             bill.paid = amount;
             bill.status = "paid";
           } else {
             bill.status = "debt";
-            e.debt = roundCash(e.debt + amount);
+            e.debt = roundCash(e.debt + rest);
           }
+        } else if (fromPrepaid > 0) {
+          // The balance had money but not enough: without auto-pay the rest becomes debt at once (owner's rule 20).
+          bill.status = "debt";
+          e.debt = roundCash(e.debt + rest);
         }
         e.bills.push(bill);
       }
@@ -421,6 +439,29 @@ const ACTIONS = {
       if (bill.paid >= bill.amount) bill.status = "paid";
     });
   },
+  // Prepayment: tops up the electricity balance from the UAH card. The money first pays the debt and the unpaid bills
+  // (like payElectricity), the rest stays on the balance for the next bills. No maximum; it never comes back to the card.
+  topUpElectricity(state, payload) {
+    const e = state.electricity;
+    const requested = Number(payload.amount);
+    if (!Number.isFinite(requested) || requested < MIN_PAYMENT) throw new GameError("invalid-argument", "Мінімальна сума поповнення: 0,01 ₴.");
+    if (Math.abs(roundCash(requested) - requested) > 1e-9) throw new GameError("invalid-argument", "Не більше 2 знаків після коми.");
+    if (requested > state.cash + 1e-9) throw new GameError("failed-precondition", "Недостатньо гривень на картці.");
+    const amount = roundCash(requested);
+    state.cash = roundCash(state.cash - amount);
+    let left = amount;
+    const toDebt = Math.min(left, e.debt);
+    e.debt = roundCash(e.debt - toDebt);
+    left = roundCash(left - toDebt);
+    e.bills.forEach((bill) => {
+      if (left <= 0 || bill.status !== "unpaid") return;
+      const part = Math.min(left, roundCash(bill.amount - bill.paid));
+      bill.paid = roundCash(bill.paid + part);
+      left = roundCash(left - part);
+      if (bill.paid >= bill.amount) bill.status = "paid";
+    });
+    e.prepaid = roundCash((e.prepaid || 0) + left);
+  },
   // Auto-pay applies to the bills issued from now on; bills already issued are paid with payElectricity.
   setAutoPay(state, payload) {
     if (typeof payload.on !== "boolean") throw new GameError("invalid-argument", "Невірне значення автосписання.");
@@ -460,7 +501,7 @@ function applyHeartbeat(state, nowMs) {
   if (gapMs >= 0 && gapMs < MIN_HEARTBEAT_GAP_MS) return { state, changed: false, credited: { cryp: 0, blue: 0 } };
   const settled = settleMining(state, nowMs);
   const earns = totalRate(state, "cryp") > 0 || totalRate(state, "blue") > 0;
-  const billsOf = (s) => JSON.stringify([s.electricity && s.electricity.bills, s.electricity && s.electricity.debt, s.cash]);
+  const billsOf = (s) => JSON.stringify([s.electricity && s.electricity.bills, s.electricity && s.electricity.debt, s.electricity && s.electricity.prepaid, s.cash]);
   if (!earns && billsOf(settled.state) === billsOf(state)) return { state, changed: false, credited: settled.credited };
   return { state: settled.state, changed: true, credited: settled.credited };
 }

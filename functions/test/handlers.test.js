@@ -219,7 +219,10 @@ test("every function the browser calls exists, and every action type it sends is
   assert.deepEqual(called, ["bankDeposit", "bankTransfer", "deleteAccount", "gameAction", "heartbeat", "initPlayer", "openBankAccount"]);
   for (const name of called) assert.equal(typeof fns[name], "function", name);
   const sent = [...new Set([...read("game.js").matchAll(/serverAction\("([A-Za-z]+)"/g)].map((match) => match[1]))].sort();
-  assert.deepEqual(sent, [...engine.ACTION_TYPES].sort(), "the browser uses every server action and nothing else");
+  // topUpElectricity ships on the server first (docs/DEPLOY.md: functions before the site that needs them); the prepaid
+  // electricity screen that sends it comes in the next release.
+  const serverFirst = ["topUpElectricity"];
+  assert.deepEqual(sent, [...engine.ACTION_TYPES].filter((type) => !serverFirst.includes(type)).sort(), "the browser uses every server action and nothing else");
 });
 
 test("every function refuses a caller who is not signed in", async () => {
