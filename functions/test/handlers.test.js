@@ -1155,6 +1155,9 @@ test("Blue is locked until the extra field is bought: no Blue GPUs and no new Bl
   assert.equal(db.read("players/u1").blue, 1000);
   assert.equal(db.read(`bankAccounts/${CrypBank.accountDocId("u1", "blue")}`), undefined);
 
+  await rejects(fns.gameAction(as("u1", { type: "buyExtraField", payload: {}, opId: opId() })), "failed-precondition");
+  assert.equal(db.read("players/u1").cash, 20000, "no UAH card: no extra field");
+  await fns.openBankAccount(as("u1", { currency: "uah" }));
   await fns.gameAction(as("u1", { type: "buyExtraField", payload: {}, opId: opId() }));
   assert.equal((await buy()).state.inventory.length, 1);
   assert.equal((await fns.openBankAccount(as("u1", { currency: "blue" }))).created, true);
@@ -1162,4 +1165,38 @@ test("Blue is locked until the extra field is bought: no Blue GPUs and no new Bl
   // a Blue card opened before the lock stays, field or not
   db.put("players/u1", { ...db.read("players/u1"), hasExtraField: false });
   assert.equal((await fns.openBankAccount(as("u1", { currency: "blue" }))).created, false);
+});
+
+test("initPlayer asks an existing player without the UAH card to open it, and stops once it is open", async () => {
+  const { exports: fns } = setup();
+  assert.ok(!("needsUahCard" in await fns.initPlayer(as("u1"))), "a player being created is not asked");
+  assert.equal((await fns.initPlayer(as("u1"))).needsUahCard, true);
+  await fns.openBankAccount(as("u1", { currency: "uah" }));
+  assert.ok(!("needsUahCard" in await fns.initPlayer(as("u1"))));
+});
+
+test("bankTransfer: with an electricity debt every currency and any amount pays 25%, gone once the debt is paid", async () => {
+  const { db, call, send } = await twoPlayers();
+  const electricity = (debt) => db.put("players/u1", { ...db.read("players/u1"), cryp: 1000, blue: 100, electricity: { ...engine.newState(NOW).electricity, debt } });
+  electricity(10);
+  for (const [currency, amount, fee] of [["uah", 100, 25], ["cryp", 0.02, 0.005], ["blue", 40, 10], ["uah", 60000, 15000]]) {
+    const input = { currency, amount, cardNumber: db.read(`bankAccounts/u2_${currency}`).cardNumber };
+    const quoted = await call("u1", "quote", input);
+    assert.deepEqual([quoted.fee, quoted.debtFee, quoted.feeFromCardPossible], [fee, true, true], currency);
+  }
+  const before = db.read("players/u1").cash;
+  const onTop = await send("uah", 100, { feeFromCard: true });
+  assert.deepEqual([onTop.receive, before - onTop.state.cash], [100, 125]);
+  await call("u1", "cancel", { id: onTop.id });
+  const fromAmount = await send("blue", 40);
+  assert.deepEqual([fromAmount.receive, fromAmount.state.blue], [30, 60]);
+  await call("u1", "complete", { id: fromAmount.id });
+
+  // The debt appears between the confirmation screen and "Підтвердити": the shown fee no longer holds.
+  electricity(0);
+  const input = { currency: "uah", amount: 100, cardNumber: db.read("bankAccounts/u2_uah").cardNumber };
+  const quoted = await call("u1", "quote", input);
+  assert.deepEqual([quoted.fee, quoted.debtFee], [0, false]);
+  electricity(10);
+  await rejects(call("u1", "create", { ...input, fee: quoted.fee, opId: opId() }), "aborted");
 });

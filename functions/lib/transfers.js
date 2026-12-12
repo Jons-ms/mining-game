@@ -9,6 +9,8 @@ const RULES = {
   blue: { balanceKey: "blue", digits: 6, dailyLimit: 1000, hard: true, label: "Blue" }
 };
 const FEE_RATE = 0.05;
+// While the sender has an electricity debt: this fee instead of the usual one, on any amount in every currency.
+const DEBT_FEE_RATE = 0.25;
 const MIN_AMOUNT = 0.01;
 const HOLD_MS = 10000; // the sender may cancel during this time
 const GRACE_MS = 2000; // network delay allowed to a "cancel" pressed at the last moment
@@ -30,8 +32,9 @@ function usedToday(limits, currency, day) {
   return limits && limits.day === day ? Number(limits[currency]) || 0 : 0;
 }
 
-// Checks the amount against the minimum and the daily limit. Returns { amount, fee, receive }.
-function price(currency, value, used) {
+// Checks the amount against the minimum and the daily limit. Returns { amount, fee, receive, debtFee }.
+// `inDebt`: the sender has an electricity debt. The limits stay the same, only the fee changes.
+function price(currency, value, used, inDebt = false) {
   const rule = ruleOf(currency);
   const amount = Number(value);
   if (!Number.isFinite(amount) || amount < MIN_AMOUNT) fail("invalid-argument", "Мінімальна сума переказу: 0,01.");
@@ -42,10 +45,11 @@ function price(currency, value, used) {
     fail("failed-precondition", `Добовий ліміт ${rule.dailyLimit} ${rule.label}. Сьогодні ще можна переказати: ${left}.`);
   }
   const excess = Math.max(0, total - rule.dailyLimit) - Math.max(0, used - rule.dailyLimit);
-  const fee = rule.hard ? 0 : engine.roundCash(excess * FEE_RATE);
-  return { amount, fee, receive: engine.round(amount - fee, rule.digits) };
+  let fee = rule.hard ? 0 : engine.roundCash(excess * FEE_RATE);
+  if (inDebt) fee = engine.round(amount * DEBT_FEE_RATE, rule.digits);
+  return { amount, fee, receive: engine.round(amount - fee, rule.digits), debtFee: inDebt && fee > 0 };
 }
 
 const addBalance = (currency, balance, delta) => engine.round((Number(balance) || 0) + delta, RULES[currency].digits);
 
-module.exports = { RULES, FEE_RATE, MIN_AMOUNT, HOLD_MS, GRACE_MS, LOOKUPS_PER_MINUTE, MAX_CONTACTS_PER_CARD, dayKey, ruleOf, usedToday, price, addBalance };
+module.exports = { RULES, FEE_RATE, DEBT_FEE_RATE, MIN_AMOUNT, HOLD_MS, GRACE_MS, LOOKUPS_PER_MINUTE, MAX_CONTACTS_PER_CARD, dayKey, ruleOf, usedToday, price, addBalance };

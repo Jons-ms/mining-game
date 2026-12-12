@@ -546,3 +546,16 @@ footer { color: #69758b; font-size: 10px; margin-top: 22px; justify-content: fle
 .request-notice { border: 1px solid rgba(255, 122, 138, .35); }
 .request-notice .request-sum { color: var(--muted); }
 .request-modes { display: flex; gap: 8px; }
+
+/* Електроенергія */
+.farm-power.is-stopped, .debt-warning { color: var(--danger); }
+.electricity-box form { display: grid; gap: 10px; }
+.electricity-autopay { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
+.electricity-autopay input { width: auto; }
+#uahCardModal .full-width { margin-top: 8px; }
+.electricity-box .electricity-autopay { display: flex; grid-template-columns: none; }
+.electricity-box .electricity-autopay input { flex: none; margin: 0; }
+.electricity-box dd, .electricity-box .transfer-history strong { white-space: nowrap; }
+.electricity-box .transfer-actions { flex-wrap: wrap; }
+.beta-badge { display: inline-block; margin-left: 6px; padding: 1px 7px; border: 1px solid var(--purple); border-radius: 99px; color: var(--purple); font-size: 11px; font-weight: 700; letter-spacing: 0.02em; vertical-align: 2px; }
+.electricity-box .beta-note { margin-top: -4px; }

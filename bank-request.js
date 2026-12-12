@@ -122,17 +122,7 @@
   function listSay(text) { $("requestListMessage").textContent = text || ""; }
 
   function renderBadge() {
-    const count = data.incoming.filter((item) => item.status === "open").length + data.notices.length;
-    const badge = $("bankBadge");
-    badge.dataset.requests = String(count);
-    const deposits = Number(badge.dataset.deposits) || 0;
-    const total = count + deposits;
-    badge.hidden = total === 0;
-    badge.textContent = total ? String(total) : "";
-    const parts = [];
-    if (deposits) parts.push("Завершених депозитів: " + deposits);
-    if (count) parts.push("Нових запитів і сповіщень: " + count);
-    badge.setAttribute("aria-label", parts.join(". "));
+    bank.setBadge("requests", data.incoming.filter((item) => item.status === "open").length + data.notices.length);
   }
 
   function requestCard(item, title) {
