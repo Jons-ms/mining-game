@@ -91,7 +91,7 @@
 
   function billStatus(bill) {
     if (bill.status === "paid") return "Сплачено";
-    if (bill.status === "debt") return bill.paid > 0 ? "Частково з балансу, решта — борг" : "Перейшов у борг";
+    if (bill.status === "debt") return bill.paid > 0 ? "Частково сплачено, решта — борг" : "Перейшов у борг";
     const part = bill.paid > 0 ? "залишок " + uah(bill.rest) + ", " : "";
     return "Не сплачено: " + part + "до " + clock(bill.dueAt);
   }

@@ -604,7 +604,12 @@ footer { color: #69758b; font-size: 10px; margin-top: 22px; justify-content: fle
 .electricity-cards li.is-free small { color: var(--accent); }
 .electricity-card-name { flex: 1; min-width: 0; font-weight: 650; }
 .electricity-cards strong { min-width: 60px; text-align: right; white-space: nowrap; }
-.electricity-history summary { cursor: pointer; font-weight: 650; font-size: 14px; }
+.electricity-history summary { cursor: pointer; font-weight: 650; font-size: 14px; min-height: 44px; display: flex; align-items: center; margin: -14px -16px; padding: 0 16px; }
+.electricity-history[open] summary { margin-bottom: 0; }
+.electricity-history summary { list-style: none; justify-content: space-between; gap: 10px; }
+.electricity-history summary::-webkit-details-marker { display: none; }
+.electricity-history summary::after { content: ""; width: 8px; height: 8px; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); flex: none; transform: rotate(45deg); margin-top: -4px; }
+.electricity-history[open] summary::after { transform: rotate(-135deg); margin-top: 4px; }
 .electricity-history .transfer-history strong { white-space: nowrap; }
 .electricity-sheet-backdrop { position: fixed; inset: 0; z-index: 61; display: flex; align-items: flex-end; justify-content: center; background: rgba(5, 8, 14, .62); }
 .electricity-sheet { width: min(480px, 100%); max-height: 92vh; overflow-y: auto; padding: 10px 20px 26px; border-radius: 26px 26px 0 0; border-top: 1px solid var(--border); background: var(--panel-soft); }
