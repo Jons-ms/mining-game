@@ -164,7 +164,9 @@
   const electricityPanel = electricity ? electricity.createPanel(document) : null;
   const serverNow = () => Date.now() + serverClockOffset;
   const electricityView = () => (electricity ? electricity.summary(state.electricity, serverNow()) : null);
-  let electricityOpen = false; // the box opens with the "Електроенергія" button in the bank
+  let electricityOpen = false; // the screen opens with the "Електроенергія" button in the bank
+  // Bottom sheet of the electricity screen: null | "topup" (amount) | "confirm" | "done".
+  const electricitySheet = { step: null, kind: "topup", amount: 0, last: 0 };
   let debtReported = false; // the server refused a sale because of a debt this tab has not received yet
 
   function powerKw() {
@@ -188,7 +190,13 @@
     const power = powerKw();
     const relevant = state.hasExtraField || power > 0 || view.bills.length > 0 || view.owed > 0 || view.meterKwh > 0;
     if (!relevant) electricityOpen = false;
-    electricityPanel({ ...view, visible: relevant, open: electricityOpen, powerKw: view.stopped ? 0 : power });
+    if (!relevant || !electricityOpen) electricitySheet.step = null;
+    document.body.classList.toggle("electricity-open", relevant && electricityOpen);
+    electricityPanel({
+      ...view, visible: relevant, open: electricityOpen, powerKw: view.stopped ? 0 : power,
+      cards: electricityCards(), cash: state.cash,
+      sheet: { ...electricitySheet, input: parseAmount($("electricityAmount").value) }
+    });
     // A bill waiting for payment is announced on the "Банк" button until it is paid or becomes debt.
     if (window.CrypBank && window.CrypBank.setBadge) window.CrypBank.setBadge("bills", view.bills.filter((bill) => bill.status === "unpaid").length);
     const note = $("farmPower");
@@ -199,11 +207,43 @@
     note.classList.toggle("is-stopped", stopped);
   }
 
-  async function payElectricity(payload) {
-    if (await serverAction("payElectricity", payload)) {
-      $("electricityAmount").value = "";
-      showToast("Оплату за електроенергію зараховано.");
-    }
+  // The cards on the field grouped by model, for the "Хто споживає" list. CRYP cards are one free row.
+  function electricityCards() {
+    const rows = {};
+    allGPUs().forEach((gpu) => {
+      const type = GPU_TYPES.find((item) => item.id === gpu.id);
+      const free = !type || !(type.kw > 0);
+      const key = free ? "cryp" : type.id;
+      rows[key] = rows[key] || { label: free ? "Карти CRYP" : "Blue · " + type.name, count: 0, kw: free ? 0 : type.kw, free };
+      rows[key].count += 1;
+    });
+    return Object.values(rows).sort((a, b) => Number(a.free) - Number(b.free) || b.kw - a.kw);
+  }
+
+  function setElectricitySheet(changes) {
+    Object.assign(electricitySheet, changes);
+    renderElectricity();
+  }
+
+  // "Сплатити": everything owed, or as much as the UAH card holds. It is sent as a top-up of exactly the confirmed amount,
+  // so a bill issued between the confirmation and the request can never make the server take more than the player saw.
+  function openElectricityPay() {
+    const view = electricityView();
+    if (!view || view.owed <= 0) return;
+    setElectricitySheet({ step: "confirm", kind: "pay", amount: Math.round(Math.min(view.owed, state.cash) * 100) / 100 });
+  }
+
+  function openElectricityTopUp() {
+    const view = electricityView();
+    $("electricityAmount").value = view && view.owed > 0 ? String(view.owed).replace(".", ",") : "";
+    setElectricitySheet({ step: "topup", kind: "topup" });
+    $("electricityAmount").focus();
+  }
+
+  async function confirmElectricity() {
+    const { kind, amount } = electricitySheet;
+    const done = await serverAction("topUpElectricity", { amount });
+    if (done) setElectricitySheet({ step: "done", last: amount });
   }
 
   async function setAutoPay(on) {
@@ -1143,20 +1183,39 @@
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape" && !els.inventoryModal.hidden) closeInventory();
     if (event.key === "Escape" && !els.gpuActionModal.hidden) closeGPUActions();
+    if (event.key === "Escape" && electricityOpen) {
+      if (electricitySheet.step) setElectricitySheet({ step: null });
+      else toggleElectricity(false);
+    }
   });
 
-  $("electricityPayForm").addEventListener("submit", (event) => {
-    event.preventDefault();
-    const amount = parseAmount($("electricityAmount").value);
-    if (!Number.isFinite(amount) || amount <= 0) showToast("Введи суму оплати.");
-    else payElectricity({ amount });
+  $("electricityPayButton").addEventListener("click", openElectricityPay);
+  $("electricityTopUpButton").addEventListener("click", openElectricityTopUp);
+  $("electricityQuick").addEventListener("click", () => {
+    const view = electricityView();
+    if (view) $("electricityAmount").value = String(view.owed).replace(".", ",");
+    renderElectricity();
   });
-  $("electricityPayAll").addEventListener("click", () => payElectricity({ all: true }));
+  $("electricityAmount").addEventListener("input", renderElectricity);
+  $("electricityStepTopUp").addEventListener("submit", (event) => {
+    event.preventDefault();
+    const view = electricityView();
+    const amount = parseAmount($("electricityAmount").value);
+    if (!view || !electricity.checkTopUp(amount, view, state.cash).ok) return;
+    setElectricitySheet({ step: "confirm", kind: "topup", amount: Math.round(amount * 100) / 100 });
+  });
+  $("electricityConfirmButton").addEventListener("click", confirmElectricity);
+  ["electricityTopUpCancel", "electricityConfirmCancel", "electricityDoneClose"].forEach((id) =>
+    $(id).addEventListener("click", () => setElectricitySheet({ step: null })));
+  $("electricitySheet").addEventListener("click", (event) => {
+    if (event.target === $("electricitySheet")) setElectricitySheet({ step: null });
+  });
   $("electricityAutoPay").addEventListener("change", () => setAutoPay($("electricityAutoPay").checked));
   function toggleElectricity(open) {
     electricityOpen = open;
+    if (!open) electricitySheet.step = null;
     renderElectricity();
-    if (open) $("electricityBox").scrollIntoView({ behavior: "smooth", block: "nearest" });
+    if (open) $("electricityScreen").scrollTop = 0;
   }
   $("electricitySwipeButton").addEventListener("click", () => toggleElectricity(!electricityOpen));
   $("electricityOpenButton").addEventListener("click", () => toggleElectricity(!electricityOpen));

@@ -551,13 +551,88 @@ footer { color: #69758b; font-size: 10px; margin-top: 22px; justify-content: fle
 
 /* Електроенергія */
 .farm-power.is-stopped, .debt-warning { color: var(--danger); }
-.electricity-box form { display: grid; gap: 10px; }
-.electricity-autopay { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
-.electricity-autopay input { width: auto; }
 #uahCardModal .full-width { margin-top: 8px; }
-.electricity-box .electricity-autopay { display: flex; grid-template-columns: none; }
-.electricity-box .electricity-autopay input { flex: none; margin: 0; }
-.electricity-box dd, .electricity-box .transfer-history strong { white-space: nowrap; }
-.electricity-box .transfer-actions { flex-wrap: wrap; }
 .beta-badge { display: inline-block; margin-left: 6px; padding: 1px 7px; border: 1px solid var(--purple); border-radius: 99px; color: var(--purple); font-size: 11px; font-weight: 700; letter-spacing: 0.02em; vertical-align: 2px; }
-.electricity-box .beta-note { margin-top: -4px; }
+
+/* Екран «Електроенергія» (концепт E): баланс, оплата й поповнення в нижній панелі */
+.electricity-screen { position: fixed; inset: 0; z-index: 60; overflow-y: auto; background: var(--bg); }
+.electricity-screen[hidden], .electricity-sheet-backdrop[hidden], .electricity-sheet [hidden] { display: none; }
+.electricity-inner { width: min(480px, 100%); margin: 0 auto; padding: 14px 16px 32px; display: grid; gap: 12px; }
+.electricity-head { display: flex; align-items: center; gap: 12px; }
+.electricity-head h2 { flex: 1; font-size: 21px; }
+.electricity-back { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--border); background: transparent; color: var(--text); }
+.electricity-card, .electricity-row { border: 1px solid var(--border); background: var(--panel-soft); border-radius: 18px; padding: 14px 16px; }
+.electricity-card { display: grid; gap: 12px; padding: 18px; border-radius: 22px; }
+.electricity-card[data-tone="debt"], .electricity-card[data-tone="owes"] { border-color: rgba(255, 141, 155, .35); }
+.electricity-card[data-tone="plus"] { border-color: rgba(128, 240, 189, .35); }
+.electricity-card-top { display: flex; justify-content: space-between; align-items: center; gap: 10px; color: var(--muted); font-size: 14px; }
+.electricity-chip { padding: 5px 10px; border-radius: 99px; font-size: 12px; font-weight: 800; background: var(--panel); color: var(--muted); white-space: nowrap; }
+[data-tone="debt"] .electricity-chip, [data-tone="owes"] .electricity-chip { background: rgba(255, 141, 155, .14); color: var(--danger); }
+[data-tone="plus"] .electricity-chip { background: var(--accent-dark); color: var(--accent); }
+.electricity-balance { font-size: 40px; line-height: 1; letter-spacing: -.03em; overflow-wrap: anywhere; }
+[data-tone="debt"] .electricity-balance, [data-tone="owes"] .electricity-balance { color: var(--danger); }
+[data-tone="plus"] .electricity-balance { color: var(--accent); }
+.electricity-sub { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.45; }
+.electricity-bar-labels { display: flex; justify-content: space-between; gap: 10px; color: var(--muted); font-size: 12px; margin-bottom: -6px; }
+.electricity-bar-labels span:last-child { font-weight: 700; color: var(--text); white-space: nowrap; }
+.electricity-bar { height: 6px; border-radius: 99px; background: var(--panel); overflow: hidden; }
+.electricity-bar div { height: 100%; border-radius: 99px; background: var(--muted); transition: width .3s; }
+[data-tone="debt"] .electricity-bar div, [data-tone="owes"] .electricity-bar div { background: var(--danger); }
+[data-tone="plus"] .electricity-bar div { background: var(--accent); }
+.electricity-warning { margin: 0; padding: 10px 12px; border-radius: 12px; background: rgba(255, 141, 155, .1); color: var(--danger); font-size: 12px; line-height: 1.45; }
+.electricity-actions { display: flex; gap: 10px; }
+.electricity-actions button { flex: 1; min-height: 50px; border-radius: 14px; font-size: 15px; }
+.electricity-actions button[hidden] { display: none; }
+.electricity-autopay { display: flex; align-items: center; gap: 14px; cursor: pointer; }
+.electricity-autopay > span { flex: 1; display: grid; gap: 3px; }
+.electricity-autopay small, .electricity-row small { color: var(--muted); font-size: 12px; line-height: 1.4; }
+.electricity-autopay input { appearance: none; flex: none; width: 52px; height: 32px; margin: 0; padding: 0; border: 0; border-radius: 99px; background: var(--border); position: relative; cursor: pointer; transition: background .2s; }
+.electricity-autopay input::after { content: ""; position: absolute; top: 3px; left: 3px; width: 26px; height: 26px; border-radius: 50%; background: var(--text); transition: transform .2s; }
+.electricity-autopay input:checked { background: var(--accent); }
+.electricity-autopay input:checked::after { transform: translateX(20px); background: #081a15; }
+.electricity-autopay input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.electricity-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.electricity-stats .electricity-row { display: grid; gap: 4px; }
+.electricity-stats strong { font-size: 20px; }
+.electricity-unit { font-size: 13px; }
+.electricity-list-box h3 { margin: 0 0 4px; font-size: 15px; }
+.electricity-list-box .small-note { margin: 6px 0 0; }
+.electricity-cards { list-style: none; margin: 0; padding: 0; }
+.electricity-cards li { display: flex; align-items: center; gap: 10px; padding: 11px 0; border-bottom: 1px solid var(--border); font-size: 14px; }
+.electricity-dot { width: 10px; height: 10px; border-radius: 3px; background: #6ea8ff; flex: none; }
+.electricity-cards li.is-free .electricity-dot { background: var(--accent); }
+.electricity-cards li.is-free small { color: var(--accent); }
+.electricity-card-name { flex: 1; min-width: 0; font-weight: 650; }
+.electricity-cards strong { min-width: 60px; text-align: right; white-space: nowrap; }
+.electricity-history summary { cursor: pointer; font-weight: 650; font-size: 14px; min-height: 44px; display: flex; align-items: center; margin: -14px -16px; padding: 0 16px; }
+.electricity-history[open] summary { margin-bottom: 0; }
+.electricity-history summary { list-style: none; justify-content: space-between; gap: 10px; }
+.electricity-history summary::-webkit-details-marker { display: none; }
+.electricity-history summary::after { content: ""; width: 8px; height: 8px; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); flex: none; transform: rotate(45deg); margin-top: -4px; }
+.electricity-history[open] summary::after { transform: rotate(-135deg); margin-top: 4px; }
+.electricity-history .transfer-history strong { white-space: nowrap; }
+.electricity-sheet-backdrop { position: fixed; inset: 0; z-index: 61; display: flex; align-items: flex-end; justify-content: center; background: rgba(5, 8, 14, .62); }
+.electricity-sheet { width: min(480px, 100%); max-height: 92vh; overflow-y: auto; padding: 10px 20px 26px; border-radius: 26px 26px 0 0; border-top: 1px solid var(--border); background: var(--panel-soft); }
+.electricity-sheet form, .electricity-sheet > div { display: grid; gap: 14px; }
+.electricity-sheet h3 { margin: 0; font-size: 19px; }
+.electricity-sheet label { color: var(--muted); font-size: 12px; margin-bottom: -8px; }
+.electricity-sheet input { height: 58px; border-radius: 16px; font-size: 26px; font-weight: 800; }
+.electricity-sheet .primary-button { min-height: 52px; border-radius: 14px; font-size: 16px; }
+.electricity-grip { display: block; width: 40px; height: 5px; margin: 0 auto 14px; border-radius: 99px; background: var(--border); }
+.electricity-quick { text-align: left; }
+.electricity-note { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.4; }
+.electricity-note.is-error { color: var(--danger); }
+.electricity-note:empty { display: none; }
+.electricity-link { min-height: 44px; border: 0; background: none; color: var(--muted); font-weight: 650; }
+.electricity-confirm { display: grid; grid-template-columns: auto 1fr; margin: 0; padding: 4px 16px; border-radius: 16px; background: var(--panel); font-size: 14px; }
+.electricity-confirm dt, .electricity-confirm dd { margin: 0; padding: 12px 0; border-bottom: 1px solid var(--border); }
+.electricity-confirm dt { color: var(--muted); }
+.electricity-confirm dd { text-align: right; font-weight: 700; }
+.electricity-confirm dt:nth-last-of-type(1), .electricity-confirm dd:last-child { border-bottom: 0; }
+.electricity-sheet [data-tone="minus"] { color: var(--danger); }
+.electricity-sheet [data-tone="plus"] { color: var(--accent); }
+.electricity-done { justify-items: center; text-align: center; padding-top: 4px; }
+.electricity-done p { margin: 0; color: var(--muted); }
+.electricity-done .primary-button { justify-self: stretch; }
+.electricity-check { display: grid; place-items: center; width: 72px; height: 72px; border-radius: 50%; background: var(--accent-dark); color: var(--accent); }
+body.electricity-open { overflow: hidden; }

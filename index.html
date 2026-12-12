@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#10131d">
   <title>Майнінг-гра</title>
-  <link rel="stylesheet" href="style.css?v=20261212-3">
+  <link rel="stylesheet" href="style.css?v=20261212-5">
   <script>
     // Diagnostics for login issues, including browser-native form validation.
     window.addEventListener("error", function (event) {
@@ -44,12 +44,12 @@
   <script src="firebase-config.js?v=20261122-1" defer></script>
   <script src="market-history.js?v=20261207-1" defer></script>
   <script src="market-chart.js?v=20261207-2" defer></script>
-  <script src="electricity.js?v=20261212-2" defer></script>
+  <script src="electricity.js?v=20261212-4" defer></script>
   <script src="bank.js?v=20261212-2" defer></script>
   <script src="bank-transfer.js?v=20261212-1" defer></script>
   <script src="bank-deposit.js?v=20261212-2" defer></script>
   <script src="bank-request.js?v=20261212-2" defer></script>
-  <script src="game.js?v=20261212-4" defer></script>
+  <script src="game.js?v=20261212-6" defer></script>
 </head>
 <body>
 
@@ -265,7 +265,7 @@
             <span class="bank-action-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11m-5-5 5 5 5-5M5 20h14"/></svg></span>
             <span id="requestSwipeLabel">Попросити</span>
           </button>
-          <button type="button" class="bank-action" id="electricitySwipeButton" aria-controls="electricityBox" aria-expanded="false" hidden>
+          <button type="button" class="bank-action" id="electricitySwipeButton" aria-controls="electricityScreen" aria-expanded="false" hidden>
             <span class="bank-action-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 4 14h7l-1 8 9-12h-7l1-8z"/></svg><span class="nav-badge action-badge" id="electricitySwipeBadge" hidden></span></span>
             <span>Електроенергія</span>
           </button>
@@ -274,7 +274,7 @@
           <button type="button" class="primary-button" id="transferOpenButton" hidden>Переказ коштів</button>
           <button type="button" class="primary-button" id="depositOpenButton" hidden>Депозит</button>
           <button type="button" class="primary-button" id="requestOpenButton" hidden>Запит коштів</button>
-          <button type="button" class="primary-button" id="electricityOpenButton" aria-controls="electricityBox" aria-expanded="false" hidden>Електроенергія<span class="nav-badge" id="electricityOpenBadge" hidden></span></button>
+          <button type="button" class="primary-button" id="electricityOpenButton" aria-controls="electricityScreen" aria-expanded="false" hidden>Електроенергія<span class="nav-badge" id="electricityOpenBadge" hidden></span></button>
           <div class="transfer-choose" id="transferChoose" hidden></div>
           <div class="transfer-choose" id="requestChoose" hidden></div>
         </div>
@@ -396,27 +396,6 @@
           <ul class="deposit-list" id="depositList"></ul>
           <div class="transfer-actions"><button type="button" class="secondary-button" id="depositListClose">Назад</button></div>
         </div>
-        <div class="transfer-box electricity-box" id="electricityBox" hidden>
-          <h3>Електроенергія <span class="beta-badge">Бета</span></h3>
-          <p class="small-note beta-note">Бета-версія: правила, ціни й вигляд ще можуть змінитися.</p>
-          <dl>
-            <dt>Наступний рахунок</dt><dd id="electricityNext">—</dd>
-            <dt>Споживання зараз</dt><dd id="electricityPower">—</dd>
-            <dt>Чекають оплати</dt><dd id="electricityUnpaid">—</dd>
-            <dt>Борг</dt><dd id="electricityDebt">—</dd>
-          </dl>
-          <p class="small-note debt-warning" id="electricityWarning" role="status" hidden></p>
-          <form id="electricityPayForm" autocomplete="off">
-            <label>Сума оплати, ₴<input id="electricityAmount" inputmode="decimal" placeholder="Можна частинами"></label>
-            <div class="transfer-actions"><button type="submit" class="primary-button" id="electricityPayButton">Оплатити</button><button type="button" class="secondary-button" id="electricityPayAll">Сплатити все</button></div>
-          </form>
-          <label class="electricity-autopay"><input type="checkbox" id="electricityAutoPay"> Автосписання нових рахунків із ₴-картки</label>
-          <p class="small-note">Рахунок приходить щогодини, на оплату є одна година. Без автосписання чи оплати він стає боргом.</p>
-          <h3 class="bank-subtitle">Рахунки</h3>
-          <p class="small-note" id="electricityBillsEmpty">Рахунків ще немає.</p>
-          <ul class="transfer-history" id="electricityBills"></ul>
-          <div class="transfer-actions"><button type="button" class="secondary-button" id="electricityClose">Закрити</button></div>
-        </div>
         <p class="small-note bank-note">Картка показує твій поточний баланс у грі. Відкриття рахунку не змінює й не створює гроші.</p>
         <div class="bank-history">
         <h3 class="bank-subtitle">Історія операцій</h3>
@@ -485,6 +464,84 @@
     <footer><span id="saveStatus">Збереження на цьому пристрої</span></footer>
   </main>
 
+  <div class="electricity-screen" id="electricityScreen" role="dialog" aria-modal="true" aria-labelledby="electricityTitle" hidden>
+    <div class="electricity-inner">
+      <header class="electricity-head">
+        <button type="button" class="electricity-back" id="electricityClose" aria-label="Назад до Банку"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></button>
+        <h2 id="electricityTitle">Електроенергія</h2>
+        <span class="beta-badge">Бета</span>
+      </header>
+
+      <section class="electricity-card" id="electricityCard" data-tone="zero" aria-label="Баланс електроенергії">
+        <div class="electricity-card-top"><span>Баланс електроенергії</span><span class="electricity-chip" id="electricityChip">—</span></div>
+        <strong class="electricity-balance" id="electricityBalance">0,00 ₴</strong>
+        <p class="electricity-sub" id="electricitySub"></p>
+        <div class="electricity-bar-labels"><span id="electricityBarLeft"></span><span id="electricityBarRight"></span></div>
+        <div class="electricity-bar" aria-hidden="true"><div id="electricityBarFill"></div></div>
+        <p class="electricity-warning" id="electricityWarning" role="status" hidden></p>
+        <div class="electricity-actions">
+          <button type="button" class="primary-button" id="electricityPayButton">Сплатити</button>
+          <button type="button" class="secondary-button" id="electricityTopUpButton">Поповнити</button>
+        </div>
+      </section>
+
+      <label class="electricity-row electricity-autopay">
+        <span><strong>Автооплата з ₴-картки</strong><small id="electricityAutoHint"></small></span>
+        <input type="checkbox" role="switch" id="electricityAutoPay" aria-checked="false">
+      </label>
+
+      <div class="electricity-stats">
+        <div class="electricity-row"><small>Споживання зараз</small><strong id="electricityPowerNow">0 кВт</strong><small id="electricityPowerCost"></small></div>
+        <div class="electricity-row"><small>Сьогодні</small><strong><span id="electricityToday">0</span> <span class="electricity-unit">кВт·год</span></strong><small id="electricityTodayCost"></small></div>
+      </div>
+
+      <section class="electricity-row electricity-list-box" aria-labelledby="electricityCardsTitle">
+        <h3 id="electricityCardsTitle">Хто споживає</h3>
+        <p class="small-note" id="electricityCardsEmpty">На полі немає відеокарт.</p>
+        <ul class="electricity-cards" id="electricityCards"></ul>
+        <p class="small-note">Тариф 10 ₴ за кВт·год. Карта в інвентарі не споживає енергію.</p>
+      </section>
+
+      <details class="electricity-row electricity-history">
+        <summary>Історія рахунків</summary>
+        <p class="small-note" id="electricityBillsEmpty">Рахунків ще немає.</p>
+        <ul class="transfer-history" id="electricityBills"></ul>
+      </details>
+    </div>
+
+    <div class="electricity-sheet-backdrop" id="electricitySheet" hidden>
+      <div class="electricity-sheet" role="dialog" aria-modal="true" aria-label="Оплата електроенергії">
+        <span class="electricity-grip" aria-hidden="true"></span>
+        <form id="electricityStepTopUp" autocomplete="off" hidden>
+          <h3>Поповнити баланс</h3>
+          <label for="electricityAmount">Сума, ₴</label>
+          <input id="electricityAmount" inputmode="decimal" placeholder="0,00">
+          <button type="button" class="secondary-button electricity-quick" id="electricityQuick" hidden>—</button>
+          <p class="electricity-note" id="electricityTopUpNote"></p>
+          <button type="submit" class="primary-button" id="electricityTopUpNext">Далі</button>
+          <button type="button" class="electricity-link" id="electricityTopUpCancel">Скасувати</button>
+        </form>
+        <div id="electricityStepConfirm" hidden>
+          <h3 id="electricityConfirmTitle">Підтвердіть оплату</h3>
+          <dl class="electricity-confirm">
+            <dt>Звідки</dt><dd id="electricityConfirmCard">—</dd>
+            <dt>Сума</dt><dd id="electricityConfirmSum">—</dd>
+            <dt>Баланс зараз</dt><dd id="electricityConfirmNow">—</dd>
+            <dt>Баланс після</dt><dd id="electricityConfirmAfter">—</dd>
+          </dl>
+          <p class="electricity-note" id="electricityConfirmNote"></p>
+          <button type="button" class="primary-button" id="electricityConfirmButton">Підтвердити</button>
+          <button type="button" class="electricity-link" id="electricityConfirmCancel">Скасувати</button>
+        </div>
+        <div class="electricity-done" id="electricityStepDone" hidden>
+          <span class="electricity-check" aria-hidden="true"><svg viewBox="0 0 24 24" width="36" height="36" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>
+          <h3 id="electricityDoneTitle">Готово</h3>
+          <p>Баланс: <strong id="electricityDoneBalance">—</strong></p>
+          <button type="button" class="primary-button" id="electricityDoneClose">Готово</button>
+        </div>
+      </div>
+    </div>
+  </div>
   <div class="gpu-action-modal" id="uahCardModal" hidden>
     <div class="gpu-action-dialog panel" role="dialog" aria-modal="true" aria-labelledby="uahCardTitle">
       <h2 id="uahCardTitle">Відкрий ₴-картку</h2>
