@@ -1,6 +1,6 @@
 /*
  * Electricity end to end on the Firebase emulator (auth + firestore + functions): the real initPlayer, heartbeat,
- * gameAction (payElectricity, setAutoPay, sellCurrency, buyExtraField) and bankTransfer callables, real transactions.
+ * gameAction (payElectricity, topUpElectricity, setAutoPay, sellCurrency, buyExtraField) and bankTransfer callables, real transactions.
  * Not part of `npm test` (it needs the emulator running and Java).
  *   1) firebase emulators:start --config firebase.emu.json --project demo-cryp --only auth,firestore,functions
  *   2) cd functions && FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 node ../scripts/emulator-electricity.js
@@ -188,6 +188,65 @@ async function lastHourMetered(uid, kwMs, hoursAgo = 1, agoMs = 20000) {
   beat = await call(K, "heartbeat", { client: 2 });
   check(beat.state.electricity.bills.length === 1 && beat.state.electricity.bills[0].status === "unpaid", "bill issued with no cards installed");
   check((await read(K.uid)).electricity.bills.length === 1, "and saved");
+
+  // 10. Prepayment (topUpElectricity): a top-up pays the debt and the bill first, the rest stays prepaid; a new bill is
+  // taken from the balance; a short balance without auto-pay leaves debt at once, with auto-pay the UAH card pays the rest.
+  const P = await bluePlayer("ElP", 2000);
+  await lastHourMetered(P.uid, 44 * H); // 440 UAH bill
+  await call(P, "heartbeat", { client: 2 });
+  await doc(P.uid).update({ "electricity.debt": 300, lastMiningAt: Date.now() - 20000 });
+  const topOp = op();
+  r = await action(P, "topUpElectricity", { amount: 1000.55 }, topOp);
+  e = r.ok ? r.r.state.electricity : {};
+  check(r.ok && e.debt === 0 && e.bills[0].status === "paid" && e.prepaid === 260.55 && r.r.state.cash === 999.45,
+    "top-up 1000.55: debt 300 + bill 440 paid, 260.55 prepaid", r.ok ? { debt: e.debt, prepaid: e.prepaid, cash: r.r.state.cash } : r);
+  r = await action(P, "topUpElectricity", { amount: 1000.55 }, topOp);
+  stored = await read(P.uid);
+  check(r.ok && stored.cash === 999.45 && stored.electricity.prepaid === 260.55, "repeated top-up (same opId) charged once", { cash: stored.cash, prepaid: stored.electricity.prepaid });
+  r = await action(P, "topUpElectricity", { amount: 0.001 });
+  check(!r.ok && r.code === "INVALID_ARGUMENT", "top-up below 0.01 refused", r);
+  r = await action(P, "topUpElectricity", { amount: 999.46 });
+  check(!r.ok && r.code === "FAILED_PRECONDITION", "top-up above the card balance refused", r);
+  // Bill from the balance: 22 kWh = 220 UAH, prepaid 260.55 covers it.
+  await lastHourMetered(P.uid, 44 * 1800000, 2);
+  beat = await call(P, "heartbeat", { client: 2 });
+  e = beat.state.electricity;
+  check(e.bills.at(-1).status === "paid" && e.prepaid === 40.55 && beat.state.cash === 999.45 && e.debt === 0,
+    "bill 220 taken from the balance, card untouched", { prepaid: e.prepaid, cash: beat.state.cash, bill: e.bills.at(-1) });
+  // Short balance, auto-pay off: 40.55 used, 179.45 debt at once.
+  await lastHourMetered(P.uid, 44 * 1800000, 3);
+  beat = await call(P, "heartbeat", { client: 2 });
+  e = beat.state.electricity;
+  check(e.bills.at(-1).status === "debt" && e.prepaid === 0 && e.debt === 179.45 && beat.state.cash === 999.45,
+    "short balance without auto-pay: rest is debt at once", { prepaid: e.prepaid, debt: e.debt, cash: beat.state.cash });
+  // Short balance, auto-pay on: 100 from the balance, 120 from the UAH card.
+  const Q = await bluePlayer("ElQ", 1000);
+  await action(Q, "setAutoPay", { on: true });
+  r = await action(Q, "topUpElectricity", { amount: 100 });
+  check(r.ok && r.r.state.electricity.prepaid === 100 && r.r.state.cash === 900, "top-up 100 with nothing owed: all prepaid");
+  await lastHourMetered(Q.uid, 44 * 1800000);
+  beat = await call(Q, "heartbeat", { client: 2 });
+  e = beat.state.electricity;
+  check(e.bills.at(-1).status === "paid" && e.prepaid === 0 && beat.state.cash === 780 && e.debt === 0,
+    "short balance with auto-pay: rest from the UAH card", { prepaid: e.prepaid, cash: beat.state.cash });
+  // Short balance, auto-pay on, card short too: rest is debt.
+  await doc(Q.uid).update({ cash: 50, "electricity.prepaid": 100 });
+  await lastHourMetered(Q.uid, 44 * 1800000, 2);
+  beat = await call(Q, "heartbeat", { client: 2 });
+  e = beat.state.electricity;
+  check(e.bills.at(-1).status === "debt" && e.debt === 120 && beat.state.cash === 50 && e.prepaid === 0,
+    "auto-pay, card short too: rest is debt", { debt: e.debt, cash: beat.state.cash });
+  // An old save without the prepaid field: normalized to 0, top-up works.
+  const R = await bluePlayer("ElR", 500);
+  await doc(R.uid).update({ "electricity.prepaid": admin.firestore.FieldValue.delete() });
+  r = await action(R, "topUpElectricity", { amount: 0.01 });
+  check(r.ok && r.r.state.electricity.prepaid === 0.01, "save without prepaid: top-up 0.01 works", r.ok ? r.r.state.electricity.prepaid : r);
+  // The browser cannot write the balance itself (Firestore Rules): a direct write with the player's token is refused.
+  const direct = await fetch(`http://127.0.0.1:8080/v1/projects/${PROJECT}/databases/(default)/documents/players/${R.uid}?updateMask.fieldPaths=cash`, {
+    method: "PATCH", headers: { "content-type": "application/json", authorization: "Bearer " + R.token },
+    body: JSON.stringify({ fields: { cash: { doubleValue: 999999 } } })
+  });
+  check(direct.status === 403, "client write to players/{uid} refused by the rules", direct.status);
 
   console.log(failures === 0 ? "\nALL PASSED" : `\n${failures} FAILED`);
   process.exit(failures === 0 ? 0 : 1);
