@@ -2,7 +2,10 @@
 /*
  * CRYP BANK transfers: Firestore side (db and FieldValue are passed in). Collections, closed to the browser by the
  * default "deny" of firestore.rules:
- *  - transfers/{senderUid}_{opId}: { from, to, currency, amount, fee, receive, day, status, createdAt, executeAt, doneAt }
+ *  - transfers/{senderUid}_{opId}: { from, to, currency, amount, fee, receive, day, status, createdAt, executeAt, doneAt,
+ *    feeFromCard?, charged? }
+ *    feeFromCard: the sender paid the fee from the card on top of the amount, so receive = amount and charged =
+ *    amount + fee is what left the card (and what a cancel returns). Without it charged = amount.
  *    status: pending -> done | cancelled. The fixed id makes a repeated "create" harmless.
  *  - transferLimits/{uid}: { day, uah, cryp, blue, pending, windowStart, lookups }
  *  A transfer that pays a money request (lib/request-service.js) carries requestId: "create" moves the request to
@@ -85,8 +88,11 @@ function createService(db, FieldValue) {
     const balance = Number(found.sender[found.rule.balanceKey]) || 0;
     // The displayed balance may be older than the real one by up to a minute of mining; "create" checks it again.
     const mined = engine.settleMining(engine.normalizeState(found.sender, Date.now()), Date.now()).state;
-    if (found.amount > Math.max(balance, mined[found.rule.balanceKey])) fail("failed-precondition", "Недостатньо коштів.");
-    return { nickname: found.nickname, amount: found.amount, fee: found.fee, receive: found.receive };
+    const available = Math.max(balance, mined[found.rule.balanceKey]);
+    if (found.amount > available) fail("failed-precondition", "Недостатньо коштів.");
+    // Whether the card can pay the fee on top of the amount; "create" decides again on the real balance.
+    const feeFromCardPossible = found.fee > 0 && rules.addBalance(input.currency, found.amount, found.fee) <= available;
+    return { nickname: found.nickname, amount: found.amount, fee: found.fee, receive: found.receive, feeFromCardPossible };
   }
 
   async function create(uid, original) {
@@ -99,7 +105,8 @@ function createService(db, FieldValue) {
       const existing = await get(transferRef(id));
       if (existing.exists) {
         const sender = await get(player(uid));
-        return { id, status: existing.data().status, executeAt: existing.data().executeAt, state: engine.normalizeState(sender.data(), Date.now()) };
+        const done = existing.data();
+        return { id, status: done.status, executeAt: done.executeAt, state: engine.normalizeState(sender.data(), Date.now()), feeFromCard: done.feeFromCard === true, receive: done.receive };
       }
       const { input, request } = await fromRequest(get, uid, original);
       const found = await inspect(get, uid, input);
@@ -110,12 +117,18 @@ function createService(db, FieldValue) {
       const state = engine.settleMining(engine.normalizeState(found.sender, nowMs), nowMs).state;
       const key = found.rule.balanceKey;
       if (found.amount > state[key]) fail("failed-precondition", "Недостатньо коштів.");
-      state[key] = rules.addBalance(input.currency, state[key], -found.amount);
+      // The fee is paid from the card only when asked and only when the card holds amount + fee; otherwise, as before,
+      // it is taken from the amount. Never split between the two.
+      const withFee = rules.addBalance(input.currency, found.amount, found.fee);
+      const feeFromCard = original.feeFromCard === true && found.fee > 0 && withFee <= state[key];
+      const charged = feeFromCard ? withFee : found.amount;
+      const receive = feeFromCard ? found.amount : found.receive;
+      state[key] = rules.addBalance(input.currency, state[key], -charged);
       const executeAt = nowMs + rules.HOLD_MS;
       transaction.set(player(uid), { ...state, serverManaged: true, schema: 2, updatedAt: FieldValue.serverTimestamp() });
       transaction.set(transferRef(id), {
-        from: uid, to: found.to, currency: input.currency, amount: found.amount, fee: found.fee, receive: found.receive,
-        day: found.day, status: "pending", createdAt: nowMs, executeAt, ...(request ? { requestId: request.id } : {})
+        from: uid, to: found.to, currency: input.currency, amount: found.amount, fee: found.fee, receive, charged,
+        ...(feeFromCard ? { feeFromCard: true } : {}), day: found.day, status: "pending", createdAt: nowMs, executeAt, ...(request ? { requestId: request.id } : {})
       });
       if (request) transaction.set(requestRef(request.id), { status: "paying", transferId: id }, { merge: true });
       const sameDay = found.limits.day === found.day;
@@ -123,7 +136,7 @@ function createService(db, FieldValue) {
       for (const currency of Object.keys(rules.RULES)) totals[currency] = sameDay ? Number(found.limits[currency]) || 0 : 0;
       totals[input.currency] = rules.addBalance(input.currency, totals[input.currency], found.amount);
       transaction.set(limitsRef(uid), { ...totals, day: found.day, pending: id }, { merge: true });
-      return { id, status: "pending", executeAt, state };
+      return { id, status: "pending", executeAt, state, feeFromCard, receive };
     });
   }
 
@@ -148,7 +161,9 @@ function createService(db, FieldValue) {
       if (status === "done") {
         transaction.set(player(item.to), { [key]: rules.addBalance(item.currency, recipient.data()[key], item.receive), updatedAt: FieldValue.serverTimestamp() }, { merge: true });
       } else if (senderState) {
-        senderState[key] = rules.addBalance(item.currency, senderState[key], item.amount);
+        // charged is missing on transfers created before the fee could be paid from the card: they took the amount.
+        const charged = typeof item.charged === "number" ? item.charged : item.amount;
+        senderState[key] = rules.addBalance(item.currency, senderState[key], charged);
         transaction.set(player(item.from), { [key]: senderState[key], updatedAt: FieldValue.serverTimestamp() }, { merge: true });
       }
       const stored = limits.exists ? limits.data() : {};

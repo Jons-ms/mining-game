@@ -322,6 +322,30 @@
     }
   }
 
+  // The confirmation step. With a fee the player may pay it from the card on top of the amount (unticked by default);
+  // when the card cannot hold amount + fee the box is disabled and the fee comes out of the amount, as the server does.
+  function renderDraft(quoted) {
+    const label = " " + LABELS[draft.currency];
+    const box = $("transferFeeFromCard");
+    const hasFee = quoted.fee > 0;
+    const possible = hasFee && quoted.feeFromCardPossible === true;
+    box.checked = false;
+    box.disabled = !possible;
+    $("transferFeeChoice").hidden = !hasFee;
+    const note = $("transferFeeNote");
+    note.hidden = !hasFee || possible;
+    note.textContent = hasFee && !possible ? "На картці не вистачає коштів, щоб сплатити комісію окремо: її буде знято з суми переказу." : "";
+    $("transferRecipient").textContent = quoted.nickname;
+    $("transferSum").textContent = money(quoted.amount) + label;
+    const update = () => {
+      draft.feeFromCard = box.checked;
+      $("transferFee").textContent = money(quoted.fee) + label + (box.checked ? " (з картки, спишеться " + money(Math.round((quoted.amount + quoted.fee) * 100) / 100) + label + ")" : "");
+      $("transferReceive").textContent = money(box.checked ? quoted.amount : quoted.receive) + label;
+    };
+    box.onchange = update;
+    update();
+  }
+
   async function check(event) {
     event.preventDefault();
     if (busy || !functions) return;
@@ -337,11 +361,7 @@
       const quoted = await call({ action: "quote", ...input });
       if (mine !== session || input.currency !== selected) return;
       draft = { ...input, fee: quoted.fee, opId: opId(), nickname: quoted.nickname };
-      const label = " " + LABELS[input.currency];
-      $("transferRecipient").textContent = quoted.nickname;
-      $("transferSum").textContent = money(quoted.amount) + label;
-      $("transferFee").textContent = money(quoted.fee) + label;
-      $("transferReceive").textContent = money(quoted.receive) + label;
+      renderDraft(quoted);
       say("");
     } catch (error) {
       say(errorText(error));
@@ -373,11 +393,7 @@
       closeMenu();
       renderContacts();
       draft = { requestId: item.id, currency: item.currency, cardNumber: "", amount: quoted.amount, fee: quoted.fee, opId: opId(), nickname: quoted.nickname };
-      const label = " " + LABELS[item.currency];
-      $("transferRecipient").textContent = quoted.nickname;
-      $("transferSum").textContent = money(quoted.amount) + label;
-      $("transferFee").textContent = money(quoted.fee) + label;
-      $("transferReceive").textContent = money(quoted.receive) + label;
+      renderDraft(quoted);
       say("");
     } catch (error) {
       if (mine === session) say(errorText(error));
@@ -422,6 +438,8 @@
       } else {
         close();
       }
+      // The balance changed since the quote: the server took the fee from the amount instead.
+      if (request.feeFromCard && created.feeFromCard === false) say("На картці не вистачило коштів на комісію: її знято з суми переказу. Отримувач отримає " + money(created.receive) + " " + LABELS[request.currency] + ".");
       if (request.requestId) refreshRequests();
     } catch (error) {
       say(errorText(error));

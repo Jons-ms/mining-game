@@ -852,6 +852,33 @@ test("bankTransfer: crypto limits are hard; UAH pays 5% above the limit; limits 
   await finish(send("cryp", 5));
 });
 
+test("bankTransfer: the UAH fee can be paid from the card on top of the amount, else it comes out of the amount", async () => {
+  const { db, call, send, cards } = await twoPlayers();
+  const quoted = await call("u1", "quote", { currency: "uah", amount: 60000, cardNumber: cards.u2uah });
+  assert.deepEqual([quoted.fee, quoted.receive, quoted.feeFromCardPossible], [500, 59500, true]);
+  const paid = await send("uah", 60000, { feeFromCard: true });
+  assert.deepEqual([paid.feeFromCard, paid.receive, paid.state.cash], [true, 60000, 200000 - 60500], "amount + fee leave the card");
+  await call("u1", "complete", { id: paid.id });
+  assert.equal(db.read("players/u2").cash, 260000, "the recipient gets the whole amount");
+
+  const cancelled = await send("uah", 10000, { feeFromCard: true }); // all above the limit: fee 500
+  assert.equal(cancelled.state.cash, 139500 - 10500);
+  await call("u1", "cancel", { id: cancelled.id });
+  assert.equal(db.read("players/u1").cash, 139500, "a cancel returns the fee too");
+
+  db.put("players/u1", { ...db.read("players/u1"), cash: 10200 });
+  const short = await call("u1", "quote", { currency: "uah", amount: 10000, cardNumber: cards.u2uah });
+  assert.deepEqual([short.fee, short.feeFromCardPossible], [500, false]);
+  const fallback = await send("uah", 10000, { feeFromCard: true });
+  assert.deepEqual([fallback.feeFromCard, fallback.receive, fallback.state.cash], [false, 9500, 200], "not enough on the card: the fee comes out of the amount");
+  await call("u1", "complete", { id: fallback.id });
+  assert.equal(db.read("players/u2").cash, 269500);
+
+  clock += 10 * 3600_000; // the next Kyiv day: the limit is free again
+  const plain = await call("u1", "quote", { currency: "uah", amount: 100, cardNumber: cards.u2uah });
+  assert.equal(plain.feeFromCardPossible, false, "no fee, nothing to choose");
+});
+
 test("bankTransfer: refuses bad amounts, own card, another currency, unknown card and guessing", async () => {
   const { call, cards } = await twoPlayers();
   const quote = (data) => call("u1", "quote", { currency: "uah", amount: 1, cardNumber: cards.u2uah, ...data });
