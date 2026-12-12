@@ -453,13 +453,15 @@ function applyAction(state, action, ctx) {
 }
 
 // Heartbeat: credits mining; too-frequent calls are ignored so they cannot cost writes.
-// A player with no installed cards earns nothing, so no write is needed either.
+// A player with no installed cards earns nothing, so no write is needed either, unless an electricity bill was issued,
+// auto-paid or turned into debt (e.g. the last hour's bill after every card was taken off the field).
 function applyHeartbeat(state, nowMs) {
   const gapMs = nowMs - (Number(state.lastMiningAt) || 0);
   if (gapMs >= 0 && gapMs < MIN_HEARTBEAT_GAP_MS) return { state, changed: false, credited: { cryp: 0, blue: 0 } };
   const settled = settleMining(state, nowMs);
   const earns = totalRate(state, "cryp") > 0 || totalRate(state, "blue") > 0;
-  if (!earns) return { state, changed: false, credited: settled.credited };
+  const billsOf = (s) => JSON.stringify([s.electricity && s.electricity.bills, s.electricity && s.electricity.debt, s.cash]);
+  if (!earns && billsOf(settled.state) === billsOf(state)) return { state, changed: false, credited: settled.credited };
   return { state: settled.state, changed: true, credited: settled.credited };
 }
 

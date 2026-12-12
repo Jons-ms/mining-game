@@ -271,3 +271,26 @@ test("buyExtraField needs the UAH card", () => {
   assert.throws(() => buy(false), (error) => error.code === "failed-precondition");
   assert.equal(buy(true).state.cash, 1000);
 });
+
+// Review fix: a player who took every card off the field still gets the last hour's bill on time. The heartbeat used to
+// skip the save when no card was installed, so the bill was issued only at the next action, already overdue (debt at once).
+test("heartbeat with no cards installed still issues the bill and turns overdue bills into debt", () => {
+  let state = play(player({ cards: ["blue-rtx4070"] }), T0 + 30 * 60000);
+  state = E.applyAction(state, { type: "removeGpu", payload: { field: 1, index: 0 }, opId: "remove-card-1" },
+    { nowMs: T0 + 30 * 60000 + 1000, random: () => 0.5 }).state;
+  assert.equal(E.totalPowerKw(state), 0);
+
+  const billed = E.applyHeartbeat(state, T0 + H + 5 * 60000);
+  assert.equal(billed.changed, true, "the new bill must be saved");
+  assert.equal(billed.state.electricity.bills.length, 1);
+  assert.equal(billed.state.electricity.bills[0].status, "unpaid");
+  assert.equal(billed.state.electricity.bills[0].dueAt, T0 + 2 * H);
+
+  const overdue = E.applyHeartbeat(billed.state, T0 + 2 * H + 60000);
+  assert.equal(overdue.changed, true, "the bill turning into debt must be saved");
+  assert.equal(overdue.state.electricity.bills[0].status, "debt");
+  assert.equal(overdue.state.electricity.debt, billed.state.electricity.bills[0].amount);
+
+  // Nothing new to save: no write (protects the free write quota).
+  assert.equal(E.applyHeartbeat(overdue.state, T0 + 2 * H + 5 * 60000).changed, false);
+});

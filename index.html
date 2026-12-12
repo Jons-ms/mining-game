@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#10131d">
   <title>Майнінг-гра</title>
-  <link rel="stylesheet" href="style.css?v=20261212-1">
+  <link rel="stylesheet" href="style.css?v=20261212-2">
   <script>
     // Diagnostics for login issues, including browser-native form validation.
     window.addEventListener("error", function (event) {
@@ -392,7 +392,8 @@
           <div class="transfer-actions"><button type="button" class="secondary-button" id="depositListClose">Назад</button></div>
         </div>
         <div class="transfer-box electricity-box" id="electricityBox" hidden>
-          <h3>Електроенергія</h3>
+          <h3>Електроенергія <span class="beta-badge">Бета</span></h3>
+          <p class="small-note beta-note">Бета-версія: правила, ціни й вигляд ще можуть змінитися.</p>
           <dl>
             <dt>Лічильник цієї години</dt><dd id="electricityMeter">—</dd>
             <dt>Чекають оплати</dt><dd id="electricityUnpaid">—</dd>
