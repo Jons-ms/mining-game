@@ -225,7 +225,8 @@
     renderElectricity();
   }
 
-  // "Сплатити": everything owed, or as much as the UAH card holds (the server takes the same: payElectricity all).
+  // "Сплатити": everything owed, or as much as the UAH card holds. It is sent as a top-up of exactly the confirmed amount,
+  // so a bill issued between the confirmation and the request can never make the server take more than the player saw.
   function openElectricityPay() {
     const view = electricityView();
     if (!view || view.owed <= 0) return;
@@ -241,9 +242,7 @@
 
   async function confirmElectricity() {
     const { kind, amount } = electricitySheet;
-    const done = kind === "pay"
-      ? await serverAction("payElectricity", { all: true })
-      : await serverAction("topUpElectricity", { amount });
+    const done = await serverAction("topUpElectricity", { amount });
     if (done) setElectricitySheet({ step: "done", last: amount });
   }
 
