@@ -56,10 +56,14 @@ function createService(db, FieldValue) {
     if (currency !== input.currency) fail("failed-precondition", "Ця картка в іншій валюті.");
     const recipient = await get(player(to));
     if (!recipient.exists) fail("not-found", "Картку з таким номером не знайдено.");
-    const day = rules.dayKey(Date.now());
+    // The state as of now: mining credited, bills closed, overdue ones turned into debt.
+    const nowMs = Date.now();
+    const state = engine.settleMining(engine.normalizeState(sender.data(), nowMs), nowMs).state;
+    const day = rules.dayKey(nowMs);
     const stored = limits.exists ? limits.data() : {};
     const used = rules.usedToday(stored, input.currency, day);
-    return { rule, to, sender: sender.data(), nickname: nameOf(recipient.data()), day, used, limits: stored, ...rules.price(input.currency, input.amount, used) };
+    const priced = rules.price(input.currency, input.amount, used, engine.hasDebt(state));
+    return { rule, to, state, nowMs, nickname: nameOf(recipient.data()), day, used, limits: stored, ...priced };
   }
 
   // Paying a money request: the currency, the amount and the asker's card come from the request, never from the browser.
@@ -85,14 +89,12 @@ function createService(db, FieldValue) {
     await countLookup(uid);
     const { input } = await fromRequest((ref) => ref.get(), uid, original);
     const found = await inspect((ref) => ref.get(), uid, input);
-    const balance = Number(found.sender[found.rule.balanceKey]) || 0;
-    // The displayed balance may be older than the real one by up to a minute of mining; "create" checks it again.
-    const mined = engine.settleMining(engine.normalizeState(found.sender, Date.now()), Date.now()).state;
-    const available = Math.max(balance, mined[found.rule.balanceKey]);
+    // Settled up to now (the displayed balance may be older by up to a minute of mining); "create" checks it again.
+    const available = found.state[found.rule.balanceKey];
     if (found.amount > available) fail("failed-precondition", "Недостатньо коштів.");
     // Whether the card can pay the fee on top of the amount; "create" decides again on the real balance.
     const feeFromCardPossible = found.fee > 0 && rules.addBalance(input.currency, found.amount, found.fee) <= available;
-    return { nickname: found.nickname, amount: found.amount, fee: found.fee, receive: found.receive, feeFromCardPossible };
+    return { nickname: found.nickname, amount: found.amount, fee: found.fee, receive: found.receive, feeFromCardPossible, debtFee: found.debtFee };
   }
 
   async function create(uid, original) {
@@ -113,8 +115,7 @@ function createService(db, FieldValue) {
       if (request && found.to !== request.from) fail("failed-precondition", "Запит не знайдено.");
       if (found.limits.pending) fail("failed-precondition", "Попередній переказ ще виконується.");
       if (Number(input.fee) !== found.fee) fail("aborted", "Комісія змінилася. Перевір переказ ще раз.");
-      const nowMs = Date.now();
-      const state = engine.settleMining(engine.normalizeState(found.sender, nowMs), nowMs).state;
+      const { state, nowMs } = found;
       const key = found.rule.balanceKey;
       if (found.amount > state[key]) fail("failed-precondition", "Недостатньо коштів.");
       // The fee is paid from the card only when asked and only when the card holds amount + fee; otherwise, as before,

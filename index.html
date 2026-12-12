@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#10131d">
   <title>Майнінг-гра</title>
-  <link rel="stylesheet" href="style.css?v=20261211-1">
+  <link rel="stylesheet" href="style.css?v=20261212-1">
   <script>
     // Diagnostics for login issues, including browser-native form validation.
     window.addEventListener("error", function (event) {
@@ -44,11 +44,12 @@
   <script src="firebase-config.js?v=20261122-1" defer></script>
   <script src="market-history.js?v=20261207-1" defer></script>
   <script src="market-chart.js?v=20261207-2" defer></script>
+  <script src="electricity.js?v=20261212-1" defer></script>
   <script src="bank.js?v=20261211-5" defer></script>
-  <script src="bank-transfer.js?v=20261211-4" defer></script>
+  <script src="bank-transfer.js?v=20261212-1" defer></script>
   <script src="bank-deposit.js?v=20261211-1" defer></script>
   <script src="bank-request.js?v=20261211-2" defer></script>
-  <script src="game.js?v=20261211-5" defer></script>
+  <script src="game.js?v=20261212-1" defer></script>
 </head>
 <body>
 
@@ -108,6 +109,7 @@
         </div>
         <p class="small-note farm-swipe-hint" id="farmSwipeHint" hidden>Свайпни вліво, щоб перейти на додаткове поле, або скористайся кнопкою.</p>
         <div class="farm-grid" id="farmGrid" aria-label="Слоти основного поля"></div>
+        <p class="small-note farm-power" id="farmPower" role="status" hidden></p>
       </section>
     </section>
 
@@ -179,6 +181,7 @@
           <label for="sellAmount" id="sellAmountLabel">Скільки CRYP продати?</label>
           <input id="sellAmount" type="text" inputmode="decimal" autocomplete="off" placeholder="Наприклад, 10">
           <div class="exchange-preview">Отримаєш: <strong id="sellPreview">0,00 ₴</strong></div>
+          <p class="small-note debt-warning" id="sellFeeNote" role="status" hidden></p>
           <div class="exchange-actions">
             <button class="secondary-button" id="sellAllButton" type="button">Продати все CRYP</button>
             <button class="primary-button" id="sellButton" type="button">Продати CRYP</button>
@@ -388,6 +391,24 @@
           <ul class="deposit-list" id="depositList"></ul>
           <div class="transfer-actions"><button type="button" class="secondary-button" id="depositListClose">Назад</button></div>
         </div>
+        <div class="transfer-box electricity-box" id="electricityBox" hidden>
+          <h3>Електроенергія</h3>
+          <dl>
+            <dt>Лічильник цієї години</dt><dd id="electricityMeter">—</dd>
+            <dt>Чекають оплати</dt><dd id="electricityUnpaid">—</dd>
+            <dt>Борг</dt><dd id="electricityDebt">—</dd>
+          </dl>
+          <p class="small-note debt-warning" id="electricityWarning" role="status" hidden></p>
+          <form id="electricityPayForm" autocomplete="off">
+            <label>Сума оплати, ₴<input id="electricityAmount" inputmode="decimal" placeholder="Можна частинами"></label>
+            <div class="transfer-actions"><button type="submit" class="primary-button" id="electricityPayButton">Оплатити</button><button type="button" class="secondary-button" id="electricityPayAll">Сплатити все</button></div>
+          </form>
+          <label class="electricity-autopay"><input type="checkbox" id="electricityAutoPay"> Автосписання нових рахунків із ₴-картки</label>
+          <p class="small-note">Рахунок приходить щогодини, на оплату є одна година. Без автосписання чи оплати він стає боргом.</p>
+          <h3 class="bank-subtitle">Рахунки</h3>
+          <p class="small-note" id="electricityBillsEmpty">Рахунків ще немає.</p>
+          <ul class="transfer-history" id="electricityBills"></ul>
+        </div>
         <p class="small-note bank-note">Картка показує твій поточний баланс у грі. Відкриття рахунку не змінює й не створює гроші.</p>
         <div class="bank-history">
         <h3 class="bank-subtitle">Історія операцій</h3>
@@ -455,6 +476,16 @@
     </section>
     <footer><span id="saveStatus">Збереження на цьому пристрої</span></footer>
   </main>
+
+  <div class="gpu-action-modal" id="uahCardModal" hidden>
+    <div class="gpu-action-dialog panel" role="dialog" aria-modal="true" aria-labelledby="uahCardTitle">
+      <h2 id="uahCardTitle">Відкрий ₴-картку</h2>
+      <p class="hint">Щоб грати далі, потрібна банківська ₴-картка. Вона безкоштовна, гроші та прогрес не змінюються.</p>
+      <button type="button" class="primary-button full-width" id="uahCardOpen">Відкрити ₴-картку</button>
+      <button type="button" class="secondary-button full-width" id="uahCardSignOut">Вийти з акаунта</button>
+      <p class="small-note" id="uahCardMessage" role="status" aria-live="polite"></p>
+    </div>
+  </div>
 
   <div class="gpu-action-modal" id="gpuActionModal" hidden>
     <div class="gpu-action-dialog panel" role="dialog" aria-modal="true" aria-labelledby="gpuActionTitle">

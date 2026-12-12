@@ -247,3 +247,27 @@ test("setAutoPay turns auto-pay on and off; the next bills follow it", () => {
   assert.equal(state.electricity.bills.at(-1).status, "unpaid");
   assert.throws(() => act(state, "setAutoPay", { on: "yes" }, T0 + 2 * H + 1000), { code: "invalid-argument" });
 });
+
+test("debt: the exchange withholds 20% of a sale; a bill still within its hour costs nothing", () => {
+  const sell = (electricity, payload = {}) => {
+    const state = player({ cash: 100 });
+    state.cryp = 10;
+    Object.assign(state.electricity, electricity);
+    return E.applyAction(state, { type: "sellCurrency", payload: { currency: "cryp", amount: 10, ...payload }, opId: "sale-000001" },
+      { nowMs: T0, rates: { cryp: 3 }, random: Math.random }).state;
+  };
+  assert.equal(sell({}).cash, 130);
+  assert.equal(sell({ debt: 0.01 }).cash, 124);
+  assert.equal(sell({ bills: [{ id: "a", hour: T0 - H, kwh: 1, amount: 10, paid: 0, dueAt: T0 + H, status: "unpaid" }] }).cash, 130);
+  assert.equal(sell({ bills: [{ id: "a", hour: T0 - 2 * H, kwh: 1, amount: 10, paid: 0, dueAt: T0, status: "unpaid" }] }).cash, 124, "overdue at this very moment");
+  assert.throws(() => sell({ debt: 5 }, { debtFeeShown: false }), (error) => error.code === "aborted");
+  assert.equal(sell({}, { debtFeeShown: false }).cash, 130);
+});
+
+test("buyExtraField needs the UAH card", () => {
+  const state = player({ cash: 6000 });
+  state.hasExtraField = false;
+  const buy = (hasUahCard) => E.applyAction(state, { type: "buyExtraField", opId: "field-000001" }, { nowMs: T0, hasUahCard, random: Math.random });
+  assert.throws(() => buy(false), (error) => error.code === "failed-precondition");
+  assert.equal(buy(true).state.cash, 1000);
+});

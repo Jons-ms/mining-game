@@ -333,13 +333,16 @@
     box.disabled = !possible;
     $("transferFeeChoice").hidden = !hasFee;
     const note = $("transferFeeNote");
-    note.hidden = !hasFee || possible;
-    note.textContent = hasFee && !possible ? "На картці не вистачає коштів, щоб сплатити комісію окремо: її буде знято з суми переказу." : "";
+    const notes = [];
+    if (quoted.debtFee) notes.push("Комісія 25% через борг за електроенергію. Вона зникне, щойно погасиш борг.");
+    if (hasFee && !possible) notes.push("На картці не вистачає коштів, щоб сплатити комісію окремо: її буде знято з суми переказу.");
+    note.hidden = !notes.length;
+    note.textContent = notes.join(" ");
     $("transferRecipient").textContent = quoted.nickname;
     $("transferSum").textContent = money(quoted.amount) + label;
     const update = () => {
       draft.feeFromCard = box.checked;
-      $("transferFee").textContent = money(quoted.fee) + label + (box.checked ? " (з картки, спишеться " + money(Math.round((quoted.amount + quoted.fee) * 100) / 100) + label + ")" : "");
+      $("transferFee").textContent = money(quoted.fee) + label + (box.checked ? " (з картки, спишеться " + money(Math.round((quoted.amount + quoted.fee) * 1e6) / 1e6) + label + ")" : "");
       $("transferReceive").textContent = money(box.checked ? quoted.amount : quoted.receive) + label;
     };
     box.onchange = update;

@@ -47,6 +47,7 @@ function getDb() {
 setGlobalOptions({ region: "europe-west1", maxInstances: 5, memory: "256MiB" });
 
 const PLAYERS = "players";
+const uahCardRef = (uid) => getDb().collection("bankAccounts").doc(bank.accountId(uid, "uah"));
 // Unique nicknames: playerNames/{key} = { uid }. The key is the lower-cased name, so "Ann" and "ann" are one name.
 const NAMES = "playerNames";
 const DEFAULT_NAME = "Гравець 1";
@@ -138,6 +139,8 @@ exports.initPlayer = onCall(async (request) => {
     const result = await getDb().runTransaction(async (transaction) => {
       const nowMs = Date.now();
       const snapshot = await transaction.get(ref);
+      // A player who already had a save must open the free UAH card before playing on (owner's rule).
+      const needsUahCard = snapshot.exists && !(await transaction.get(uahCardRef(uid))).exists;
       let state;
       let dirty = false;
       if (snapshot.exists && snapshot.data().serverManaged === true) {
@@ -171,10 +174,10 @@ exports.initPlayer = onCall(async (request) => {
       }
       if (dirty) transaction.set(ref, storedDoc(state), { merge: true });
       if (claimed) transaction.set(nameRef(claimed), { uid });
-      return state;
+      return { state, needsUahCard };
     });
     await notePlayerOnline(isLegacyClient(request));
-    return { state: publicState(result), serverNow: Date.now() };
+    return { state: publicState(result.state), serverNow: Date.now(), ...(result.needsUahCard ? { needsUahCard: true } : {}) };
   } catch (error) {
     throw wrap(error);
   }
@@ -193,6 +196,7 @@ exports.gameAction = onCall(async (request) => {
       const nowMs = Date.now();
       const state = engine.normalizeState(snapshot.data(), nowMs);
       const rates = data.type === "sellCurrency" ? await readRates(transaction) : {};
+      const hasUahCard = data.type === "buyExtraField" ? (await transaction.get(uahCardRef(uid))).exists : false;
       // A nickname must be unique: look at who holds the new name and the old one before anything is written.
       const renaming = data.type === "setPlayerName";
       const newName = renaming ? cleanName(data.payload && data.payload.name) || DEFAULT_NAME : null;
@@ -204,7 +208,7 @@ exports.gameAction = onCall(async (request) => {
       }
       const oldName = state.playerName;
       const applied = engine.applyAction(state, { type: data.type, payload: data.payload, opId: data.opId },
-        { nowMs, rates, random: Math.random });
+        { nowMs, rates, hasUahCard, random: Math.random });
       if (renaming && !applied.duplicate) {
         if (newHolder && newHolder.exists && newHolder.data().uid !== uid) {
           throw new engine.GameError("already-exists", "Цей нікнейм уже зайнятий. Обери інший.");

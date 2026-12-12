@@ -13,12 +13,12 @@
   const MAX_PRICE = 7;
 
   const GPU_TYPES = [
-    { id: "starter", name: "Starter GPU", icon: "▰", price: 250, rate: 0.02, currency: "cryp" },
-    { id: "rtx3060", name: "RTX 3060", icon: "▰", price: 600, rate: 0.06, currency: "cryp" },
-    { id: "rtx4090", name: "RTX 4090", icon: "▰", price: 1200, rate: 0.15, currency: "cryp" },
-    { id: "blue-rtx4060", name: "RTX 4060", icon: "▰", price: 2400, rate: 0.015, currency: "blue" },
-    { id: "blue-rtx3070", name: "RTX 3070", icon: "▰", price: 10000, rate: 0.06, currency: "blue" },
-    { id: "blue-rtx4070", name: "RTX 4070", icon: "▰", price: 15000, rate: 0.08, currency: "blue" }
+    { id: "starter", name: "Starter GPU", icon: "▰", price: 250, rate: 0.02, currency: "cryp", kw: 0 },
+    { id: "rtx3060", name: "RTX 3060", icon: "▰", price: 600, rate: 0.06, currency: "cryp", kw: 0 },
+    { id: "rtx4090", name: "RTX 4090", icon: "▰", price: 1200, rate: 0.15, currency: "cryp", kw: 0 },
+    { id: "blue-rtx4060", name: "RTX 4060", icon: "▰", price: 2400, rate: 0.015, currency: "blue", kw: 10 },
+    { id: "blue-rtx3070", name: "RTX 3070", icon: "▰", price: 10000, rate: 0.06, currency: "blue", kw: 36 },
+    { id: "blue-rtx4070", name: "RTX 4070", icon: "▰", price: 15000, rate: 0.08, currency: "blue", kw: 44 }
   ];
 
   // Shared top-down pixel-art card illustrations for the farm, shop, and inventory.
@@ -158,6 +158,54 @@
     farmSwitcher: $("farmSwitcher"), farmFieldLabel: $("farmFieldLabel"),
     farmSwipeHint: $("farmSwipeHint"), farmPrevious: $("farmPrevious"), farmNext: $("farmNext")
   };
+
+  // Electricity (electricity.js). Null only when the script is missing: the game then shows no electricity screens.
+  const electricity = window.CrypElectricity || null;
+  const electricityPanel = electricity ? electricity.createPanel(document) : null;
+  const serverNow = () => Date.now() + serverClockOffset;
+  const electricityView = () => (electricity ? electricity.summary(state.electricity, serverNow()) : null);
+  let debtReported = false; // the server refused a sale because of a debt this tab has not received yet
+
+  function powerKw() {
+    return allGPUs().reduce((sum, gpu) => sum + (GPU_TYPES.find((type) => type.id === gpu.id)?.kw || 0), 0);
+  }
+
+  function exchangeFeeRate() {
+    const view = electricityView();
+    return view && (view.debt > 0 || debtReported) ? electricity.EXCHANGE_FEE_RATE : 0;
+  }
+
+  // What a sale brings: the value at the rate shown, less the debt fee (rounded like on the server).
+  function saleValue(amount, price) {
+    const gross = Math.round(amount * price * 100) / 100;
+    return gross - Math.round(gross * exchangeFeeRate() * 100) / 100;
+  }
+
+  function renderElectricity() {
+    const view = electricityView();
+    if (!view) return;
+    const power = powerKw();
+    const relevant = state.hasExtraField || power > 0 || view.bills.length > 0 || view.owed > 0 || view.meterKwh > 0;
+    electricityPanel({ ...view, visible: relevant });
+    const note = $("farmPower");
+    note.hidden = power <= 0;
+    note.textContent = power <= 0 ? "" : view.stopped
+      ? "⚠️ Відеокарти Blue зупинено: борг за електроенергію досяг межі. Погаси його в Банку."
+      : "⚡ Карти Blue: " + power + " кВт · " + money(power * electricity.PRICE) + " за годину. Зняття карти в інвентар зупиняє споживання.";
+    note.classList.toggle("is-stopped", view.stopped);
+  }
+
+  async function payElectricity(payload) {
+    if (await serverAction("payElectricity", payload)) {
+      $("electricityAmount").value = "";
+      showToast("Оплату за електроенергію зараховано.");
+    }
+  }
+
+  async function setAutoPay(on) {
+    if (await serverAction("setAutoPay", { on })) showToast(on ? "Автосписання ввімкнено." : "Автосписання вимкнено.");
+    else renderElectricity(); // put the checkbox back
+  }
 
   function newState() {
     return {
@@ -299,6 +347,7 @@
     if (!data || !data.state || !Array.isArray(data.state.slots)) return;
     state = normalizeSavedState(data.state);
     stateEpoch += 1;
+    debtReported = false;
     render();
   }
 
@@ -338,6 +387,10 @@
       return response.data;
     } catch (error) {
       console.error("Серверна операція не виконана:", error);
+      if (type === "sellCurrency" && String(error && error.code).endsWith("aborted")) {
+        debtReported = true;
+        updateSellPreview();
+      }
       showToast(errorMessage(error));
       return null;
     } finally {
@@ -387,7 +440,14 @@
   function addMining(seconds) {
     if (seconds <= 0 || document.hidden) return;
     state.cryp += totalRate("cryp") * seconds;
+    const view = electricityView();
+    if (view && view.stopped) return;
     state.blue += totalRate("blue") * seconds;
+    // The meter runs on screen like the balances; the server's next answer replaces it. Not past the metered hour.
+    const meter = state.electricity;
+    if (electricity && meter && serverNow() < meter.meterHour + electricity.HOUR_MS) {
+      meter.meterKwMs = (Number(meter.meterKwMs) || 0) + powerKw() * seconds * 1000;
+    }
   }
 
   // Shared rates live on the server. market/rates ({ cryp, blue }: both rates in one document) and the chart history are
@@ -528,6 +588,7 @@
     if (els.blueExchangePrice) els.blueExchangePrice.textContent = blueMarketReady ? money(blueMarketState.price) : "—";
     if (els.blueExchangeBalance) els.blueExchangeBalance.textContent = number(state.blue, 4) + " Blue";
     updateSellPreview();
+    renderElectricity();
     renderPodium();
   }
 
@@ -692,6 +753,11 @@
     const details = document.createElement("span");
     details.textContent = number(gpuType.rate) + " " + currencyLabel(gpuType.currency) + "/с · видобуває " + currencyLabel(gpuType.currency);
     info.append(title, details);
+    if (electricity && gpuType.kw > 0) {
+      const power = document.createElement("span");
+      power.textContent = "⚡ " + gpuType.kw + " кВт · " + money(gpuType.kw * electricity.PRICE) + " за годину";
+      info.append(power);
+    }
     const buy = document.createElement("button");
     buy.type = "button";
     buy.className = "shop-buy";
@@ -918,7 +984,12 @@
       els.sellPreview.textContent = "Недостатньо " + info.name;
       return;
     }
-    els.sellPreview.textContent = money(info.ready ? result.amount * info.price : 0);
+    els.sellPreview.textContent = money(info.ready ? saleValue(result.amount, info.price) : 0);
+    const note = $("sellFeeNote");
+    const rate = exchangeFeeRate();
+    note.hidden = rate === 0;
+    note.textContent = rate === 0 ? "" : "Борг за електроенергію: біржа утримує " + rate * 100 + "%"
+      + (info.ready && result.amount > 0 ? " (" + money(result.amount * info.price * rate) + ")" : "") + ".";
   }
 
   function setSellCurrency(currency, clearAmount = true) {
@@ -963,10 +1034,17 @@
     }
     // The server sells at the shared rate it reads itself; the amount is the only thing the browser sends.
     const cashBefore = state.cash;
-    const done = await serverAction("sellCurrency", all ? { currency, all: true } : { currency, amount: result.amount });
+    const billsBefore = new Set((state.electricity?.bills || []).map((bill) => bill.id));
+    const debtFeeShown = exchangeFeeRate() > 0;
+    const sale = all ? { currency, all: true } : { currency, amount: result.amount };
+    const done = await serverAction("sellCurrency", { ...sale, debtFeeShown });
     if (!done) return;
     els.sellAmount.value = "";
-    showToast("Продано " + number(result.amount, info.digits) + " " + info.name + " за " + money(state.cash - cashBefore) + ".");
+    // A bill that auto-pay took in the same server step is not part of the sale.
+    const autoPaid = (state.electricity?.bills || [])
+      .filter((bill) => !billsBefore.has(bill.id) && bill.status === "paid")
+      .reduce((sum, bill) => sum + bill.paid, 0);
+    showToast("Продано " + number(result.amount, info.digits) + " " + info.name + " за " + money(state.cash - cashBefore + autoPaid) + ".");
   }
 
   const sellCRYP = () => sellCurrency("cryp");
@@ -1067,6 +1145,41 @@
     if (event.key === "Escape" && !els.inventoryModal.hidden) closeInventory();
     if (event.key === "Escape" && !els.gpuActionModal.hidden) closeGPUActions();
   });
+
+  $("electricityPayForm").addEventListener("submit", (event) => {
+    event.preventDefault();
+    const amount = parseAmount($("electricityAmount").value);
+    if (!Number.isFinite(amount) || amount <= 0) showToast("Введи суму оплати.");
+    else payElectricity({ amount });
+  });
+  $("electricityPayAll").addEventListener("click", () => payElectricity({ all: true }));
+  $("electricityAutoPay").addEventListener("change", () => setAutoPay($("electricityAutoPay").checked));
+
+  // The mandatory window for a player without the free UAH card: the game stays covered until the card is open.
+  const uahCardModal = $("uahCardModal");
+  $("uahCardOpen").addEventListener("click", async () => {
+    const functions = functionsClient();
+    const openButton = $("uahCardOpen");
+    const uid = currentUserUID;
+    if (!functions) return;
+    openButton.disabled = true;
+    $("uahCardMessage").textContent = "Відкриваємо картку…";
+    try {
+      await functions.httpsCallable("openBankAccount")({ currency: "uah" });
+      if (uid !== currentUserUID) return;
+      uahCardModal.hidden = true;
+      // The bank reads its accounts again, now with the new card.
+      if (window.CrypBank && window.crypFirebase.db) window.CrypBank.start(window.crypFirebase.db, uid, functions);
+      render();
+      showToast("₴-картку відкрито.");
+    } catch (error) {
+      console.error("Не вдалося відкрити ₴-картку:", error);
+      $("uahCardMessage").textContent = errorMessage(error);
+    } finally {
+      openButton.disabled = false;
+    }
+  });
+  $("uahCardSignOut").addEventListener("click", () => window.crypFirebase.auth.signOut());
 
   document.querySelectorAll(".nav-button[data-page]").forEach((button) => {
     button.addEventListener("click", () => showPage(button.dataset.page));
@@ -1387,6 +1500,8 @@
       if (window.CrypDeposits) window.CrypDeposits.stop();
       if (window.CrypRequests) window.CrypRequests.stop();
       stopHeartbeat();
+      uahCardModal.hidden = true;
+      $("uahCardMessage").textContent = "";
 
       if (!user) {
 
@@ -1430,6 +1545,7 @@
 
         authScreen.hidden = true;
         gameApp.hidden = false;
+        uahCardModal.hidden = !(init.data && init.data.needsUahCard);
         if (signOutButton) signOutButton.hidden = false;
         syncChartVisibility();
         els.saveStatus.textContent = "Прогрес зберігається на сервері";

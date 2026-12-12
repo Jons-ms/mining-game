@@ -7,7 +7,7 @@ const test = require("node:test");
 const E = require("../lib/engine.js");
 
 const T0 = 1_700_000_000_000;
-const ctxAt = (nowMs, rates = { cryp: 2, blue: 5 }) => ({ nowMs, rates, random: () => 0.5 });
+const ctxAt = (nowMs, rates = { cryp: 2, blue: 5 }) => ({ nowMs, rates, hasUahCard: true, random: () => 0.5 });
 let opCounter = 0;
 const act = (type, payload = {}) => ({ type, payload, opId: "op-" + String(++opCounter).padStart(8, "0") });
 const withCards = (extra = {}) => {
@@ -20,12 +20,12 @@ const withCards = (extra = {}) => {
 test("server catalog matches the GPU_TYPES in game.js (prices, rates and currencies must not drift)", () => {
   const source = fs.readFileSync(path.join(__dirname, "..", "..", "game.js"), "utf8");
   const block = source.match(/const GPU_TYPES = \[([\s\S]*?)\n  \];/)[1];
-  const client = [...block.matchAll(/\{ id: "([^"]+)", name: "([^"]+)", icon: "[^"]*", price: (\d+), rate: ([\d.]+), currency: "(\w+)" \}/g)]
-    .map((m) => ({ id: m[1], name: m[2], price: Number(m[3]), rate: Number(m[4]), currency: m[5] }));
+  const client = [...block.matchAll(/\{ id: "([^"]+)", name: "([^"]+)", icon: "[^"]*", price: (\d+), rate: ([\d.]+), currency: "(\w+)", kw: (\d+) \}/g)]
+    .map((m) => ({ id: m[1], name: m[2], price: Number(m[3]), rate: Number(m[4]), currency: m[5], kw: Number(m[6]) }));
   assert.equal(client.length, E.GPU_TYPES.length);
   client.forEach((gpu, i) => {
     const server = E.GPU_TYPES[i];
-    assert.deepEqual({ id: server.id, name: server.name, price: server.price, rate: server.rate, currency: server.currency }, gpu);
+    assert.deepEqual({ id: server.id, name: server.name, price: server.price, rate: server.rate, currency: server.currency, kw: server.kw }, gpu);
   });
 });
 

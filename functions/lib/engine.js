@@ -35,6 +35,9 @@ const HOUR_MS = 3600000;
 const PAY_WINDOW_MS = HOUR_MS;
 const MAX_BILLS = 24; // bill history kept in the player document
 const MIN_PAYMENT = 0.01; // UAH
+// Penalty while there is any debt: this share of every crypto sale on the exchange is withheld and leaves the game.
+// (The 25% transfer fee of the same penalty is in lib/transfers.js.)
+const DEBT_EXCHANGE_FEE_RATE = 0.2;
 
 const GPU_TYPES = [
   { id: "starter", name: "Starter GPU", icon: "▰", price: 250, rate: 0.02, currency: "cryp", kw: 0 },
@@ -222,6 +225,11 @@ function advanceElectricity(state, atMs) {
   if (e.bills.length > MAX_BILLS) e.bills = e.bills.slice(-MAX_BILLS);
 }
 
+// The penalties apply while there is any debt and vanish as soon as it is paid. Bills still within their hour are not debt.
+function hasDebt(state) {
+  return Boolean(state.electricity) && state.electricity.debt > 0;
+}
+
 // Everything the player owes for electricity: the debt plus the unpaid rest of the bills still within their hour.
 function electricityOwed(state) {
   const e = state.electricity;
@@ -365,10 +373,18 @@ const ACTIONS = {
     const requested = payload.all === true ? state[currency] : Number(payload.amount);
     const amount = resolveSellAmount(requested, state[currency], SELL_TOLERANCE_DIGITS[currency]);
     state[currency] = roundCoin(Math.max(0, state[currency] - amount));
-    state.cash = roundCash(state.cash + amount * price);
+    const gross = roundCash(amount * price);
+    const fee = hasDebt(state) ? roundCash(gross * DEBT_EXCHANGE_FEE_RATE) : 0;
+    // The browser says it showed no fee (debtFeeShown: false) but the debt appeared meanwhile: nothing is sold.
+    if (fee > 0 && payload.debtFeeShown === false) {
+      throw new GameError("aborted", "З'явився борг за електроенергію: біржа утримує 20%. Перевір суму й продай ще раз.");
+    }
+    state.cash = roundCash(state.cash + gross - fee);
   },
-  buyExtraField(state) {
+  buyExtraField(state, payload, ctx) {
     if (state.hasExtraField) throw new GameError("failed-precondition", "Додаткове поле вже придбано.");
+    // The extra field brings Blue and electricity bills, which are paid from the free UAH card.
+    if (ctx.hasUahCard !== true) throw new GameError("failed-precondition", "Спершу відкрий банківську ₴-картку (Банк, безкоштовно).");
     if (state.cash < FIELD_PRICE) throw new GameError("failed-precondition", "Недостатньо гривень для нового поля.");
     state.cash = roundCash(state.cash - FIELD_PRICE);
     state.hasExtraField = true;
@@ -475,9 +491,9 @@ function buildPodium(players, rates, limit = 10, deposits = {}) {
 
 module.exports = {
   SLOT_COUNT, FIELD_PRICE, FIELD_CELL_PRICE, START_CASH, HEARTBEAT_INTERVAL_MS, MAX_CREDIT_MS, MIN_HEARTBEAT_GAP_MS,
-  ELECTRICITY_PRICE, DEBT_CAP, HOUR_MS, PAY_WINDOW_MS, MAX_BILLS,
+  ELECTRICITY_PRICE, DEBT_CAP, DEBT_EXCHANGE_FEE_RATE, HOUR_MS, PAY_WINDOW_MS, MAX_BILLS,
   ACTION_TYPES: Object.keys(ACTIONS),
-  GPU_TYPES, GameError, newState, normalizeState, normalizeGpu, totalRate, totalPowerKw, blueStopped, hourStart,
+  GPU_TYPES, GameError, newState, normalizeState, normalizeGpu, totalRate, totalPowerKw, blueStopped, hasDebt, hourStart,
   advanceElectricity, kwhOf, electricityOwed, settleMining, applyAction, applyHeartbeat,
   buildPodium, capitalOf, round, roundCash, roundCoin
 };
