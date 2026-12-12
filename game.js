@@ -187,6 +187,8 @@
     const power = powerKw();
     const relevant = state.hasExtraField || power > 0 || view.bills.length > 0 || view.owed > 0 || view.meterKwh > 0;
     electricityPanel({ ...view, visible: relevant });
+    // A bill waiting for payment is announced on the "Банк" button until it is paid or becomes debt.
+    if (window.CrypBank && window.CrypBank.setBadge) window.CrypBank.setBadge("bills", view.bills.filter((bill) => bill.status === "unpaid").length);
     const note = $("farmPower");
     note.hidden = power <= 0;
     note.textContent = power <= 0 ? "" : view.stopped
