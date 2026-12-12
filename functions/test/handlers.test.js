@@ -219,7 +219,10 @@ test("every function the browser calls exists, and every action type it sends is
   assert.deepEqual(called, ["bankDeposit", "bankTransfer", "deleteAccount", "gameAction", "heartbeat", "initPlayer", "openBankAccount"]);
   for (const name of called) assert.equal(typeof fns[name], "function", name);
   const sent = [...new Set([...read("game.js").matchAll(/serverAction\("([A-Za-z]+)"/g)].map((match) => match[1]))].sort();
-  assert.deepEqual(sent, [...engine.ACTION_TYPES].sort(), "the browser uses every server action and nothing else");
+  // Electricity actions exist on the server before their screen (electricity stage 5 adds the UI): remove this list then.
+  const PENDING_UI = ["payElectricity", "setAutoPay"];
+  const expected = engine.ACTION_TYPES.filter((type) => !(PENDING_UI.includes(type) && !sent.includes(type)));
+  assert.deepEqual(sent, [...expected].sort(), "the browser uses every server action and nothing else");
 });
 
 test("every function refuses a caller who is not signed in", async () => {

@@ -34,6 +34,7 @@ const DEBT_CAP = 50000; // UAH
 const HOUR_MS = 3600000;
 const PAY_WINDOW_MS = HOUR_MS;
 const MAX_BILLS = 24; // bill history kept in the player document
+const MIN_PAYMENT = 0.01; // UAH
 
 const GPU_TYPES = [
   { id: "starter", name: "Starter GPU", icon: "▰", price: 250, rate: 0.02, currency: "cryp", kw: 0 },
@@ -221,6 +222,13 @@ function advanceElectricity(state, atMs) {
   if (e.bills.length > MAX_BILLS) e.bills = e.bills.slice(-MAX_BILLS);
 }
 
+// Everything the player owes for electricity: the debt plus the unpaid rest of the bills still within their hour.
+function electricityOwed(state) {
+  const e = state.electricity;
+  const unpaid = e.bills.reduce((sum, bill) => sum + (bill.status === "unpaid" ? bill.amount - bill.paid : 0), 0);
+  return roundCash(e.debt + unpaid);
+}
+
 /*
  * Credits mining for the time since the last credit, using SERVER time only.
  * Every credit moves lastMiningAt forward, so the same seconds can never be paid twice,
@@ -372,6 +380,36 @@ const ACTIONS = {
     state.cash = roundCash(state.cash - FIELD_CELL_PRICE);
     state.extraUnlockedSlots[index] = true;
   },
+  // Electricity: pays debt first, then the unpaid bills oldest first. Partial payments are allowed (owner's rule).
+  // `all: true` pays everything owed, or as much as the UAH balance allows.
+  payElectricity(state, payload) {
+    const e = state.electricity;
+    const owed = electricityOwed(state);
+    if (owed <= 0) throw new GameError("failed-precondition", "Немає неоплачених рахунків за електроенергію.");
+    if (payload.all === true && state.cash < MIN_PAYMENT) throw new GameError("failed-precondition", "Недостатньо гривень на картці.");
+    const requested = payload.all === true ? Math.min(owed, state.cash) : Number(payload.amount);
+    if (!Number.isFinite(requested) || requested < MIN_PAYMENT) throw new GameError("invalid-argument", "Мінімальна сума оплати: 0,01 ₴.");
+    if (Math.abs(roundCash(requested) - requested) > 1e-9) throw new GameError("invalid-argument", "Не більше 2 знаків після коми.");
+    if (requested > owed + 1e-9) throw new GameError("invalid-argument", `Сума більша за заборгованість: ${owed} ₴.`);
+    if (requested > state.cash + 1e-9) throw new GameError("failed-precondition", "Недостатньо гривень на картці.");
+    let left = roundCash(requested);
+    state.cash = roundCash(state.cash - left);
+    const toDebt = Math.min(left, e.debt);
+    e.debt = roundCash(e.debt - toDebt);
+    left = roundCash(left - toDebt);
+    e.bills.forEach((bill) => {
+      if (left <= 0 || bill.status !== "unpaid") return;
+      const part = Math.min(left, roundCash(bill.amount - bill.paid));
+      bill.paid = roundCash(bill.paid + part);
+      left = roundCash(left - part);
+      if (bill.paid >= bill.amount) bill.status = "paid";
+    });
+  },
+  // Auto-pay applies to the bills issued from now on; bills already issued are paid with payElectricity.
+  setAutoPay(state, payload) {
+    if (typeof payload.on !== "boolean") throw new GameError("invalid-argument", "Невірне значення автосписання.");
+    state.electricity.autoPay = payload.on;
+  },
   setPlayerName(state, payload) {
     const name = String(payload.name ?? "").trim().slice(0, 20);
     state.playerName = name || "Гравець 1";
@@ -440,6 +478,6 @@ module.exports = {
   ELECTRICITY_PRICE, DEBT_CAP, HOUR_MS, PAY_WINDOW_MS, MAX_BILLS,
   ACTION_TYPES: Object.keys(ACTIONS),
   GPU_TYPES, GameError, newState, normalizeState, normalizeGpu, totalRate, totalPowerKw, blueStopped, hourStart,
-  advanceElectricity, kwhOf, settleMining, applyAction, applyHeartbeat,
+  advanceElectricity, kwhOf, electricityOwed, settleMining, applyAction, applyHeartbeat,
   buildPodium, capitalOf, round, roundCash, roundCoin
 };

@@ -152,3 +152,98 @@ test("the bill history keeps at most MAX_BILLS entries", () => {
   assert.equal(state.electricity.bills.length, E.MAX_BILLS);
   assert.equal(state.electricity.debt, E.round((E.MAX_BILLS + 5) * 100, 2));
 });
+
+// Stage 2: payments and auto-pay (gameAction types payElectricity / setAutoPay).
+let opCounter = 0;
+const act = (state, type, payload, nowMs) =>
+  E.applyAction(state, { type, payload, opId: "electricity-op-" + (opCounter += 1) }, { nowMs, rates: {}, random: Math.random }).state;
+
+// A player with 360 UAH of debt (hour T0) and an unpaid 360 UAH bill (hour T0+1h), at T0+2h.
+function indebted(cash = 1000) {
+  let state = play(player({ cards: ["blue-rtx3070"], cash }), T0 + 2 * H);
+  return state;
+}
+
+test("the debt and the unpaid bill add up to what is owed", () => {
+  const state = indebted();
+  assert.equal(state.electricity.debt, 360);
+  assert.equal(state.electricity.bills.at(-1).status, "unpaid");
+  assert.equal(E.electricityOwed(state), 720);
+});
+
+test("a partial payment goes to the debt first", () => {
+  const state = act(indebted(), "payElectricity", { amount: 100 }, T0 + 2 * H + 1000);
+  assert.equal(state.electricity.debt, 260);
+  assert.equal(state.electricity.bills.at(-1).paid, 0);
+  assert.equal(E.round(state.cash, 2), 900);
+});
+
+test("a payment larger than the debt pays the rest of the bill, partly or fully", () => {
+  let state = act(indebted(), "payElectricity", { amount: 400 }, T0 + 2 * H + 1000);
+  assert.equal(state.electricity.debt, 0);
+  assert.equal(state.electricity.bills.at(-1).paid, 40);
+  assert.equal(state.electricity.bills.at(-1).status, "unpaid");
+  state = act(state, "payElectricity", { amount: 320 }, T0 + 2 * H + 2000);
+  assert.equal(state.electricity.bills.at(-1).status, "paid");
+  assert.equal(E.electricityOwed(state), 0);
+  assert.equal(state.cash, 280);
+});
+
+test("a partly paid bill turns only its unpaid rest into debt", () => {
+  let state = act(indebted(), "payElectricity", { amount: 400 }, T0 + 2 * H + 1000);
+  state = E.settleMining(state, T0 + 3 * H).state;
+  const bill = state.electricity.bills.find((item) => item.hour === T0 + H);
+  assert.equal(bill.status, "debt");
+  assert.equal(state.electricity.debt, 320 + 0, "only the 320 UAH left of the earlier bill; the T0+2h bill is still within its hour");
+});
+
+test("all: pays everything owed, or as much as the balance allows", () => {
+  let state = act(indebted(), "payElectricity", { all: true }, T0 + 2 * H + 1000);
+  assert.equal(E.electricityOwed(state), 0);
+  assert.equal(state.cash, 280);
+  state = act(indebted(500), "payElectricity", { all: true }, T0 + 2 * H + 1000);
+  assert.equal(state.cash, 0);
+  assert.equal(E.electricityOwed(state), 220);
+});
+
+test("payments are refused when they are invalid", () => {
+  const state = indebted(100);
+  assert.throws(() => act(state, "payElectricity", { amount: 0 }, T0 + 2 * H + 1000), { code: "invalid-argument" });
+  assert.throws(() => act(state, "payElectricity", { amount: 1.234 }, T0 + 2 * H + 1000), { code: "invalid-argument" });
+  assert.throws(() => act(state, "payElectricity", { amount: 721 }, T0 + 2 * H + 1000), { code: "invalid-argument" });
+  assert.throws(() => act(state, "payElectricity", { amount: 200 }, T0 + 2 * H + 1000), { code: "failed-precondition" });
+  const broke = indebted(0);
+  assert.throws(() => act(broke, "payElectricity", { all: true }, T0 + 2 * H + 1000), { code: "failed-precondition" });
+  const clean = player();
+  assert.throws(() => act(clean, "payElectricity", { amount: 10 }, T0 + 1000), { code: "failed-precondition" });
+});
+
+test("paying below the cap restarts Blue at once", () => {
+  let start = player({ cards: ["blue-rtx4070"], cash: 100 });
+  start.electricity.debt = E.DEBT_CAP;
+  let state = play(start, T0 + 5 * 60000);
+  assert.equal(state.blue, 0);
+  state = act(state, "payElectricity", { amount: 0.01 }, state.lastMiningAt + 1000);
+  state = play(state, state.lastMiningAt + 5 * 60000);
+  assert.ok(state.blue > 0);
+});
+
+test("a retried payment with the same opId is applied once", () => {
+  const state = indebted();
+  const action = { type: "payElectricity", payload: { amount: 100 }, opId: "electricity-retry-1" };
+  const once = E.applyAction(state, action, { nowMs: T0 + 2 * H + 1000, rates: {}, random: Math.random }).state;
+  const twice = E.applyAction(once, action, { nowMs: T0 + 2 * H + 2000, rates: {}, random: Math.random });
+  assert.equal(twice.duplicate, true);
+  assert.equal(twice.state.electricity.debt, 260);
+});
+
+test("setAutoPay turns auto-pay on and off; the next bills follow it", () => {
+  let state = act(player({ cards: ["blue-rtx4070"], cash: 1000 }), "setAutoPay", { on: true }, T0 + 1000);
+  assert.equal(state.electricity.autoPay, true);
+  state = E.settleMining(play(state, T0 + H), T0 + H).state;
+  assert.equal(state.electricity.bills[0].status, "paid");
+  state = act(state, "setAutoPay", { on: false }, state.lastMiningAt + 1000);
+  state = E.settleMining(play(state, T0 + 2 * H), T0 + 2 * H).state;
+  assert.equal(state.electricity.bills.at(-1).status, "unpaid");
+  assert.throws(() => act(state, "setAutoPay", { on: "yes" }, T0 + 2 * H + 1000), { code: "invalid-argument" });
+});
