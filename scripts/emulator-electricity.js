@@ -134,7 +134,7 @@ async function lastHourMetered(uid, kwMs, hoursAgo = 1, agoMs = 20000) {
   q = await call(B, "bankTransfer", { action: "quote", currency: "uah", cardNumber: cardC, amount: 100 });
   check(q.fee === 0 && !q.debtFee, "after paying: usual fee again", q);
 
-  // 6. Auto-pay: paid at once when the card covers it, debt at once when it does not.
+  // 6. Auto-pay: paid at once when the card covers it; when it does not, the card gives all it has and the rest is debt.
   const D = await bluePlayer("ElD", 1000);
   r = await action(D, "setAutoPay", { on: true });
   check(r.ok && r.r.state.electricity.autoPay === true, "auto-pay on");
@@ -145,7 +145,7 @@ async function lastHourMetered(uid, kwMs, hoursAgo = 1, agoMs = 20000) {
   await lastHourMetered(D.uid, 44 * 1800000, 2); // another hour, so the bill has its own id
   beat = await call(D, "heartbeat", { client: 2 });
   e = beat.state.electricity;
-  check(e.bills[1].status === "debt" && e.debt === 220 && beat.state.cash === 100, "auto-pay without money: debt at once", { debt: e.debt, cash: beat.state.cash });
+  check(e.bills[1].status === "debt" && e.bills[1].card === 100 && e.debt === 120 && beat.state.cash === 0, "auto-pay short: card gives its 100, 120 debt at once", { debt: e.debt, cash: beat.state.cash, bill: e.bills[1] });
 
   // 7. Debt cap: from 50 000 UAH Blue neither mines nor consumes; paying below the cap resumes it.
   const F = await bluePlayer("ElF", 60000);
@@ -234,8 +234,8 @@ async function lastHourMetered(uid, kwMs, hoursAgo = 1, agoMs = 20000) {
   await lastHourMetered(Q.uid, 44 * 1800000, 2);
   beat = await call(Q, "heartbeat", { client: 2 });
   e = beat.state.electricity;
-  check(e.bills.at(-1).status === "debt" && e.debt === 120 && beat.state.cash === 50 && e.prepaid === 0,
-    "auto-pay, card short too: rest is debt", { debt: e.debt, cash: beat.state.cash });
+  check(e.bills.at(-1).status === "debt" && e.bills.at(-1).card === 50 && e.debt === 70 && beat.state.cash === 0 && e.prepaid === 0,
+    "auto-pay, card short too: card gives its 50, 70 debt", { debt: e.debt, cash: beat.state.cash });
   // An old save without the prepaid field: normalized to 0, top-up works.
   const R = await bluePlayer("ElR", 500);
   await doc(R.uid).update({ "electricity.prepaid": admin.firestore.FieldValue.delete() });

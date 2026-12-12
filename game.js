@@ -1079,10 +1079,12 @@
     const done = await serverAction("sellCurrency", { ...sale, debtFeeShown });
     if (!done) return;
     els.sellAmount.value = "";
-    // A bill that auto-pay took in the same server step is not part of the sale.
+    // What auto-pay took from the card for a bill issued in the same server step is not part of the sale. New bills say
+    // it in `card` (all of it, part of it, or 0 when the electricity balance paid); a server without that field took the
+    // whole bill from the card only when it marked the bill paid.
     const autoPaid = (state.electricity?.bills || [])
-      .filter((bill) => !billsBefore.has(bill.id) && bill.status === "paid")
-      .reduce((sum, bill) => sum + bill.paid, 0);
+      .filter((bill) => !billsBefore.has(bill.id))
+      .reduce((sum, bill) => sum + (typeof bill.card === "number" ? bill.card : (bill.status === "paid" ? bill.paid : 0)), 0);
     showToast("Продано " + number(result.amount, info.digits) + " " + info.name + " за " + money(state.cash - cashBefore + autoPaid) + ".");
   }
 

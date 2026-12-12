@@ -82,13 +82,38 @@ test("auto-pay: paid at once when the UAH balance covers the bill", () => {
   assert.equal(state.electricity.debt, 0);
 });
 
-test("auto-pay without enough UAH: the bill becomes debt at once and the balance is untouched", () => {
-  const start = player({ cards: ["blue-rtx4070"], cash: 100 });
+test("auto-pay without enough UAH: the card gives all it has, the rest becomes debt at once", () => {
+  const start = player({ cards: ["blue-rtx4070"], cash: 100.37 });
+  start.electricity.autoPay = true;
+  const state = play(start, T0 + H);
+  const bill = state.electricity.bills[0];
+  assert.equal(bill.status, "debt");
+  assert.equal(bill.paid, 100.37);
+  assert.equal(bill.card, 100.37);
+  assert.equal(state.electricity.debt, 339.63);
+  assert.equal(state.cash, 0);
+});
+
+test("auto-pay with an empty card: the whole bill becomes debt, nothing goes below zero", () => {
+  const start = player({ cards: ["blue-rtx4070"], cash: 0 });
   start.electricity.autoPay = true;
   const state = play(start, T0 + H);
   assert.equal(state.electricity.bills[0].status, "debt");
+  assert.equal(state.electricity.bills[0].card, 0);
   assert.equal(state.electricity.debt, 440);
-  assert.equal(state.cash, 100);
+  assert.equal(state.cash, 0);
+});
+
+test("auto-pay records what the card paid; a bill from the balance records 0; old bills keep no such field", () => {
+  const start = player({ cards: ["blue-rtx4070"], cash: 1000 });
+  start.electricity.autoPay = true;
+  let state = play(start, T0 + H);
+  assert.equal(state.electricity.bills[0].card, 440);
+  state = act(state, "topUpElectricity", { amount: 500 }, state.lastMiningAt + 1000);
+  state = play(state, T0 + 2 * H + 60000);
+  assert.equal(state.electricity.bills.at(-1).card, 0);
+  const old = E.normalizeState({ electricity: { bills: [{ id: "1", hour: T0, kwh: 1, amount: 10, paid: 10, dueAt: T0 + 2 * H, status: "paid" }] } }, T0 + 3 * H);
+  assert.equal("card" in old.electricity.bills[0], false);
 });
 
 test("background mining is billed, and only those 60 s: away for hours gives one small bill", () => {
@@ -353,14 +378,17 @@ test("prepaid short, auto-pay on: the balance is used up and the rest comes from
   assert.equal(state.electricity.debt, 0);
 });
 
-test("prepaid short, auto-pay on, card short too: the rest becomes debt", () => {
+test("prepaid short, auto-pay on, card short too: the card gives all it has, the rest becomes debt", () => {
   let start = player({ cards: ["blue-rtx4070"], cash: 150 });
   start.electricity.autoPay = true;
   let state = act(start, "topUpElectricity", { amount: 100 }, T0);
   state = play(state, T0 + H);
-  assert.equal(state.electricity.bills.at(-1).status, "debt");
-  assert.equal(state.electricity.debt, 340);
-  assert.equal(state.cash, 50);
+  const bill = state.electricity.bills.at(-1);
+  assert.equal(bill.status, "debt");
+  assert.equal(bill.paid, 150);
+  assert.equal(bill.card, 50);
+  assert.equal(state.electricity.debt, 290);
+  assert.equal(state.cash, 0);
 });
 
 test("nothing prepaid, auto-pay off: the usual hour to pay still applies", () => {
