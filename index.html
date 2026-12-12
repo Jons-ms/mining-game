@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#10131d">
   <title>Майнінг-гра</title>
-  <link rel="stylesheet" href="style.css?v=20261212-2">
+  <link rel="stylesheet" href="style.css?v=20261212-3">
   <script>
     // Diagnostics for login issues, including browser-native form validation.
     window.addEventListener("error", function (event) {
@@ -44,12 +44,12 @@
   <script src="firebase-config.js?v=20261122-1" defer></script>
   <script src="market-history.js?v=20261207-1" defer></script>
   <script src="market-chart.js?v=20261207-2" defer></script>
-  <script src="electricity.js?v=20261212-1" defer></script>
+  <script src="electricity.js?v=20261212-2" defer></script>
   <script src="bank.js?v=20261212-2" defer></script>
   <script src="bank-transfer.js?v=20261212-1" defer></script>
   <script src="bank-deposit.js?v=20261212-2" defer></script>
   <script src="bank-request.js?v=20261212-2" defer></script>
-  <script src="game.js?v=20261212-2" defer></script>
+  <script src="game.js?v=20261212-4" defer></script>
 </head>
 <body>
 
@@ -265,11 +265,16 @@
             <span class="bank-action-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11m-5-5 5 5 5-5M5 20h14"/></svg></span>
             <span id="requestSwipeLabel">Попросити</span>
           </button>
+          <button type="button" class="bank-action" id="electricitySwipeButton" aria-controls="electricityBox" aria-expanded="false" hidden>
+            <span class="bank-action-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 4 14h7l-1 8 9-12h-7l1-8z"/></svg><span class="nav-badge action-badge" id="electricitySwipeBadge" hidden></span></span>
+            <span>Електроенергія</span>
+          </button>
         </div>
         <div class="transfer-desktop">
           <button type="button" class="primary-button" id="transferOpenButton" hidden>Переказ коштів</button>
           <button type="button" class="primary-button" id="depositOpenButton" hidden>Депозит</button>
           <button type="button" class="primary-button" id="requestOpenButton" hidden>Запит коштів</button>
+          <button type="button" class="primary-button" id="electricityOpenButton" aria-controls="electricityBox" aria-expanded="false" hidden>Електроенергія<span class="nav-badge" id="electricityOpenBadge" hidden></span></button>
           <div class="transfer-choose" id="transferChoose" hidden></div>
           <div class="transfer-choose" id="requestChoose" hidden></div>
         </div>
@@ -395,7 +400,8 @@
           <h3>Електроенергія <span class="beta-badge">Бета</span></h3>
           <p class="small-note beta-note">Бета-версія: правила, ціни й вигляд ще можуть змінитися.</p>
           <dl>
-            <dt>Лічильник цієї години</dt><dd id="electricityMeter">—</dd>
+            <dt>Наступний рахунок</dt><dd id="electricityNext">—</dd>
+            <dt>Споживання зараз</dt><dd id="electricityPower">—</dd>
             <dt>Чекають оплати</dt><dd id="electricityUnpaid">—</dd>
             <dt>Борг</dt><dd id="electricityDebt">—</dd>
           </dl>
@@ -409,6 +415,7 @@
           <h3 class="bank-subtitle">Рахунки</h3>
           <p class="small-note" id="electricityBillsEmpty">Рахунків ще немає.</p>
           <ul class="transfer-history" id="electricityBills"></ul>
+          <div class="transfer-actions"><button type="button" class="secondary-button" id="electricityClose">Закрити</button></div>
         </div>
         <p class="small-note bank-note">Картка показує твій поточний баланс у грі. Відкриття рахунку не змінює й не створює гроші.</p>
         <div class="bank-history">

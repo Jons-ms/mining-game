@@ -164,6 +164,7 @@
   const electricityPanel = electricity ? electricity.createPanel(document) : null;
   const serverNow = () => Date.now() + serverClockOffset;
   const electricityView = () => (electricity ? electricity.summary(state.electricity, serverNow()) : null);
+  let electricityOpen = false; // the box opens with the "Електроенергія" button in the bank
   let debtReported = false; // the server refused a sale because of a debt this tab has not received yet
 
   function powerKw() {
@@ -186,15 +187,16 @@
     if (!view) return;
     const power = powerKw();
     const relevant = state.hasExtraField || power > 0 || view.bills.length > 0 || view.owed > 0 || view.meterKwh > 0;
-    electricityPanel({ ...view, visible: relevant });
+    if (!relevant) electricityOpen = false;
+    electricityPanel({ ...view, visible: relevant, open: electricityOpen, powerKw: view.stopped ? 0 : power });
     // A bill waiting for payment is announced on the "Банк" button until it is paid or becomes debt.
     if (window.CrypBank && window.CrypBank.setBadge) window.CrypBank.setBadge("bills", view.bills.filter((bill) => bill.status === "unpaid").length);
     const note = $("farmPower");
-    note.hidden = power <= 0;
-    note.textContent = power <= 0 ? "" : view.stopped
-      ? "⚠️ Відеокарти Blue зупинено: борг за електроенергію досяг межі. Погаси його в Банку."
-      : "⚡ Карти Blue: " + power + " кВт · " + money(power * electricity.PRICE) + " за годину. Зняття карти в інвентар зупиняє споживання.";
-    note.classList.toggle("is-stopped", view.stopped);
+    // The usual "kW per hour" note is gone; only the warning that Blue has stopped stays on the farm.
+    const stopped = power > 0 && view.stopped;
+    note.hidden = !stopped;
+    note.textContent = stopped ? "⚠️ Відеокарти Blue зупинено: борг за електроенергію досяг межі. Погаси його в Банку." : "";
+    note.classList.toggle("is-stopped", stopped);
   }
 
   async function payElectricity(payload) {
@@ -445,11 +447,6 @@
     const view = electricityView();
     if (view && view.stopped) return;
     state.blue += totalRate("blue") * seconds;
-    // The meter runs on screen like the balances; the server's next answer replaces it. Not past the metered hour.
-    const meter = state.electricity;
-    if (electricity && meter && serverNow() < meter.meterHour + electricity.HOUR_MS) {
-      meter.meterKwMs = (Number(meter.meterKwMs) || 0) + powerKw() * seconds * 1000;
-    }
   }
 
   // Shared rates live on the server. market/rates ({ cryp, blue }: both rates in one document) and the chart history are
@@ -1156,6 +1153,14 @@
   });
   $("electricityPayAll").addEventListener("click", () => payElectricity({ all: true }));
   $("electricityAutoPay").addEventListener("change", () => setAutoPay($("electricityAutoPay").checked));
+  function toggleElectricity(open) {
+    electricityOpen = open;
+    renderElectricity();
+    if (open) $("electricityBox").scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
+  $("electricitySwipeButton").addEventListener("click", () => toggleElectricity(!electricityOpen));
+  $("electricityOpenButton").addEventListener("click", () => toggleElectricity(!electricityOpen));
+  $("electricityClose").addEventListener("click", () => toggleElectricity(false));
 
   // The mandatory window for a player without the free UAH card: the game stays covered until the card is open.
   const uahCardModal = $("uahCardModal");

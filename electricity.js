@@ -44,6 +44,7 @@
       autoPay: e.autoPay === true,
       meterKwh,
       meterAmount: roundCash(meterKwh * PRICE),
+      nextBillAt: Math.floor(nowMs / HOUR_MS) * HOUR_MS + HOUR_MS, // bills follow clock hours (Kyiv is a whole-hour zone)
       bills
     };
   }
@@ -61,14 +62,29 @@
     return "Не сплачено: " + part + "до " + clock(bill.dueAt);
   }
 
-  // Draws the "Електроенергія" box of the bank page. Returns a function (view) => void that skips unchanged content.
+  // Draws the "Електроенергія" button and box of the bank page. The box stays closed until the player opens it with
+  // the button (view.open). Returns a function (view) => void that skips unchanged content.
+  // The money is billed once an hour, so the box shows when the next bill comes, not a counter growing every second.
   function createPanel(doc) {
     const $ = (id) => doc.getElementById(id);
     let billsKey = null;
     return function render(view) {
-      $("electricityBox").hidden = !view.visible;
-      if (!view.visible) return;
-      $("electricityMeter").textContent = kwh(view.meterKwh) + " · " + uah(view.meterAmount);
+      const shown = view.visible && view.open;
+      const toPay = view.bills.filter((bill) => bill.status === "unpaid").length + (view.debt > 0 ? 1 : 0);
+      ["electricitySwipeButton", "electricityOpenButton"].forEach((id) => {
+        $(id).hidden = !view.visible;
+        $(id).setAttribute("aria-expanded", String(shown));
+      });
+      ["electricitySwipeBadge", "electricityOpenBadge"].forEach((id) => {
+        $(id).hidden = toPay === 0;
+        $(id).textContent = toPay ? (view.debt > 0 ? "!" : String(toPay)) : "";
+      });
+      $("electricityBox").hidden = !shown;
+      if (!shown) return;
+      $("electricityNext").textContent = "о " + clock(view.nextBillAt);
+      $("electricityPower").textContent = view.powerKw > 0
+        ? view.powerKw + " кВт · " + uah(view.powerKw * PRICE) + " за годину"
+        : "0 кВт";
       $("electricityUnpaid").textContent = uah(view.unpaid);
       $("electricityDebt").textContent = uah(view.debt) + " з " + uah(DEBT_CAP);
       const warning = $("electricityWarning");
