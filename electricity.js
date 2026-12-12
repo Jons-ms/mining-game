@@ -193,7 +193,9 @@
       $("electricityAutoPay").setAttribute("aria-checked", String(view.autoPay));
       $("electricityAutoHint").textContent = view.autoPay
         ? "Якщо балансу не вистачить, решта рахунку спишеться з ₴-картки."
-        : "Якщо балансу не вистачить, решта рахунку стане боргом.";
+        : (view.prepaid > 0
+          ? "Якщо балансу не вистачить, решта рахунку одразу стане боргом."
+          : "Рахунок треба сплатити протягом години, інакше він стане боргом.");
 
       $("electricityPowerNow").textContent = view.powerKw + " кВт";
       $("electricityPowerCost").textContent = "≈ " + uah(view.powerKw * PRICE) + " за годину";
