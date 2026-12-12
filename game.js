@@ -192,11 +192,11 @@
     // A bill waiting for payment is announced on the "Банк" button until it is paid or becomes debt.
     if (window.CrypBank && window.CrypBank.setBadge) window.CrypBank.setBadge("bills", view.bills.filter((bill) => bill.status === "unpaid").length);
     const note = $("farmPower");
-    note.hidden = power <= 0;
-    note.textContent = power <= 0 ? "" : view.stopped
-      ? "⚠️ Відеокарти Blue зупинено: борг за електроенергію досяг межі. Погаси його в Банку."
-      : "⚡ Карти Blue: " + power + " кВт · " + money(power * electricity.PRICE) + " за годину. Зняття карти в інвентар зупиняє споживання.";
-    note.classList.toggle("is-stopped", view.stopped);
+    // The usual "kW per hour" note is gone; only the warning that Blue has stopped stays on the farm.
+    const stopped = power > 0 && view.stopped;
+    note.hidden = !stopped;
+    note.textContent = stopped ? "⚠️ Відеокарти Blue зупинено: борг за електроенергію досяг межі. Погаси його в Банку." : "";
+    note.classList.toggle("is-stopped", stopped);
   }
 
   async function payElectricity(payload) {
