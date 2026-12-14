@@ -204,10 +204,10 @@ test("a callable works when firebase-functions already created its own named app
   assert.equal(calls.initializeApp, 1);
 });
 
-test("exports exactly the ten deployable functions the workflow publishes, in the region the browser uses", () => {
+test("exports exactly the eleven deployable functions the workflow publishes, in the region the browser uses", () => {
   const { exports: fns, calls } = setup();
   const deployable = Object.keys(fns).filter((name) => fns[name].__endpoint).sort();
-  assert.deepEqual(deployable, ["bankDeposit", "bankTransfer", "deleteAccount", "gameAction", "heartbeat", "hourlyPodium", "initPlayer", "marketClock", "marketTick", "openBankAccount"]);
+  assert.deepEqual(deployable, ["bankDeposit", "bankLoan", "bankTransfer", "deleteAccount", "gameAction", "heartbeat", "hourlyPodium", "initPlayer", "marketClock", "marketTick", "openBankAccount"]);
   const region = /app\.functions\("([a-z0-9-]+)"\)/.exec(read("firebase-config.js"))[1];
   assert.equal(calls.globalOptions.region, region, "functions region == region in firebase-config.js");
 });
@@ -1127,6 +1127,50 @@ test("bankDeposit: open -> claim through the real callable; the response has the
   assert.equal(db.read("players/u1").cash, 5008);
   await rejects(call("steal"), "invalid-argument");
   await rejects(fns.bankDeposit({ data: { action: "list" } }), "unauthenticated");
+});
+
+// ---- CRYP BANK loans ----
+test("bankLoan: take -> repay through the real callable; the loan is in the returned state", async () => {
+  const { db, exports: fns } = setup();
+  await fns.initPlayer(as("u1"));
+  const call = (action, data = {}) => fns.bankLoan(as("u1", { action, ...data }));
+  await rejects(call("take", { term: "d1", amount: 100, opId: opId() }), "failed-precondition"); // no UAH account yet
+  await fns.openBankAccount(as("u1", { currency: "uah" }));
+  const listed = await call("list");
+  assert.equal(listed.loan, null);
+  assert.ok(listed.limit > 0);
+  const taken = await call("take", { term: "d1", amount: 100, total: 103, opId: opId() });
+  assert.equal(taken.state.loan.owed, 103);
+  assert.ok(!("recentOps" in taken.state));
+  assert.equal(taken.serverNow, NOW);
+  const repaid = await call("repay", { all: true, opId: opId() });
+  assert.deepEqual([repaid.closed, repaid.loan, repaid.state.loan], [true, null, null]);
+  await rejects(call("steal"), "invalid-argument");
+  await rejects(fns.bankLoan({ data: { action: "list" } }), "unauthenticated");
+});
+
+test("an overdue loan: the heartbeat takes the UAH balance and half of the CRYP mined; gameAction cannot spend first", async () => {
+  const { db, exports: fns } = setup({ cryp: 2, blue: 10 });
+  await fns.initPlayer(as("u1"));
+  await fns.openBankAccount(as("u1", { currency: "uah" }));
+  db.put("players/u1", { ...db.read("players/u1"), cash: 1000 });
+  await fns.bankLoan(as("u1", { action: "take", term: "d1", amount: 200, opId: opId() })); // cash 1200, owes 206
+  withCard(db, "u1");
+  db.put("players/u1", { ...db.read("players/u1"), cash: 100, lastMiningAt: NOW + 86400000 - 60000 });
+  clock = NOW + 86400000; // due now: + 2.06 penalty = 208.06
+  const beat = await fns.heartbeat(as("u1"));
+  // 100 ₴ from the card, then half of 1.2 CRYP mined = 0.6 CRYP x 2 ₴ = 1.20 ₴.
+  assert.equal(beat.state.cash, 0);
+  assert.equal(beat.state.cryp, 0.6);
+  assert.equal(beat.state.loan.owed, 106.86);
+  db.put("players/u1", { ...db.read("players/u1"), cash: 300 });
+  await rejects(fns.gameAction(as("u1", { type: "buyGpu", payload: { gpuId: "starter" }, opId: opId() })), "failed-precondition");
+  clock += 20000;
+  await fns.gameAction(as("u1", { type: "setAutoPay", payload: { on: true }, opId: opId() }));
+  const after = db.read("players/u1");
+  assert.equal(after.loan, null, "paid off from the 300 ₴");
+  assert.equal(after.cash, 193.14);
+  assert.equal(after.loanHistory[0].kind, "closed");
 });
 
 test("hourlyPodium counts the body of unclaimed deposits (also matured ones), not their interest", async () => {

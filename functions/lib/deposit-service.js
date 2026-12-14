@@ -15,6 +15,7 @@
 const engine = require("./engine.js");
 const bank = require("./bank.js");
 const rules = require("./deposits.js");
+const loans = require("./loans.js");
 
 const fail = (code, message) => { throw new engine.GameError(code, message); };
 const COLLECTION = "bankDeposits";
@@ -55,6 +56,7 @@ function createService(db, FieldValue) {
         fail("failed-precondition", `Не більше ${rules.MAX_ACTIVE} депозитів одночасно. Забери або зніми один із них.`);
       }
       const state = engine.settleMining(engine.normalizeState(sender.data(), nowMs), nowMs).state;
+      loans.checkNotOverdue(state, nowMs); // no new deposits while a CRYP BANK loan is overdue
       const key = rules.CURRENCIES[currency].balanceKey;
       const amount = rules.checkAmount(currency, input.amount, state[key]);
       state[key] = Math.max(0, rules.addBalance(currency, state[key], -amount));

@@ -15,6 +15,7 @@
 const engine = require("./engine.js");
 const bank = require("./bank.js");
 const rules = require("./transfers.js");
+const loans = require("./loans.js");
 
 const fail = (code, message) => { throw new engine.GameError(code, message); };
 const HISTORY_SIZE = 30;
@@ -59,6 +60,7 @@ function createService(db, FieldValue) {
     // The state as of now: mining credited, bills closed, overdue ones turned into debt.
     const nowMs = Date.now();
     const state = engine.settleMining(engine.normalizeState(sender.data(), nowMs), nowMs).state;
+    loans.checkNotOverdue(state, nowMs); // no money leaves while a CRYP BANK loan is overdue
     const day = rules.dayKey(nowMs);
     const stored = limits.exists ? limits.data() : {};
     const used = rules.usedToday(stored, input.currency, day);

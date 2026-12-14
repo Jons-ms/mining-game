@@ -89,7 +89,9 @@ function newState(now = 0) {
     extraUnlockedSlots: Array.from({ length: SLOT_COUNT }, (_, index) => index < INITIAL_EXTRA_UNLOCKED),
     lastMiningAt: now,
     recentOps: [],
-    electricity: newElectricity(now)
+    electricity: newElectricity(now),
+    loan: null,
+    loanHistory: []
   };
 }
 
@@ -138,6 +140,31 @@ function normalizeElectricity(source, fallbackNow) {
   };
 }
 
+// CRYP BANK UAH loan (rules in lib/loans.js, docs/BANK_LOANS.md). Kept in the player document, so the heartbeat sees an
+// overdue loan without another read. A loan with nothing owed is closed (null).
+const MAX_LOAN_HISTORY = 30;
+function normalizeLoan(source) {
+  if (!source || typeof source !== "object") return null;
+  const owed = roundCash(finiteNonNegative(source.owed));
+  if (owed <= 0) return null;
+  const number = (key) => finiteNonNegative(source[key]);
+  return {
+    id: String(source.id || ""),
+    term: String(source.term || ""),
+    days: number("days"),
+    rate: number("rate"),
+    amount: roundCash(number("amount")),
+    interest: roundCash(number("interest")),
+    takenAt: number("takenAt"),
+    dueAt: number("dueAt"),
+    owed,
+    paid: roundCash(number("paid")),
+    penalty: roundCash(number("penalty")),
+    penaltyDays: Math.floor(number("penaltyDays")),
+    collected: roundCash(number("collected"))
+  };
+}
+
 // Same shape rules as the client's normalizeSavedState. Existing cards keep their stored values
 // (the migration report lists any that differ from the catalog); only unknown currencies are fixed.
 function normalizeGpu(gpu) {
@@ -172,7 +199,9 @@ function normalizeState(saved, now = 0) {
     extraUnlockedSlots: Array.from({ length: SLOT_COUNT }, (_, index) => unlocks ? unlocks[index] === true : index < INITIAL_EXTRA_UNLOCKED),
     lastMiningAt: Number.isFinite(Number(source.lastMiningAt)) ? Number(source.lastMiningAt) : now,
     recentOps: Array.isArray(source.recentOps) ? source.recentOps.map(String).slice(-MAX_RECENT_OPS) : [],
-    electricity: normalizeElectricity(source.electricity, now)
+    electricity: normalizeElectricity(source.electricity, now),
+    loan: normalizeLoan(source.loan),
+    loanHistory: Array.isArray(source.loanHistory) ? source.loanHistory.filter((entry) => entry && typeof entry === "object").slice(0, MAX_LOAN_HISTORY) : []
   };
 }
 
@@ -528,11 +557,12 @@ function buildPodium(players, rates, limit = 10, deposits = {}) {
       uid,
       nickname: String(state.playerName || "Гравець").trim().slice(0, 20) || "Гравець",
       cashBalance: roundCash(finiteNonNegative(state.cash)),
-      totalCapital: capitalOf({
+      // An unpaid CRYP BANK loan is subtracted (docs/BANK_LOANS.md, section 6), so borrowing never lifts a player.
+      totalCapital: roundCash(Math.max(0, capitalOf({
         cash: finiteNonNegative(state.cash) + finiteNonNegative(held.cash),
         cryp: finiteNonNegative(state.cryp) + finiteNonNegative(held.cryp),
         blue: finiteNonNegative(state.blue) + finiteNonNegative(held.blue)
-      }, rates)
+      }, rates) - finiteNonNegative(state.loan && state.loan.owed)))
     };
   });
   rows.sort((a, b) => b.totalCapital - a.totalCapital || a.nickname.localeCompare(b.nickname, "uk") || (a.uid < b.uid ? -1 : 1));
@@ -544,7 +574,8 @@ module.exports = {
   SLOT_COUNT, FIELD_PRICE, FIELD_CELL_PRICE, START_CASH, HEARTBEAT_INTERVAL_MS, MAX_CREDIT_MS, MIN_HEARTBEAT_GAP_MS,
   ELECTRICITY_PRICE, DEBT_CAP, DEBT_EXCHANGE_FEE_RATE, HOUR_MS, PAY_WINDOW_MS, MAX_BILLS,
   ACTION_TYPES: Object.keys(ACTIONS),
-  GPU_TYPES, GameError, newState, normalizeState, normalizeGpu, totalRate, totalPowerKw, blueStopped, hasDebt, hourStart,
+  MAX_LOAN_HISTORY,
+  GPU_TYPES, GameError, newState, normalizeState, normalizeLoan, finiteNonNegative, normalizeGpu, totalRate, totalPowerKw, blueStopped, hasDebt, hourStart,
   advanceElectricity, kwhOf, electricityOwed, settleMining, applyAction, applyHeartbeat,
   buildPodium, capitalOf, round, roundCash, roundCoin
 };

@@ -22,6 +22,8 @@ const bank = require("./lib/bank.js");
 const podium = require("./lib/podium.js");
 const transferService = require("./lib/transfer-service.js");
 const depositService = require("./lib/deposit-service.js");
+const loanService = require("./lib/loan-service.js");
+const loans = require("./lib/loans.js");
 const requestService = require("./lib/request-service.js");
 const requestRules = require("./lib/requests.js");
 const market = require("./lib/market.js");
@@ -196,6 +198,10 @@ exports.gameAction = onCall(async (request) => {
       const nowMs = Date.now();
       const state = engine.normalizeState(snapshot.data(), nowMs);
       const rates = data.type === "sellCurrency" ? await readRates(transaction) : {};
+      // An overdue CRYP BANK loan takes the UAH balance before and after the action (lib/loans.js), so the money cannot be
+      // spent first. Only UAH here; the share of mined coins is collected by the heartbeat.
+      const overdue = loans.isOverdue(state.loan, nowMs);
+      if (overdue) loans.collect(state, {}, {}, nowMs);
       const hasUahCard = data.type === "buyExtraField" ? (await transaction.get(uahCardRef(uid))).exists : false;
       // A nickname must be unique: look at who holds the new name and the old one before anything is written.
       const renaming = data.type === "setPlayerName";
@@ -218,6 +224,7 @@ exports.gameAction = onCall(async (request) => {
         }
         if (newHolder) transaction.set(nameRef(newName), { uid });
       }
+      if (!applied.duplicate && overdue) loans.collect(applied.state, {}, {}, nowMs);
       if (!applied.duplicate) transaction.set(ref, storedDoc(applied.state));
       return applied;
     });
@@ -239,7 +246,15 @@ exports.heartbeat = onCall(async (request) => {
       const nowMs = Date.now();
       const state = engine.normalizeState(snapshot.data(), nowMs);
       const beat = engine.applyHeartbeat(state, nowMs);
-      if (beat.changed) transaction.set(ref, storedDoc(beat.state));
+      let changed = beat.changed;
+      // An overdue CRYP BANK loan: the penalty is brought up to date, the UAH balance and half of the coins just mined go
+      // to the debt (lib/loans.js). The rates are read only then, so a player without an overdue loan pays no extra read.
+      if (loans.isOverdue(beat.state.loan, nowMs)) {
+        const before = JSON.stringify(beat.state.loan);
+        loans.collect(beat.state, beat.credited, await readRates(transaction), nowMs);
+        if (JSON.stringify(beat.state.loan) !== before) changed = true;
+      }
+      if (changed) transaction.set(ref, storedDoc(beat.state));
       return beat.state;
     });
     await notePlayerOnline(isLegacyClient(request));
@@ -406,6 +421,25 @@ exports.bankDeposit = onCall(async (request) => {
     else if (data.action === "open") result = await service.open(uid, data);
     else if (data.action === "withdraw") result = await service.withdraw(uid, data.id);
     else if (data.action === "claim") result = await service.claim(uid, data.id);
+    else throw new HttpsError("invalid-argument", "Невідома дія.");
+    const { state, ...rest } = result;
+    return { ...rest, ...(state ? { state: publicState(state) } : {}), serverNow: Date.now() };
+  } catch (error) {
+    throw wrap(error);
+  }
+});
+
+// CRYP BANK UAH loans (lib/loan-service.js, rules in lib/loans.js, docs/BANK_LOANS.md). One callable: list, take, repay.
+// No scheduler: the penalty and the forced collection of an overdue loan are worked out from time stamps.
+exports.bankLoan = onCall(async (request) => {
+  const uid = requireUid(request);
+  const data = request.data || {};
+  try {
+    const service = loanService.createService(getDb(), FieldValue);
+    let result;
+    if (data.action === "list") result = await service.list(uid);
+    else if (data.action === "take") result = await service.take(uid, data);
+    else if (data.action === "repay") result = await service.repay(uid, data);
     else throw new HttpsError("invalid-argument", "Невідома дія.");
     const { state, ...rest } = result;
     return { ...rest, ...(state ? { state: publicState(state) } : {}), serverNow: Date.now() };
