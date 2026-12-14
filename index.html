@@ -45,11 +45,12 @@
   <script src="market-history.js?v=20261207-1" defer></script>
   <script src="market-chart.js?v=20261207-2" defer></script>
   <script src="electricity.js?v=20261212-5" defer></script>
-  <script src="bank.js?v=20261212-2" defer></script>
-  <script src="bank-transfer.js?v=20261212-1" defer></script>
-  <script src="bank-deposit.js?v=20261212-2" defer></script>
+  <script src="bank.js?v=20261214-1" defer></script>
+  <script src="bank-transfer.js?v=20261214-1" defer></script>
+  <script src="bank-deposit.js?v=20261214-1" defer></script>
+  <script src="bank-loan.js?v=20261214-1" defer></script>
   <script src="bank-request.js?v=20261212-2" defer></script>
-  <script src="game.js?v=20261212-7" defer></script>
+  <script src="game.js?v=20261214-1" defer></script>
 </head>
 <body>
 
@@ -261,6 +262,10 @@
             <span class="bank-action-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v2"/></svg></span>
             <span>Депозит</span>
           </button>
+          <button type="button" class="bank-action" id="loanSwipeButton" hidden>
+            <span class="bank-action-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M9.5 9.5h4a1.5 1.5 0 0 1 0 3h-3a1.5 1.5 0 0 0 0 3h4M12 7.5v1.5m0 6v1.5"/></svg></span>
+            <span>Кредит</span>
+          </button>
           <button type="button" class="bank-action" id="requestSwipeButton" hidden>
             <span class="bank-action-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11m-5-5 5 5 5-5M5 20h14"/></svg></span>
             <span id="requestSwipeLabel">Попросити</span>
@@ -273,6 +278,7 @@
         <div class="transfer-desktop">
           <button type="button" class="primary-button" id="transferOpenButton" hidden>Переказ коштів</button>
           <button type="button" class="primary-button" id="depositOpenButton" hidden>Депозит</button>
+          <button type="button" class="primary-button" id="loanOpenButton" hidden>Кредит</button>
           <button type="button" class="primary-button" id="requestOpenButton" hidden>Запит коштів</button>
           <button type="button" class="primary-button" id="electricityOpenButton" aria-controls="electricityScreen" aria-expanded="false" hidden>Електроенергія<span class="nav-badge" id="electricityOpenBadge" hidden></span></button>
           <div class="transfer-choose" id="transferChoose" hidden></div>
@@ -374,7 +380,6 @@
               <li>Дострокове зняття можливе будь-коли до завершення строку: повертається вся сума депозиту, усі відсотки втрачаються.</li>
               <li>Після завершення строку гроші не зараховуються самі: депозит отримує позначку «Депозит завершено», і його треба забрати кнопкою «Забрати». Тоді сума депозиту разом із відсотками зараховується на баланс тієї ж валюти рівно один раз. Після завершення строку відсотки більше не нараховуються.</li>
               <li>У капіталі Подіуму враховується сума депозитів (без відсотків), доки депозит не забрано.</li>
-              <li>Кредитів немає.</li>
             </ol>
           </div>
           <label class="deposit-sign"><input type="checkbox" id="depositSign" disabled> <span>Підписую</span></label>
@@ -395,6 +400,64 @@
           <p class="small-note" id="depositListEmpty">Депозитів ще немає.</p>
           <ul class="deposit-list" id="depositList"></ul>
           <div class="transfer-actions"><button type="button" class="secondary-button" id="depositListClose">Назад</button></div>
+        </div>
+        <div class="loan-box" id="loanBox" hidden>
+          <form class="transfer-box deposit-box" id="loanForm" autocomplete="off" hidden>
+            <h3>Кредит у гривнях</h3>
+            <p class="small-note">Доступний ліміт: <strong id="loanLimit">—</strong> (50% капіталу, як на Подіумі, мінус борги)</p>
+            <fieldset class="deposit-terms" id="loanTerms"><legend>Строк і ставка за весь строк</legend></fieldset>
+            <label for="loanAmount">Сума, ₴ (від 100)
+              <span class="deposit-amount"><input id="loanAmount" inputmode="decimal" required><button type="button" class="secondary-button" id="loanMax">Максимум</button></span>
+            </label>
+            <dl class="transfer-summary">
+              <dt>Повернути до</dt><dd id="loanDueAt">—</dd>
+              <dt>Відсотки</dt><dd id="loanInterest">—</dd>
+              <dt>Разом до повернення</dt><dd id="loanTotal">—</dd>
+            </dl>
+            <div class="transfer-actions"><button type="submit" class="primary-button" id="loanNext">Далі</button><button type="button" class="secondary-button" id="loanFormClose">Закрити</button></div>
+          </form>
+          <div class="transfer-box deposit-box" id="loanRules" hidden>
+            <h3>Правила кредиту</h3>
+            <dl class="transfer-summary">
+              <dt>Сума</dt><dd id="loanRulesAmount"></dd>
+              <dt>Строк</dt><dd id="loanRulesTerm"></dd>
+              <dt>Повернути до</dt><dd id="loanRulesDue"></dd>
+              <dt>Разом до повернення</dt><dd id="loanRulesTotal"></dd>
+            </dl>
+            <p class="deposit-warning"><strong>Увага:</strong> якщо не повернути кредит вчасно, банк щодня додає штраф і <strong>сам забирає гривні з картки та половину намайненого CRYP і Blue</strong>, доки борг не закрито.</p>
+            <div class="deposit-rules-text" id="loanRulesText" tabindex="0" aria-label="Повний текст правил кредиту">
+              <ol>
+                <li>Кредит видається лише в гривнях і лише на відкритий ₴-рахунок. Одночасно може бути тільки один кредит.</li>
+                <li>Сума — від 100 ₴ до ліміту. Ліміт — половина капіталу (як на Подіумі: ₴ + CRYP і Blue за поточним курсом + депозити), мінус борг за електроенергію, але не більше 100 000 ₴.</li>
+                <li>Строки й ставки за весь строк: 1 день — 3%, 1 тиждень — 15%, 1 місяць — 60%. Відсотки прості, нараховуються одразу на весь строк.</li>
+                <li>Ставка фіксується в момент оформлення. Пізніші зміни ставок не впливають на виданий кредит.</li>
+                <li>Погасити можна будь-коли, повністю або частинами, з ₴-картки. Дострокове погашення не зменшує відсотки.</li>
+                <li>Якщо строк минув, а борг не погашено, кредит стає простроченим. За кожну почату добу прострочки додається штраф 1% від залишку боргу, загалом не більше суми кредиту.</li>
+                <li>Поки кредит прострочено, банк сам забирає в рахунок боргу всі гривні з картки та половину кожного намайненого CRYP і Blue за поточним курсом, без комісії біржі.</li>
+                <li>Поки кредит прострочено, перекази, оплата запитів і нові депозити недоступні. Уже відкриті депозити не чіпаються.</li>
+                <li>На Подіумі залишок боргу за кредитом віднімається від капіталу.</li>
+              </ol>
+            </div>
+            <label class="deposit-sign"><input type="checkbox" id="loanSign" disabled> <span>Підписую</span></label>
+            <p class="small-note" id="loanSignHint">Прокрути правила до кінця, щоб підписати.</p>
+            <div class="transfer-actions"><button type="button" class="primary-button" id="loanSubmit" disabled>Отримати кредит</button><button type="button" class="secondary-button" id="loanBack">Назад</button></div>
+          </div>
+          <div class="transfer-box deposit-box loan-current" id="loanCurrent" hidden>
+            <h3>Мій кредит</h3>
+            <p class="deposit-warning" id="loanLate" hidden><strong>Кредит прострочено.</strong> Банк забирає гривні з картки й половину намайненого, перекази й нові депозити недоступні.</p>
+            <dl class="transfer-summary">
+              <dt>Залишок боргу</dt><dd><strong id="loanOwed"></strong></dd>
+              <dt>Кредит і відсотки</dt><dd id="loanBody"></dd>
+              <dt>Повернути до</dt><dd id="loanDue"></dd>
+              <dt id="loanPenaltyRow">Штраф</dt><dd id="loanPenalty"></dd>
+              <dt>Уже сплачено</dt><dd id="loanPaid"></dd>
+            </dl>
+            <label for="loanRepayAmount">Сума погашення, ₴
+              <span class="deposit-amount"><input id="loanRepayAmount" inputmode="decimal"><button type="button" class="secondary-button" id="loanRepay">Погасити</button></span>
+            </label>
+            <div class="transfer-actions"><button type="button" class="primary-button" id="loanRepayAll">Погасити все</button><button type="button" class="secondary-button" id="loanCurrentClose">Закрити</button></div>
+          </div>
+          <p class="small-note" id="loanMessage" role="status" aria-live="polite"></p>
         </div>
         <p class="small-note bank-note">Картка показує твій поточний баланс у грі. Відкриття рахунку не змінює й не створює гроші.</p>
         <div class="bank-history">

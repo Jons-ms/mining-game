@@ -477,9 +477,11 @@
     refreshRequests();
   }
 
-  // The bank's operation history: transfers, plus closed deposits from bank-deposit.js (setExtraHistory), newest first.
+  // The bank's operation history: transfers, plus closed deposits (bank-deposit.js) and loan operations (bank-loan.js),
+  // each part through setExtraHistory under its own name, newest first.
   let transferItems = [];
   let extraItems = [];
+  const extraSources = {};
   function renderHistory(items) {
     if (items) transferItems = items;
     const all = transferItems.concat(extraItems).sort((a, b) => b.at - a.at);
@@ -617,6 +619,10 @@
     // Saved recipients for the money-request form (bank-request.js): the same contacts as in a transfer.
     contactsFor: (currency) => contacts.filter((contact) => contact.currency === currency),
     loadContacts: () => loadContacts(),
-    setExtraHistory: (items) => { extraItems = Array.isArray(items) ? items : []; renderHistory(); }
+    setExtraHistory: (items, source = "deposits") => {
+      extraSources[source] = Array.isArray(items) ? items : [];
+      extraItems = [].concat(...Object.values(extraSources));
+      renderHistory();
+    }
   };
 })(typeof self !== "undefined" ? self : this);

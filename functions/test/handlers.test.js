@@ -214,9 +214,9 @@ test("exports exactly the eleven deployable functions the workflow publishes, in
 
 test("every function the browser calls exists, and every action type it sends is known to the server", () => {
   const { exports: fns } = setup();
-  const source = read("game.js") + "\n" + read("bank.js") + "\n" + read("bank-transfer.js") + "\n" + read("bank-deposit.js") + "\n" + read("bank-request.js");
+  const source = read("game.js") + "\n" + read("bank.js") + "\n" + read("bank-transfer.js") + "\n" + read("bank-deposit.js") + "\n" + read("bank-request.js") + "\n" + read("bank-loan.js");
   const called = [...new Set([...source.matchAll(/httpsCallable\("([A-Za-z]+)"\)/g)].map((match) => match[1]))].sort();
-  assert.deepEqual(called, ["bankDeposit", "bankTransfer", "deleteAccount", "gameAction", "heartbeat", "initPlayer", "openBankAccount"]);
+  assert.deepEqual(called, ["bankDeposit", "bankLoan", "bankTransfer", "deleteAccount", "gameAction", "heartbeat", "initPlayer", "openBankAccount"]);
   for (const name of called) assert.equal(typeof fns[name], "function", name);
   const sent = [...new Set([...read("game.js").matchAll(/serverAction\("([A-Za-z]+)"/g)].map((match) => match[1]))].sort();
   // payElectricity stays on the server for pages cached before the prepaid screen; the new screen sends topUpElectricity.
@@ -1171,6 +1171,14 @@ test("an overdue loan: the heartbeat takes the UAH balance and half of the CRYP 
   assert.equal(after.loan, null, "paid off from the 300 ₴");
   assert.equal(after.cash, 193.14);
   assert.equal(after.loanHistory[0].kind, "closed");
+});
+
+test("every element bank-loan.js looks up exists in index.html, and the script loads before game.js", () => {
+  const html = read("index.html");
+  const ids = [...new Set([...read("bank-loan.js").matchAll(/\$\("([A-Za-z]+)"\)/g)].map((match) => match[1]))];
+  assert.ok(ids.length > 20);
+  for (const id of ids) assert.ok(html.includes(`id="${id}"`), id);
+  assert.match(html, /<script src="bank-loan\.js\?v=[^"]+" defer><\/script>[\s\S]*<script src="game\.js/);
 });
 
 test("hourlyPodium counts the body of unclaimed deposits (also matured ones), not their interest", async () => {

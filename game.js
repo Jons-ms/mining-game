@@ -389,6 +389,7 @@
   function applyServerState(data) {
     noteServerTime(data);
     if (!data || !data.state || !Array.isArray(data.state.slots)) return;
+    if (window.CrypLoans) window.CrypLoans.setState(data.state); // the CRYP BANK loan travels with every state
     state = normalizeSavedState(data.state);
     stateEpoch += 1;
     debtReported = false;
@@ -1566,6 +1567,7 @@
       if (window.CrypBank) window.CrypBank.stop();
       if (window.CrypTransfers) window.CrypTransfers.stop();
       if (window.CrypDeposits) window.CrypDeposits.stop();
+      if (window.CrypLoans) window.CrypLoans.stop();
       if (window.CrypRequests) window.CrypRequests.stop();
       stopHeartbeat();
       uahCardModal.hidden = true;
@@ -1606,6 +1608,7 @@
         if (window.CrypBank && db) window.CrypBank.start(db, user.uid, functions);
         if (window.CrypTransfers) window.CrypTransfers.start(functions, applyServerState);
         if (window.CrypDeposits) window.CrypDeposits.start(functions, applyServerState);
+        if (window.CrypLoans) window.CrypLoans.start(functions, applyServerState);
         if (window.CrypRequests) window.CrypRequests.start(functions, applyServerState);
 
         els.playerName.value = state.playerName;

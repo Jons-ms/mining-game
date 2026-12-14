@@ -636,3 +636,8 @@ footer { color: #69758b; font-size: 10px; margin-top: 22px; justify-content: fle
 .electricity-done .primary-button { justify-self: stretch; }
 .electricity-check { display: grid; place-items: center; width: 72px; height: 72px; border-radius: 50%; background: var(--accent-dark); color: var(--accent); }
 body.electricity-open { overflow: hidden; }
+
+/* CRYP BANK loan */
+.loan-box[hidden], .loan-box [hidden] { display: none; }
+.loan-current.loan-overdue { border-color: rgba(255, 122, 138, .55); }
+.loan-current.loan-overdue #loanOwed { color: #ff7a8a; }

@@ -166,7 +166,7 @@
 
     // The badge on the "Банк" button is shared: each part of the bank reports its own count.
     const badgeCounts = {};
-    const BADGE_LABELS = { bills: "Неоплачених рахунків за електроенергію", deposits: "Завершених депозитів", requests: "Нових запитів і сповіщень" };
+    const BADGE_LABELS = { bills: "Неоплачених рахунків за електроенергію", deposits: "Завершених депозитів", requests: "Нових запитів і сповіщень", loan: "Прострочений кредит" };
     function setBadge(kind, count) {
       badgeCounts[kind] = count;
       const badge = element("bankBadge");
