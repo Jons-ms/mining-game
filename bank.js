@@ -29,10 +29,13 @@
   // `price`: a new player has only the UAH card; the CRYP and Blue cards are bought for that many coins of their own
   // currency. The server (openBankAccount) takes the price and checks the balance; the browser only shows it.
   // `needsExtraField`: the card is locked until the player buys the extra farm field.
+  // `needsBitc`: the card is shown only when the server offers Bitc, and locked until Bitc is open for the player (every
+  // cell of the second field open and the third field bought). Its 20 Bitc leave the game.
   const CURRENCIES = [
     { id: "uah", code: "UAH", name: "Українська гривня", symbol: "₴", digits: 2, prefix: "9001", balanceKey: "cash" },
     { id: "cryp", code: "CRYP", name: "Криптовалюта CRYP", symbol: "CRYP", digits: 3, prefix: "9002", balanceKey: "cryp", price: 10000 },
-    { id: "blue", code: "Blue", name: "Криптовалюта Blue", symbol: "Blue", digits: 4, prefix: "9003", balanceKey: "blue", price: 1000, needsExtraField: true }
+    { id: "blue", code: "Blue", name: "Криптовалюта Blue", symbol: "Blue", digits: 4, prefix: "9003", balanceKey: "blue", price: 1000, needsExtraField: true },
+    { id: "bitc", code: "Bitc", name: "Криптовалюта Bitc", symbol: "Bitc", digits: 4, prefix: "9004", balanceKey: "bitc", price: 20, needsBitc: true }
   ];
 
   function currencyById(id) {
@@ -87,9 +90,11 @@
     let status = "idle"; // idle | loading | ready | error
     let message = "";
     let accounts = {};
-    let balances = { cash: 0, cryp: 0, blue: 0 };
+    let balances = { cash: 0, cryp: 0, blue: 0, bitc: 0 };
     let opening = {};
     let hasExtraField = false;
+    let bitcUnlocked = false;
+    let bitcAvailable = false; // the server offers Bitc (it sends the Bitc rate)
     const listeners = []; // bank-transfer.js and bank-deposit.js: told which accounts are open
 
     const element = (id) => (doc ? doc.getElementById(id) : null);
@@ -122,7 +127,7 @@
       const top = make("div", "bank-card-top");
       top.append(make("span", "bank-card-brand", "CRYP BANK"), make("span", "bank-card-code", currency.code));
       const price = currency.price || 0;
-      const locked = Boolean(currency.needsExtraField) && !hasExtraField;
+      const locked = (Boolean(currency.needsExtraField) && !hasExtraField) || (Boolean(currency.needsBitc) && !bitcUnlocked);
       const enough = !price || balances[currency.balanceKey] >= price;
       const label = price ? "Придбати за " + formatBalance(currency.id, price) : "Відкрити рахунок " + currency.code;
       const button = make("button", "primary-button bank-open-button", opening[currency.id] ? (price ? "Купуємо…" : "Відкриваємо…") : (locked ? "🔒 " : "") + label);
@@ -130,7 +135,9 @@
       button.disabled = Boolean(opening[currency.id]) || status !== "ready" || locked || !enough;
       button.addEventListener("click", () => openAccount(currency.id));
       let note = price ? "Картка закрита. Її можна лише придбати: " + formatBalance(currency.id, price) + "." : "Рахунок ще не відкрито.";
-      if (locked) note = "Відкриється після купівлі другого поля.";
+      if (locked) note = currency.needsBitc
+        ? "Відкриється, коли відкриєш усі клітинки другого поля й купиш третє поле."
+        : "Відкриється після купівлі другого поля.";
       card.append(top, make("div", "bank-card-name", currency.name), make("p", "bank-card-note", note), button);
       return card;
     }
@@ -156,7 +163,8 @@
         return;
       }
       const scrolled = list.scrollLeft; // balances change while the player is on a swiped card: keep the position
-      list.replaceChildren(...CURRENCIES.map((currency) => {
+      const shown = CURRENCIES.filter((currency) => !currency.needsBitc || bitcAvailable || accounts[currency.id]);
+      list.replaceChildren(...shown.map((currency) => {
         const card = accounts[currency.id] ? buildCard(currency, accounts[currency.id]) : buildEmptyCard(currency);
         if (card.dataset) card.dataset.currency = currency.id;
         return card;
@@ -183,15 +191,19 @@
       const updated = {
         cash: Math.max(0, Number(next.cash) || 0),
         cryp: Math.max(0, Number(next.cryp) || 0),
-        blue: Math.max(0, Number(next.blue) || 0)
+        blue: Math.max(0, Number(next.blue) || 0),
+        bitc: Math.max(0, Number(next.bitc) || 0)
       };
       // Mining changes the balances every second: redraw only when a displayed value actually changed.
       const shownChanged = CURRENCIES.some((currency) => (
         formatBalance(currency.id, updated[currency.balanceKey]) !== formatBalance(currency.id, balances[currency.balanceKey])
       ));
-      const unlockChanged = hasExtraField !== (next.hasExtraField === true);
+      const unlockChanged = hasExtraField !== (next.hasExtraField === true)
+        || bitcUnlocked !== (next.bitcUnlocked === true) || bitcAvailable !== (next.bitcAvailable === true);
       balances = updated;
       hasExtraField = next.hasExtraField === true;
+      bitcUnlocked = next.bitcUnlocked === true;
+      bitcAvailable = next.bitcAvailable === true;
       if (status === "ready" && (shownChanged || unlockChanged)) render();
     }
 
@@ -201,9 +213,13 @@
       message = "";
       render();
       try {
-        const snapshots = await Promise.all(CURRENCIES.map((currency) => (
-          db.collection(COLLECTION_ACCOUNTS).doc(accountDocId(uid, currency.id)).get()
-        )));
+        // The Bitc account is read on its own terms: until the new firestore.rules are published (the page is published
+        // when the pull request is merged, the rules right after), reading it is refused, and that must never break the
+        // other cards. A refused Bitc read counts as "no Bitc card".
+        const snapshots = await Promise.all(CURRENCIES.map((currency) => {
+          const read = db.collection(COLLECTION_ACCOUNTS).doc(accountDocId(uid, currency.id)).get();
+          return currency.needsBitc ? read.catch(() => ({ exists: false })) : read;
+        }));
         if (mySession !== session) return;
         accounts = {};
         snapshots.forEach((snapshot, index) => {
@@ -269,6 +285,8 @@
       accounts = {};
       opening = {};
       hasExtraField = false;
+      bitcUnlocked = false;
+      bitcAvailable = false;
       render();
     }
 

@@ -235,7 +235,9 @@ test("every function refuses a caller who is not signed in", async () => {
 test("initPlayer: a new player gets the start state; the response has the shape the browser reads", async () => {
   const { db, exports: fns } = setup();
   const response = await fns.initPlayer(as("u1"));
-  assert.deepEqual(Object.keys(response).sort(), ["serverNow", "state"]);
+  assert.deepEqual(Object.keys(response).sort(), ["bitcRate", "serverNow", "state"]);
+  assert.ok(response.bitcRate.price >= 600 && response.bitcRate.price <= 1400, "the Bitc rate comes with the login");
+  assert.equal(response.bitcRate.at, NOW);
   assert.equal(response.serverNow, NOW);
   assert.equal(response.state.cash, 490);
   assert.equal(response.state.cryp, 0);
@@ -334,7 +336,7 @@ test("heartbeat: needs initPlayer first, pays the real time since the last credi
 
   clock = NOW + 60_000;
   const paid = await fns.heartbeat(as("u1"));
-  assert.deepEqual(Object.keys(paid).sort(), ["bankInboxAt", "serverNow", "state"]);
+  assert.deepEqual(Object.keys(paid).sort(), ["bankInboxAt", "bitcRate", "serverNow", "state"]);
   assert.equal(paid.bankInboxAt, 0, "no money requests yet");
   assert.equal(paid.state.cryp, 1.2, "60 s x 0.02 CRYP/s");
   assert.equal(paid.serverNow, clock);
@@ -415,11 +417,12 @@ test("logging in twice in a row (two tabs) pays nothing extra", async () => {
 test("openBankAccount: the server opens one account per currency with a valid card number the browser accepts", async () => {
   const { db, exports: fns } = setup();
   const ids = CrypBank.CURRENCIES.map((currency) => currency.id).sort();
-  assert.deepEqual(ids, ["blue", "cryp", "uah"], "the browser and the server know the same currencies");
+  assert.deepEqual(ids, ["bitc", "blue", "cryp", "uah"], "the browser and the server know the same currencies");
 
-  const prefixes = { uah: "9001", cryp: "9002", blue: "9003" };
+  const prefixes = { uah: "9001", cryp: "9002", blue: "9003", bitc: "9004" };
   await fns.initPlayer(as("u1"));
-  db.put("players/u1", { ...db.read("players/u1"), cash: 490, cryp: 10000, blue: 1000, hasExtraField: true });
+  const unlocked = db.read("players/u1").extraUnlockedSlots.map(() => true);
+  db.put("players/u1", { ...db.read("players/u1"), cash: 490, cryp: 10000, blue: 1000, bitc: 20, hasExtraField: true, extraUnlockedSlots: unlocked, hasThirdField: true });
   for (const currency of ids) {
     const opened = await fns.openBankAccount(as("u1", { currency }));
     assert.deepEqual(Object.keys(opened).sort(), ["cardNumber", "created", "currency"]);
@@ -1202,4 +1205,121 @@ test("bankTransfer: with an electricity debt every currency and any amount pays 
   assert.deepEqual([quoted.fee, quoted.debtFee], [0, false]);
   electricity(10);
   await rejects(call("u1", "create", { ...input, fee: quoted.fee, opId: opId() }), "aborted");
+});
+
+// ---- Bitc ----
+const bitcMarketLib = require("../lib/bitc-market.js");
+// A player with Bitc open, one Bitc I card on the third field (4 Bitc/h) and the given balances.
+async function bitcPlayer(fns, db, uid, extra = {}) {
+  await fns.initPlayer(as(uid));
+  const stored = db.read(`players/${uid}`);
+  stored.hasExtraField = true;
+  stored.extraUnlockedSlots = stored.extraUnlockedSlots.map(() => true);
+  stored.hasThirdField = true;
+  stored.thirdUnlockedSlots[0] = true;
+  stored.thirdSlots[0] = { id: "bitc-1", name: "Bitc I", icon: "▰", rate: 4 / 3600, currency: "bitc", cost: 40000 };
+  db.put(`players/${uid}`, { ...stored, ...extra });
+}
+
+test("Bitc: a heartbeat never writes market/bitc; the mined Bitc reach S at the next login", async () => {
+  const { db, exports: fns } = setup();
+  await bitcPlayer(fns, db, "u1");
+  db.put("market/bitc", { n: 0, nAt: NOW, s: 0, rate: 4, noise: { minute: bitcMarketLib.minuteOf(NOW), slow: 0, fast: 0 }, historyAt: NOW });
+  const before = db.read("market/bitc");
+  for (let minute = 1; minute <= 3; minute += 1) {
+    clock = NOW + minute * 60_000;
+    const beat = await fns.heartbeat(as("u1", NEW));
+    assert.ok(beat.bitcRate.price >= 600 && beat.bitcRate.price <= 1400);
+  }
+  assert.deepEqual(db.read("market/bitc"), before, "three heartbeats: market/bitc untouched");
+  const mined = db.read("players/u1").bitcUnsettled;
+  assert.ok(Math.abs(mined - 0.2) < 1e-5, `3 minutes of 4 Bitc/h, remembered on the player: ${mined}`);
+
+  clock += 20_000;
+  await fns.initPlayer(as("u1", NEW));
+  assert.ok(Math.abs(db.read("market/bitc").s - db.read("players/u1").bitc) < 1e-6, "login counts it into S");
+  assert.equal(db.read("players/u1").bitcUnsettled, 0);
+});
+
+test("Bitc: a sale moves N and S in the same transaction as the player's balance", async () => {
+  const { db, exports: fns } = setup();
+  await bitcPlayer(fns, db, "u1", { bitc: 150, bitcUnsettled: 150, cash: 0 });
+  db.put("market/bitc", { n: 0, nAt: NOW, s: 0, rate: 4, noise: { minute: bitcMarketLib.minuteOf(NOW), slow: 0, fast: 0 } });
+  const sold = await fns.gameAction(as("u1", { type: "sellCurrency", payload: { currency: "bitc", amount: 100 }, opId: opId() }));
+  const market = db.read("market/bitc");
+  assert.equal(sold.state.bitc, 50);
+  assert.ok(sold.state.cash > 100 * 600 && sold.state.cash < 100 * 1400);
+  assert.equal(market.n, 100);
+  assert.ok(Math.abs(market.s - 50) < 1e-9, "150 counted in, 100 sold");
+  assert.equal(market.rate, 4, "the installed card is in D");
+  assert.ok(sold.bitcRate.price >= 600);
+  await rejects(fns.gameAction(as("u1", { type: "sellCurrency", payload: { currency: "bitc", amount: 100 }, opId: opId() })), "failed-precondition");
+  assert.ok(db.read("bitcMarket/key").secret, "the noise key exists only on the server");
+});
+
+test("Bitc: the card costs 20 Bitc, which leave the game; it needs Bitc to be open", async () => {
+  const { db, exports: fns } = setup();
+  await fns.initPlayer(as("u0"));
+  db.put("players/u0", { ...db.read("players/u0"), bitc: 50 });
+  await rejects(fns.openBankAccount(as("u0", { currency: "bitc" })), "failed-precondition");
+  await bitcPlayer(fns, db, "u1", { bitc: 25, bitcUnsettled: 5 });
+  db.put("market/bitc", { n: 0, nAt: NOW, s: 20, rate: 4, noise: { minute: bitcMarketLib.minuteOf(NOW), slow: 0, fast: 0 } });
+  const opened = await fns.openBankAccount(as("u1", { currency: "bitc" }));
+  assert.ok(opened.cardNumber.startsWith("9004"));
+  assert.ok(CrypBank.isValidCardNumber(opened.cardNumber));
+  assert.equal(db.read("players/u1").bitc, 5);
+  assert.ok(Math.abs(db.read("market/bitc").s - 5) < 1e-9, "20 + 5 unsettled - 20 for the card");
+});
+
+test("Bitc: transfers have a hard limit of 20 Bitc a day; the debt fee leaves S", async () => {
+  const { db, exports: fns } = setup();
+  const cards = {};
+  for (const uid of ["u1", "u2"]) {
+    await bitcPlayer(fns, db, uid, { bitc: 100 });
+    cards[uid] = (await fns.openBankAccount(as(uid, { currency: "bitc" }))).cardNumber;
+  }
+  const call = (action, data) => fns.bankTransfer(as("u1", { action, ...data }));
+  const send = async (amount) => {
+    const input = { currency: "bitc", amount, cardNumber: cards.u2 };
+    const quoted = await call("quote", input);
+    const created = await call("create", { ...input, fee: quoted.fee, opId: opId() });
+    await call("complete", { id: created.id });
+    return quoted;
+  };
+  await rejects(call("quote", { currency: "bitc", amount: 20.01, cardNumber: cards.u2 }), "failed-precondition");
+  db.put("market/bitc", { ...db.read("market/bitc"), s: 160 }); // both players' 80 Bitc
+  const sBefore = db.read("market/bitc").s;
+  await send(15);
+  assert.equal(db.read("players/u2").bitc, 80 + 15);
+  assert.ok(Math.abs(db.read("market/bitc").s - sBefore) < 1e-9, "a transfer without a fee keeps S");
+  const stored = db.read("players/u1");
+  stored.electricity.debt = 10;
+  db.put("players/u1", stored);
+  const quoted = await send(4);
+  assert.equal(quoted.fee, 1, "25 % during a debt");
+  assert.ok(Math.abs(db.read("market/bitc").s - (sBefore - 1)) < 1e-9, `the fee leaves the game: ${db.read("market/bitc").s} vs ${sBefore}`);
+  await rejects(call("quote", { currency: "bitc", amount: 1.01, cardNumber: cards.u2 }), "failed-precondition");
+});
+
+test("Bitc: no deposits in Bitc", async () => {
+  const { db, exports: fns } = setup();
+  await bitcPlayer(fns, db, "u1", { bitc: 100 });
+  await rejects(fns.bankDeposit(as("u1", { action: "open", currency: "bitc", term: "d1", amount: 10 })), "invalid-argument");
+});
+
+test("Bitc: the market clock writes the chart points every 5 minutes, without touching N or S", async () => {
+  const { db, exports: fns } = setup(null);
+  clock = KYIV_NOON;
+  db.put("market/bitc", { n: 50, nAt: clock, s: 300, rate: 40, noise: { minute: bitcMarketLib.minuteOf(clock), slow: 0, fast: 0 }, historyAt: clock });
+  clock += 300_000;
+  await fns.marketClock();
+  const hour = db.read(`marketHistory/hb-${Math.floor(clock / 3600000)}`);
+  assert.equal(Object.keys(hour.bitc).length, 5, "one point per minute");
+  const market = db.read("market/bitc");
+  assert.deepEqual([market.n, market.nAt, market.s, market.historyAt], [50, KYIV_NOON, 300, clock]);
+  const writes = db.writeCount.value;
+  clock += 60_000;
+  await fns.marketClock();
+  assert.equal(db.read("market/bitc").historyAt, KYIV_NOON + 300_000, "not again within 5 minutes");
+  assert.ok(db.writeCount.value >= writes);
 });

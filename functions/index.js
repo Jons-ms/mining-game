@@ -26,6 +26,8 @@ const requestService = require("./lib/request-service.js");
 const requestRules = require("./lib/requests.js");
 const market = require("./lib/market.js");
 const marketClock = require("./lib/market-clock.js");
+const bitcStore = require("./lib/bitc-store.js");
+const bitcMarket = require("./lib/bitc-market.js");
 const { errorCode } = require("./lib/errors.js");
 
 // The Admin SDK is started on first use, never while this file is loaded. Loading must not touch credentials:
@@ -47,6 +49,16 @@ function getDb() {
 setGlobalOptions({ region: "europe-west1", maxInstances: 5, memory: "256MiB" });
 
 const PLAYERS = "players";
+const bitc = () => bitcStore.storeFor(getDb(), FieldValue);
+// The Bitc rate for the browser ({ price, at }), or null if it cannot be read now. Never fails the caller's request.
+async function bitcRateForClient() {
+  try {
+    return await bitc().currentPrice(Date.now());
+  } catch (error) {
+    console.warn("bitc rate not read:", errorCode(error) || error);
+    return null;
+  }
+}
 const uahCardRef = (uid) => getDb().collection("bankAccounts").doc(bank.accountId(uid, "uah"));
 // Unique nicknames: playerNames/{key} = { uid }. The key is the lower-cased name, so "Ann" and "ann" are one name.
 const NAMES = "playerNames";
@@ -160,6 +172,14 @@ exports.initPlayer = onCall(async (request) => {
         }
         dirty = true;
       }
+      // Login is one of the events that count the player's mined Bitc into the shared S (never a heartbeat).
+      if (state.bitcUnsettled > 0) {
+        const secret = await bitc().key();
+        const market = await bitc().read((target) => transaction.get(target), nowMs, secret);
+        bitcStore.settlePlayer(market, state);
+        bitc().write(transaction, market);
+        dirty = true;
+      }
       let claimed = null;
       if (wished && !isDefaultName(wished) && isDefaultName(state.playerName)) {
         for (let attempt = 0; attempt < 6 && !claimed; attempt += 1) {
@@ -177,7 +197,11 @@ exports.initPlayer = onCall(async (request) => {
       return { state, needsUahCard };
     });
     await notePlayerOnline(isLegacyClient(request));
-    return { state: publicState(result.state), serverNow: Date.now(), ...(result.needsUahCard ? { needsUahCard: true } : {}) };
+    const bitcRate = await bitcRateForClient();
+    return {
+      state: publicState(result.state), serverNow: Date.now(), ...(result.needsUahCard ? { needsUahCard: true } : {}),
+      ...(bitcRate ? { bitcRate } : {})
+    };
   } catch (error) {
     throw wrap(error);
   }
@@ -195,7 +219,13 @@ exports.gameAction = onCall(async (request) => {
       }
       const nowMs = Date.now();
       const state = engine.normalizeState(snapshot.data(), nowMs);
-      const rates = data.type === "sellCurrency" ? await readRates(transaction) : {};
+      const action = { type: data.type, payload: data.payload, opId: data.opId };
+      const sellsBitc = data.type === "sellCurrency" && data.payload && data.payload.currency === "bitc";
+      const rates = data.type === "sellCurrency" && !sellsBitc ? await readRates(transaction) : {};
+      // Bitc: the shared market is read (and written below) only for a player who can hold or mine Bitc.
+      const bitcCtx = engine.needsBitcMarket(state, action)
+        ? { market: await bitc().read((target) => transaction.get(target), nowMs, await bitc().key()) }
+        : null;
       const hasUahCard = data.type === "buyExtraField" ? (await transaction.get(uahCardRef(uid))).exists : false;
       // A nickname must be unique: look at who holds the new name and the old one before anything is written.
       const renaming = data.type === "setPlayerName";
@@ -207,8 +237,7 @@ exports.gameAction = onCall(async (request) => {
         if (!isDefaultName(state.playerName)) oldHolder = await transaction.get(nameRef(state.playerName));
       }
       const oldName = state.playerName;
-      const applied = engine.applyAction(state, { type: data.type, payload: data.payload, opId: data.opId },
-        { nowMs, rates, hasUahCard, random: Math.random });
+      const applied = engine.applyAction(state, action, { nowMs, rates, hasUahCard, random: Math.random, bitc: bitcCtx });
       if (renaming && !applied.duplicate) {
         if (newHolder && newHolder.exists && newHolder.data().uid !== uid) {
           throw new engine.GameError("already-exists", "Цей нікнейм уже зайнятий. Обери інший.");
@@ -219,9 +248,13 @@ exports.gameAction = onCall(async (request) => {
         if (newHolder) transaction.set(nameRef(newName), { uid });
       }
       if (!applied.duplicate) transaction.set(ref, storedDoc(applied.state));
-      return applied;
+      if (!applied.duplicate && bitcCtx) bitc().write(transaction, bitcCtx.market);
+      return { ...applied, bitcRate: bitcCtx && !applied.duplicate ? { price: Number(bitcMarket.priceOf(bitcCtx.market).toFixed(2)), at: nowMs } : null };
     });
-    return { state: publicState(result.state), duplicate: result.duplicate, serverNow: Date.now() };
+    return {
+      state: publicState(result.state), duplicate: result.duplicate, serverNow: Date.now(),
+      ...(result.bitcRate ? { bitcRate: result.bitcRate } : {})
+    };
   } catch (error) {
     throw wrap(error);
   }
@@ -243,7 +276,9 @@ exports.heartbeat = onCall(async (request) => {
       return beat.state;
     });
     await notePlayerOnline(isLegacyClient(request));
-    return { state: publicState(result), bankInboxAt: await readBankInbox(uid), serverNow: Date.now() };
+    // The heartbeat only reads the Bitc rate (cached); it never writes market/bitc.
+    const bitcRate = await bitcRateForClient();
+    return { state: publicState(result), bankInboxAt: await readBankInbox(uid), serverNow: Date.now(), ...(bitcRate ? { bitcRate } : {}) };
   } catch (error) {
     throw wrap(error);
   }
@@ -273,6 +308,19 @@ exports.deleteAccount = onCall(async (request) => {
     const db = getDb();
     const playerRef = db.collection(PLAYERS).doc(uid);
     const player = await playerRef.get();
+    if (player.exists) {
+      const saved = engine.normalizeState(player.data(), Date.now());
+      const settledBitc = Math.max(0, saved.bitc - saved.bitcUnsettled); // the part already counted in S
+      const rate = engine.bitcRatePerHour(saved);
+      if (settledBitc > 0 || rate > 0) {
+        const secret = await bitc().key();
+        await db.runTransaction(async (transaction) => {
+          const market = await bitc().read((target) => transaction.get(target), Date.now(), secret);
+          bitcStore.settlePlayer(market, { bitcUnsettled: 0 }, -settledBitc, -rate);
+          bitc().write(transaction, market);
+        });
+      }
+    }
     const batch = db.batch();
     if (player.exists) {
       const name = player.data().playerName;
@@ -305,7 +353,7 @@ exports.deleteAccount = onCall(async (request) => {
 
 // CRYP BANK: the server opens the account and picks a unique 16-digit number. One account per player and
 // currency (the document id), idempotent: a repeated call returns the existing card and creates nothing.
-// The UAH card is free. The CRYP card costs 10000 CRYP and the Blue card 1000 Blue (bank.CARD_PRICES): the price is
+// The UAH card is free. The CRYP card costs 10000 CRYP, the Blue card 1000 Blue and the Bitc card 20 Bitc (bank.CARD_PRICES): the price is
 // taken from the player's balance, after mining is credited up to now, in the same transaction that opens the account.
 // The Blue card can be bought only after the extra field; a Blue card opened earlier stays.
 const MAX_CARD_ATTEMPTS = 8;
@@ -317,14 +365,18 @@ exports.openBankAccount = onCall(async (request) => {
   }
   const price = bank.CARD_PRICES[currency] || null;
   try {
+    // The Bitc card: its 20 Bitc leave the game (S -= 20), and the player's unsettled mining is counted in S.
+    const secret = currency === "bitc" ? await bitc().key() : null;
     const accountRef = getDb().collection("bankAccounts").doc(bank.accountId(uid, currency));
     const playerRef = getDb().collection(PLAYERS).doc(uid);
     for (let attempt = 1; attempt <= MAX_CARD_ATTEMPTS; attempt += 1) {
       const cardNumber = bank.generateCardNumber(currency);
       const cardRef = getDb().collection("cardNumbers").doc(cardNumber);
       const result = await getDb().runTransaction(async (transaction) => {
-        const [account, card, player] = await Promise.all([
-          transaction.get(accountRef), transaction.get(cardRef), price ? transaction.get(playerRef) : null
+        const nowMs = Date.now();
+        const [account, card, player, market] = await Promise.all([
+          transaction.get(accountRef), transaction.get(cardRef), price ? transaction.get(playerRef) : null,
+          secret ? bitc().read((target) => transaction.get(target), nowMs, secret) : null
         ]);
         if (account.exists) return { cardNumber: account.data().cardNumber, created: false };
         if (card.exists) return null; // number taken: try another one
@@ -332,15 +384,22 @@ exports.openBankAccount = onCall(async (request) => {
           if (!player.exists || player.data().serverManaged !== true) {
             throw new engine.GameError("failed-precondition", "Збереження ще не підключено до сервера. Перезавантаж гру.");
           }
-          const nowMs = Date.now();
           const state = engine.settleMining(engine.normalizeState(player.data(), nowMs), nowMs).state;
           if (currency === "blue" && !state.hasExtraField) {
             throw new engine.GameError("failed-precondition", "Картка Blue відкривається після купівлі другого поля.");
           }
+          if (currency === "bitc" && !engine.bitcUnlocked(state)) {
+            throw new engine.GameError("failed-precondition", "Картка Bitc відкривається після відкриття всіх клітинок другого поля й купівлі третього поля.");
+          }
+          const label = { cryp: "CRYP", blue: "Blue", bitc: "Bitc" }[currency];
           if (state[price.balanceKey] < price.amount) {
-            throw new engine.GameError("failed-precondition", `Недостатньо коштів: картка ${currency === "cryp" ? "CRYP" : "Blue"} коштує ${price.amount} ${currency === "cryp" ? "CRYP" : "Blue"}.`);
+            throw new engine.GameError("failed-precondition", `Недостатньо коштів: картка ${label} коштує ${price.amount} ${label}.`);
           }
           state[price.balanceKey] = engine.roundCoin(state[price.balanceKey] - price.amount);
+          if (market) {
+            bitcStore.settlePlayer(market, state, -price.amount);
+            bitc().write(transaction, market);
+          }
           transaction.set(playerRef, storedDoc(state));
         }
         transaction.set(cardRef, { uid, currency, createdAt: FieldValue.serverTimestamp() });
@@ -493,6 +552,14 @@ exports.marketClock = onSchedule(
       await transfers().settleDue();
     } catch (error) {
       console.error("transfers not settled:", errorCode(error) || error);
+    }
+    // Bitc chart points: every 5 minutes, once per hour in the quiet hours 01:00-07:00 Kyiv time (the points of the
+    // minutes in between are filled in all the same). The Bitc rate itself needs no clock: it is computed when read.
+    try {
+      const nowMs = Date.now();
+      await bitc().recordHistory(nowMs, market.isQuietHour(nowMs) ? 3600000 - 60000 : bitcMarket.HISTORY_INTERVAL_MS);
+    } catch (error) {
+      console.error("bitc history not recorded:", errorCode(error) || error);
     }
     // Money requests past their 24 h: expired, and the asker is told. A failure here never stops the market either.
     try {

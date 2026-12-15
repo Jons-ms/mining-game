@@ -636,3 +636,21 @@ footer { color: #69758b; font-size: 10px; margin-top: 22px; justify-content: fle
 .electricity-done .primary-button { justify-self: stretch; }
 .electricity-check { display: grid; place-items: center; width: 72px; height: 72px; border-radius: 50%; background: var(--accent-dark); color: var(--accent); }
 body.electricity-open { overflow: hidden; }
+
+/* Bitc: amber on graphite. */
+.bitc-stat-card { border-color: #b8701f; background: linear-gradient(145deg, rgba(86, 52, 18, .72), rgba(20, 16, 12, .92)); }
+.bitc-stat-card strong { color: #ffc56b; }
+.bitc-shop-heading { color: #ffc56b; }
+.bitc-shop-group .shop-item, .shop-item.bitc-field-item { border-color: #8a5418; background: linear-gradient(145deg, rgba(70, 42, 14, .78), rgba(24, 18, 12, .96)); }
+.bitc-shop-group .shop-item .gpu-icon { border-color: rgba(240, 160, 60, .48); background: radial-gradient(ellipse at 50% 35%, rgba(226, 140, 40, .28), rgba(40, 24, 10, .96)); }
+.slot.occupied.bitc-gpu-slot { border-color: #c27a25; background: radial-gradient(ellipse at 50% 0%, rgba(242, 160, 60, .2), transparent 72%), linear-gradient(160deg, #3a2611, #1c140c); box-shadow: inset 0 0 18px rgba(231, 150, 50, .14); }
+.bitc-rate-card { border-color: #b8701f; background: linear-gradient(135deg, rgba(86, 52, 18, .72), rgba(20, 16, 12, .88)); }
+.bitc-balance-card strong { color: #ffc56b; }
+.bitc-profile-stat { border-color: rgba(184, 112, 31, .5); }
+.chart-rate-bitc { border-left-color: #f39a2c; }
+.chart-rate-bitc .chart-swatch { background: #f39a2c; }
+.chart-line-bitc, .chart-dot-bitc { stroke: #f39a2c; }
+.chart-dot-bitc { fill: #f39a2c; }
+.chart-line-bitc { stroke-width: 2; filter: drop-shadow(0 0 4px rgba(243, 154, 44, .45)); }
+.bitc-chart { margin-top: 0; }
+.bank-card-bitc { --c1: #5a2c06; --c2: #b8620f; --c3: #ffb347; --glow: rgba(214, 120, 20, .5); --s1: rgba(255, 200, 120, .5); --s2: rgba(255, 170, 80, .45); --s3: rgba(255, 225, 170, .3); }

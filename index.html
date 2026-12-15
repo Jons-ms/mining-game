@@ -44,12 +44,13 @@
   <script src="firebase-config.js?v=20261122-1" defer></script>
   <script src="market-history.js?v=20261207-1" defer></script>
   <script src="market-chart.js?v=20261207-2" defer></script>
+  <script src="bitc-chart.js?v=20261215-1" defer></script>
   <script src="electricity.js?v=20261212-5" defer></script>
-  <script src="bank.js?v=20261212-2" defer></script>
-  <script src="bank-transfer.js?v=20261212-1" defer></script>
-  <script src="bank-deposit.js?v=20261212-2" defer></script>
-  <script src="bank-request.js?v=20261212-2" defer></script>
-  <script src="game.js?v=20261212-7" defer></script>
+  <script src="bank.js?v=20261215-2" defer></script>
+  <script src="bank-transfer.js?v=20261215-1" defer></script>
+  <script src="bank-deposit.js?v=20261215-1" defer></script>
+  <script src="bank-request.js?v=20261215-1" defer></script>
+  <script src="game.js?v=20261215-1" defer></script>
 </head>
 <body>
 
@@ -85,6 +86,9 @@
       <article class="stat-card blue-stat-card"><span>Швидкість майнінгу</span><strong id="blueRateValue">0.000 Blue/с</strong><small>лише з карт Blue</small></article>
       <article class="stat-card blue-stat-card"><span>Курс Blue</span><strong id="bluePriceValue">4,25 ₴</strong><small>за 1 Blue · змінюється</small></article>
       <article class="stat-card"><span>Курс CRYP</span><strong id="priceValue">1,00 ₴</strong><small>за 1 CRYP · змінюється</small></article>
+      <article class="stat-card bitc-stat-card bitc-only" hidden><span>Криптовалюта</span><strong id="bitcValue">0,0000 Bitc</strong><small>видобуто</small></article>
+      <article class="stat-card bitc-stat-card bitc-only" hidden><span>Швидкість майнінгу</span><strong id="bitcRateValue">0,00 Bitc/год</strong><small>лише з карт Bitc</small></article>
+      <article class="stat-card bitc-stat-card bitc-only" hidden><span>Курс Bitc</span><strong id="bitcPriceValue">—</strong><small>за 1 Bitc · спільний</small></article>
     </section>
 
     <nav class="page-nav" aria-label="Основна навігація">
@@ -145,6 +149,24 @@
           <div class="chart-canvas" id="chartCanvas"></div>
           <p class="small-note" id="chartStatus" role="status" aria-live="polite"></p>
         </div>
+        <div class="market-chart bitc-chart bitc-only" id="bitcChart" hidden>
+          <div class="chart-controls">
+            <div class="segmented" role="group" aria-label="Період графіка Bitc">
+              <button type="button" data-bitc-chart-period="1h" aria-pressed="true" class="active">1 година</button>
+              <button type="button" data-bitc-chart-period="24h" aria-pressed="false">24 години</button>
+            </div>
+          </div>
+          <div class="chart-legend">
+            <div class="chart-rate chart-rate-bitc">
+              <span class="chart-swatch" aria-hidden="true"></span>
+              <span class="chart-rate-name">Bitc</span>
+              <strong id="chartBitcRate">—</strong>
+              <small id="chartBitcChange"></small>
+            </div>
+          </div>
+          <div class="chart-canvas" id="bitcChartCanvas"></div>
+          <p class="small-note" id="bitcChartStatus" role="status" aria-live="polite"></p>
+        </div>
       </section>
 
       <section class="panel trade-panel">
@@ -152,6 +174,7 @@
         <div class="segmented sell-switch" role="group" aria-label="Яку валюту показати й продати">
           <button type="button" data-sell-currency="cryp" aria-pressed="true" class="active">CRYP</button>
           <button type="button" data-sell-currency="blue" aria-pressed="false">Blue</button>
+          <button type="button" data-sell-currency="bitc" aria-pressed="false" class="bitc-only" hidden>Bitc</button>
         </div>
         <div class="exchange-currency-block cryp-exchange-block" id="tradeCryp">
           <div class="exchange-balance-card">
@@ -176,6 +199,19 @@
             <small>за 1 Blue</small>
           </div>
           <p class="small-note" id="blueMarketStatus" role="status" aria-live="polite">Підключаємо спільний курс Blue…</p>
+        </div>
+        <div class="exchange-currency-block bitc-exchange-block" id="tradeBitc" hidden>
+          <div class="exchange-balance-card bitc-balance-card">
+            <span>Твій баланс Bitc</span>
+            <strong id="bitcExchangeBalance">0,0000 Bitc</strong>
+          </div>
+          <div class="exchange-rate-card bitc-rate-card">
+            <span>Поточний курс Bitc</span>
+            <strong id="bitcExchangePrice">—</strong>
+            <small>за 1 Bitc</small>
+          </div>
+          <p class="small-note">Без комісії (під час боргу за електроенергію біржа утримує 20%). За раз — не більше 100 Bitc. Курс спільний для всіх: продаж його знижує, тож сума орієнтовна.</p>
+          <p class="small-note" id="bitcMarketStatus" role="status" aria-live="polite"></p>
         </div>
         <div class="exchange-form">
           <label for="sellAmount" id="sellAmountLabel">Скільки CRYP продати?</label>
@@ -439,6 +475,8 @@
           <article class="profile-stat blue-profile-stat"><span>Баланс Blue</span><strong id="infoBlue">0.000000 Blue</strong></article>
           <article class="profile-stat blue-profile-stat"><span>Швидкість майнінгу Blue</span><strong id="infoBlueRate">0.000 Blue/с</strong></article>
           <article class="profile-stat blue-profile-stat"><span>Курс Blue</span><strong id="infoBluePrice">4,25 ₴</strong></article>
+          <article class="profile-stat bitc-profile-stat bitc-only" hidden><span>Баланс Bitc</span><strong id="infoBitc">0,0000 Bitc</strong></article>
+          <article class="profile-stat bitc-profile-stat bitc-only" hidden><span>Курс Bitc</span><strong id="infoBitcPrice">—</strong></article>
         </div>
         <div class="danger-zone">
           <button type="button" class="danger-button" id="deleteAccountMenuButton" aria-expanded="false" aria-controls="deleteAccountPanel">Видалити акаунт</button>

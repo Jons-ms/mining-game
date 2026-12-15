@@ -27,9 +27,12 @@ function play(state, toMs, stepMs = 60000) {
   return current;
 }
 
-test("card power: CRYP cards use nothing, Blue I/II/III use 10/36/44 kW", () => {
+test("card power: CRYP cards use nothing, Blue I/II/III use 10/36/44 kW, Bitc I/II/III 60/75/90 kW", () => {
   const kw = Object.fromEntries(E.GPU_TYPES.map((gpu) => [gpu.id, gpu.kw]));
-  assert.deepEqual(kw, { starter: 0, rtx3060: 0, rtx4090: 0, "blue-rtx4060": 10, "blue-rtx3070": 36, "blue-rtx4070": 44 });
+  assert.deepEqual(kw, {
+    starter: 0, rtx3060: 0, rtx4090: 0, "blue-rtx4060": 10, "blue-rtx3070": 36, "blue-rtx4070": 44,
+    "bitc-1": 60, "bitc-2": 75, "bitc-3": 90
+  });
   assert.equal(E.ELECTRICITY_PRICE, 10);
   assert.equal(E.DEBT_CAP, 50000);
 });

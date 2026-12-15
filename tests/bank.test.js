@@ -47,6 +47,7 @@ function makeDb(seed = {}, options = {}) {
           const ref = { path: `${name}/${id}` };
           ref.get = async () => {
             if (options.failGet) throw new Error('permission-denied');
+            if (options.denied && options.denied.test(ref.path)) throw new Error('permission-denied');
             const data = documents[ref.path];
             return { exists: data !== undefined, data: () => data };
           };
@@ -100,8 +101,8 @@ function startBank(db, uid = 'u1', serverOptions = {}) {
   return { ...made, functions };
 }
 
-test('the game has exactly three currencies and no EURO', () => {
-  assert.deepEqual(Bank.CURRENCIES.map((currency) => currency.id), ['uah', 'cryp', 'blue']);
+test('the game has exactly four currencies and no EURO', () => {
+  assert.deepEqual(Bank.CURRENCIES.map((currency) => currency.id), ['uah', 'cryp', 'blue', 'bitc']);
   assert.equal(Bank.currencyById('euro'), null);
 });
 
@@ -147,12 +148,12 @@ test('opening an account stores it in Firestore and shows the existing balance u
   assert.equal(account.uid, 'u1');
   assert.equal(account.currency, 'uah');
   assert.ok(Bank.isValidCardNumber(account.cardNumber));
-  assert.deepEqual(bank._state().balances, { cash: 1234.5, cryp: 10.25, blue: 0.5 });
+  assert.deepEqual(bank._state().balances, { cash: 1234.5, cryp: 10.25, blue: 0.5, bitc: 0 });
 
   const shown = texts(document.getElementById('bankCards'));
   assert.ok(shown.includes(Bank.formatBalance('uah', 1234.5)));
   assert.ok(shown.includes(Bank.formatCardNumber(account.cardNumber)));
-  // the other two currencies are still not opened
+  // the other two currencies are still not opened (the Bitc card is not shown: this server has not offered Bitc)
   assert.equal(document.getElementById('bankCards').children.filter((card) => card.className.includes('bank-card-empty')).length, 2);
 });
 
@@ -297,4 +298,29 @@ test('the browser cannot write bank documents: the rules are read-only and the r
   const rules = fs.readFileSync(path.join(root, 'firestore.rules'), 'utf8');
   assert.match(rules, /match \/bankAccounts\/\{accountId\}[\s\S]*?allow write: if false;/);
   assert.match(rules, /match \/cardNumbers\/\{cardNumber\}\s*\{\s*allow read, write: if false;/);
+});
+
+test('the Bitc card: hidden until the server offers Bitc, then locked until Bitc is open; it costs 20 Bitc', async () => {
+  const db = makeDb();
+  const { bank, document } = startBank(db);
+  bank.setBalances({ cash: 490, cryp: 0, blue: 0, bitc: 25 });
+  await flush();
+  const codes = () => document.getElementById('bankCards').children.map((card) => (/bank-card-(\w+)$/.exec(card.className) || [])[1]);
+  assert.ok(!codes().includes('bitc'), 'no Bitc card while the server has no Bitc');
+  bank.setBalances({ cash: 490, cryp: 0, blue: 0, bitc: 25, bitcAvailable: true });
+  assert.ok(codes().includes('bitc'));
+  const bitcCard = () => document.getElementById('bankCards').children.find((card) => card.className.endsWith('bank-card-bitc'));
+  assert.ok(texts(bitcCard()).some((text) => /усі клітинки другого поля/.test(text)));
+  bank.setBalances({ cash: 490, cryp: 0, blue: 0, bitc: 25, bitcAvailable: true, bitcUnlocked: true });
+  assert.ok(texts(bitcCard()).some((text) => text.includes('Придбати за ' + Bank.formatBalance('bitc', 20))));
+  assert.ok(Bank.currencyById('bitc').prefix === '9004');
+});
+
+test('old firestore.rules that refuse the Bitc account never break the other cards (page published before the rules)', async () => {
+  const db = makeDb({}, { denied: /_bitc$/ });
+  const { bank } = startBank(db);
+  bank.setBalances({ cash: 490, cryp: 0, blue: 0 });
+  await flush();
+  assert.equal(bank._state().status, 'ready');
+  assert.equal(await bank.openAccount('uah'), true);
 });
