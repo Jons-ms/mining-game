@@ -170,6 +170,29 @@
         return card;
       }));
       list.scrollLeft = scrolled;
+      watchCentredCard(list);
+    }
+
+    // Under an account that is not opened yet there are no action buttons (transfer, deposit, request, electricity).
+    let watching = null;
+    function syncActions(list) {
+      const row = doc.querySelector && doc.querySelector(".bank-actions");
+      if (!row || !list.getBoundingClientRect) return;
+      const middle = list.getBoundingClientRect().left + list.clientWidth / 2;
+      let best = null;
+      Array.from(list.children).forEach((card) => {
+        const box = card.getBoundingClientRect();
+        const distance = Math.abs(box.left + box.width / 2 - middle);
+        if (!best || distance < best.distance) best = { distance, card };
+      });
+      row.classList.toggle("no-account", Boolean(best && !accounts[best.card.dataset.currency]));
+    }
+    function watchCentredCard(list) {
+      if (list.addEventListener && watching !== list) {
+        watching = list;
+        list.addEventListener("scroll", () => syncActions(list), { passive: true });
+      }
+      syncActions(list);
     }
 
     // The badge on the "Банк" button is shared: each part of the bank reports its own count.
