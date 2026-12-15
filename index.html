@@ -120,7 +120,12 @@
     <section class="page-section" id="page-exchange" hidden>
       <section class="panel">
         <div class="section-heading"><h2>Криптовалютна біржа</h2></div>
-        <div class="market-chart" id="marketChart">
+        <div class="chart-carousel-tabs bitc-only" id="chartCarouselTabs" role="tablist" aria-label="Графіки курсів" hidden>
+          <button type="button" role="tab" data-chart-slide="0" aria-selected="true" class="active">CRYP · Blue</button>
+          <button type="button" role="tab" data-chart-slide="1" aria-selected="false">Bitc</button>
+        </div>
+        <div class="chart-carousel" id="chartCarousel">
+        <div class="market-chart chart-slide" id="marketChart">
           <div class="chart-controls">
             <div class="segmented" role="group" aria-label="Період графіка">
               <button type="button" data-chart-period="1h" aria-pressed="true" class="active">1 година</button>
@@ -149,7 +154,7 @@
           <div class="chart-canvas" id="chartCanvas"></div>
           <p class="small-note" id="chartStatus" role="status" aria-live="polite"></p>
         </div>
-        <div class="market-chart bitc-chart bitc-only" id="bitcChart" hidden>
+        <div class="market-chart chart-slide bitc-chart bitc-only" id="bitcChart" hidden>
           <div class="chart-controls">
             <div class="segmented" role="group" aria-label="Період графіка Bitc">
               <button type="button" data-bitc-chart-period="1h" aria-pressed="true" class="active">1 година</button>
@@ -167,6 +172,8 @@
           <div class="chart-canvas" id="bitcChartCanvas"></div>
           <p class="small-note" id="bitcChartStatus" role="status" aria-live="polite"></p>
         </div>
+        </div>
+        <p class="small-note chart-swipe-hint bitc-only" hidden>Свайпни вліво, щоб побачити графік Bitc, або натисни «Bitc» угорі.</p>
       </section>
 
       <section class="panel trade-panel">

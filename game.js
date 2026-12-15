@@ -1380,6 +1380,49 @@
     if (bitcChart) bitcChart.render();
   });
 
+  // Exchange charts: CRYP/Blue and Bitc sit side by side; swipe left (or tap a tab) to see Bitc.
+  const chartCarousel = $("chartCarousel");
+  const chartCarouselTabs = $("chartCarouselTabs");
+  if (chartCarousel && chartCarouselTabs) {
+    const slideButtons = Array.from(document.querySelectorAll("#chartCarouselTabs [data-chart-slide]"));
+    const visibleSlides = () => Array.from(document.querySelectorAll("#chartCarousel > .chart-slide")).filter((node) => !node.hidden);
+    const currentSlide = () => {
+      const width = chartCarousel.clientWidth || 1;
+      return Math.round(chartCarousel.scrollLeft / width);
+    };
+    const showSlide = (index) => {
+      const slides = visibleSlides();
+      const target = slides[Math.max(0, Math.min(slides.length - 1, index))];
+      if (target) chartCarousel.scrollTo({ left: target.offsetLeft - slides[0].offsetLeft, behavior: "smooth" });
+    };
+    const markSlide = () => {
+      const index = currentSlide();
+      slideButtons.forEach((button, i) => {
+        button.classList.toggle("active", i === index);
+        button.setAttribute("aria-selected", String(i === index));
+      });
+    };
+    chartCarousel.addEventListener("scroll", () => window.requestAnimationFrame(markSlide), { passive: true });
+    slideButtons.forEach((button) => button.addEventListener("click", () => showSlide(Number(button.dataset.chartSlide))));
+    // The plot itself scrubs horizontally (touch-action: pan-y), so a quick sideways swipe over it switches charts too.
+    let chartTouchStart = null;
+    chartCarousel.addEventListener("touchstart", (event) => {
+      if (event.touches.length !== 1 || !event.target.closest(".chart-canvas")) { chartTouchStart = null; return; }
+      const touch = event.touches[0];
+      chartTouchStart = { x: touch.clientX, y: touch.clientY, at: Date.now() };
+    }, { passive: true });
+    chartCarousel.addEventListener("touchend", (event) => {
+      if (!chartTouchStart || !event.changedTouches.length) return;
+      const touch = event.changedTouches[0];
+      const deltaX = touch.clientX - chartTouchStart.x;
+      const deltaY = touch.clientY - chartTouchStart.y;
+      const quick = Date.now() - chartTouchStart.at < 450;
+      chartTouchStart = null;
+      if (!quick || Math.abs(deltaX) < 60 || Math.abs(deltaX) < Math.abs(deltaY) * 1.5) return;
+      showSlide(currentSlide() + (deltaX < 0 ? 1 : -1));
+    }, { passive: true });
+  }
+
   els.farmPrevious.addEventListener("click", () => stepFarmField(-1));
   els.farmNext.addEventListener("click", () => stepFarmField(1));
 
