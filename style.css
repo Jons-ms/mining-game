@@ -552,7 +552,6 @@ footer { color: #69758b; font-size: 10px; margin-top: 22px; justify-content: fle
 /* Електроенергія */
 .farm-power.is-stopped, .debt-warning { color: var(--danger); }
 #uahCardModal .full-width { margin-top: 8px; }
-.beta-badge { display: inline-block; margin-left: 6px; padding: 1px 7px; border: 1px solid var(--purple); border-radius: 99px; color: var(--purple); font-size: 11px; font-weight: 700; letter-spacing: 0.02em; vertical-align: 2px; }
 
 /* Екран «Електроенергія» (концепт E): баланс, оплата й поповнення в нижній панелі */
 .electricity-screen { position: fixed; inset: 0; z-index: 60; overflow-y: auto; background: var(--bg); }
