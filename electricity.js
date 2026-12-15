@@ -181,7 +181,7 @@
       $("electricityBarFill").style.width = card.bar.toFixed(1) + "%";
       const warning = $("electricityWarning");
       warning.hidden = view.debt <= 0;
-      warning.textContent = view.debt <= 0 ? "" : (view.stopped ? "Борг досяг межі: відеокарти Blue не майнять. " : "")
+      warning.textContent = view.debt <= 0 ? "" : (view.stopped ? "Борг досяг межі: відеокарти Blue і Bitc не майнять. " : "")
         + "Поки є борг: біржа утримує 20% з продажу, комісія переказу — 25%. Після погашення зникають одразу.";
       const owes = view.owed > 0;
       $("electricityPayButton").hidden = !owes;

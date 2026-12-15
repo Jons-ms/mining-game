@@ -172,7 +172,17 @@ function createGame({ firebase = null } = {}) {
       getElement: (id) => document.getElementById(id),
       showPage,
       syncChartVisibility,
-      stopChart: () => marketChart.stop()
+      stopChart: () => marketChart.stop(),
+      applyBitcRate,
+      getBitcMarket: () => ({ ...bitcMarketState, ready: bitcMarketReady }),
+      bitcUnlocked,
+      stepFarmField,
+      showFarmField,
+      getActiveFarm: () => activeFarm,
+      purchaseThirdField,
+      purchaseThirdCell,
+      openInventory,
+      renderInventory
     };
   `;
   const instrumented = source.replace(/\}\)\(\);\s*$/, `${hook}\n})();`);
@@ -784,4 +794,137 @@ test('nicknames may use Ukrainian letters: the login e-mail stays ASCII, unique 
   assert.notEqual(t.nicknameToLogin('олена'), t.nicknameToLogin('олень'));
   assert.ok(!t.NICK_PATTERN.test('Ол'), 'too short');
   assert.ok(!t.NICK_PATTERN.test('Ты'.repeat(3)), 'Russian-only letters are not accepted');
+});
+
+
+// ---- Bitc ----
+// A fake server with the real engine and a shared Bitc market (what functions/index.js does with market/bitc).
+function makeBitcServer(api, setup) {
+  const bitcMarket = require('../functions/lib/bitc-market.js');
+  const server = { state: setup(engine.newState(api.gameNow())), calls: [], market: { n: 0, nAt: api.gameNow(), s: 0, rate: 0, noise: { minute: 1, slow: 0, fast: 0 } } };
+  const strip = (state) => { const { recentOps, ...visible } = JSON.parse(JSON.stringify(state)); return visible; };
+  const rate = () => ({ price: Number(bitcMarket.priceOf(server.market).toFixed(2)), at: api.gameNow() });
+  server.functions = {
+    httpsCallable: (name) => async (data) => {
+      server.calls.push({ name, data });
+      const nowMs = api.gameNow();
+      if (name === 'gameAction') {
+        const bitc = engine.needsBitcMarket(server.state, data) ? { market: server.market } : null;
+        const applied = engine.applyAction(server.state, { type: data.type, payload: data.payload, opId: data.opId }, { nowMs, rates: { cryp: 2, blue: 10 }, random: Math.random, bitc });
+        server.state = applied.state;
+        if (bitc) server.market = bitc.market;
+        return { data: { state: strip(server.state), duplicate: applied.duplicate, serverNow: nowMs, bitcRate: rate() } };
+      }
+      if (name === 'heartbeat') {
+        server.state = engine.applyHeartbeat(server.state, nowMs).state;
+        return { data: { state: strip(server.state), serverNow: nowMs, bitcRate: rate() } };
+      }
+      throw new Error('unknown function ' + name);
+    }
+  };
+  api.setServer(server.functions);
+  api.applyServerState({ state: strip(server.state), bitcRate: rate() });
+  return server;
+}
+const openAllExtra = (state) => {
+  state.cash = 2_000_000;
+  state.hasExtraField = true;
+  state.extraUnlockedSlots = state.extraUnlockedSlots.map(() => true);
+  return state;
+};
+const shopGroups = (elements) => elements.get('shopList').children.filter((child) => child.className.includes('shop-currency-group'));
+
+test('Bitc stays hidden while the server sends no Bitc rate (Functions deployed before this page)', () => {
+  const { api, elements } = createGame();
+  api.setRenderNoop();
+  api.renderShop();
+  assert.equal(shopGroups(elements).length, 2, 'no Bitc group');
+  assert.ok(!elements.get('shopList').children.some((child) => /Третє поле/.test(JSON.stringify(child.children.map((c) => c.children && c.children.map((x) => x.textContent))))));
+  assert.equal(api.getBitcMarket().ready, false);
+});
+
+test('Bitc in the shop: locked until the second field is fully open and the third field is bought', async () => {
+  const { api, elements } = createGame();
+  const server = makeBitcServer(api, openAllExtra);
+  assert.equal(api.getBitcMarket().ready, true);
+  api.renderShop();
+  const bitcGroup = () => shopGroups(elements)[2];
+  assert.match(bitcGroup().children[0].textContent, /Bitc/);
+  assert.match(bitcGroup().children[1].textContent, /третє поле/);
+  const firstCardButton = () => bitcGroup().children.find((child) => child.className === 'shop-item').children[2];
+  assert.equal(firstCardButton().disabled, true);
+
+  await api.purchaseThirdField();
+  assert.equal(server.state.hasThirdField, true);
+  assert.equal(server.state.cash, 1_700_000);
+  api.renderShop();
+  assert.equal(firstCardButton().disabled, false, 'Bitc open');
+  await api.purchaseGPU(api.GPU_TYPES.find((gpu) => gpu.id === 'bitc-1'));
+  assert.equal(server.state.inventory[0].currency, 'bitc');
+});
+
+test('Bitc cards install only on the third field; the farm switches over three fields', async () => {
+  const { api, elements } = createGame();
+  const server = makeBitcServer(api, (state) => {
+    openAllExtra(state);
+    state.hasThirdField = true;
+    state.inventory.push({ inventoryId: 'b1', id: 'bitc-2', name: 'Bitc II', icon: '▰', rate: 5 / 3600, currency: 'bitc', cost: 70000 });
+    return state;
+  });
+  api.showFarmField(0);
+  api.setTargetSlotIndex(0);
+  await api.installInventoryGPU('b1');
+  assert.equal(server.calls.filter((call) => call.name === 'gameAction').length, 0, 'refused in the browser');
+  api.stepFarmField(1);
+  api.stepFarmField(1);
+  assert.equal(api.getActiveFarm(), 2);
+  assert.match(elements.get('farmFieldLabel').textContent, /Третє поле/);
+  assert.equal(elements.get('farmGrid').children.length, 8);
+  assert.match(elements.get('farmGrid').children[0].title, /100/);
+  await api.purchaseThirdCell(0);
+  assert.equal(server.state.thirdUnlockedSlots[0], true);
+  api.setTargetSlotIndex(0);
+  await api.installInventoryGPU('b1');
+  assert.equal(server.state.thirdSlots[0].id, 'bitc-2');
+  assert.equal(server.market.rate, 5, 'the card is in D');
+  assert.match(elements.get('farmGrid').children[0].className, /bitc-gpu-slot/);
+  api.stepFarmField(1);
+  assert.equal(api.getActiveFarm(), 2, 'no field after the third');
+});
+
+test('Bitc sale: at most 100 per sale; "all" asks the server for up to 100', async () => {
+  const { api, elements } = createGame();
+  const server = makeBitcServer(api, (state) => {
+    openAllExtra(state);
+    state.hasThirdField = true;
+    state.bitc = 150;
+    return state;
+  });
+  server.market.s = 150;
+  api.setSellCurrency('bitc');
+  elements.get('sellAmount').value = '120';
+  api.updateSellPreview();
+  assert.match(elements.get('sellPreview').textContent, /не більше 100 Bitc/);
+  await api.sellCurrency('bitc');
+  assert.equal(server.calls.filter((call) => call.name === 'gameAction').length, 0);
+  elements.get('sellAmount').value = '10';
+  api.updateSellPreview();
+  assert.match(elements.get('sellPreview').textContent, /^≈ /, 'the sum is an estimate: the rate falls during the sale');
+  await api.sellCurrency('bitc', true);
+  const sent = server.calls.find((call) => call.name === 'gameAction');
+  assert.deepEqual([sent.data.type, sent.data.payload.currency, sent.data.payload.all], ['sellCurrency', 'bitc', true]);
+  assert.equal(server.state.bitc, 50);
+  assert.equal(server.market.n, 100);
+  assert.ok(api.getState().cash > 100 * 600);
+});
+
+test('the Bitc rate comes with every heartbeat and feeds the Bitc stat', async () => {
+  const { api, elements } = createGame();
+  const server = makeBitcServer(api, (state) => state);
+  server.market.s = 1e6; // everything held: the top of the curve
+  api.advanceTime(60000);
+  await api.sendHeartbeat();
+  assert.ok(api.getBitcMarket().price > 1200);
+  api.applyServerState({ state: api.getState(), bitcRate: api.getBitcMarket() });
+  assert.match(elements.get('bitcPriceValue').textContent, /₴/);
 });

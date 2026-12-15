@@ -417,11 +417,12 @@ test("logging in twice in a row (two tabs) pays nothing extra", async () => {
 test("openBankAccount: the server opens one account per currency with a valid card number the browser accepts", async () => {
   const { db, exports: fns } = setup();
   const ids = CrypBank.CURRENCIES.map((currency) => currency.id).sort();
-  assert.deepEqual(ids, ["blue", "cryp", "uah"], "the browser and the server know the same currencies");
+  assert.deepEqual(ids, ["bitc", "blue", "cryp", "uah"], "the browser and the server know the same currencies");
 
-  const prefixes = { uah: "9001", cryp: "9002", blue: "9003" };
+  const prefixes = { uah: "9001", cryp: "9002", blue: "9003", bitc: "9004" };
   await fns.initPlayer(as("u1"));
-  db.put("players/u1", { ...db.read("players/u1"), cash: 490, cryp: 10000, blue: 1000, hasExtraField: true });
+  const unlocked = db.read("players/u1").extraUnlockedSlots.map(() => true);
+  db.put("players/u1", { ...db.read("players/u1"), cash: 490, cryp: 10000, blue: 1000, bitc: 20, hasExtraField: true, extraUnlockedSlots: unlocked, hasThirdField: true });
   for (const currency of ids) {
     const opened = await fns.openBankAccount(as("u1", { currency }));
     assert.deepEqual(Object.keys(opened).sort(), ["cardNumber", "created", "currency"]);

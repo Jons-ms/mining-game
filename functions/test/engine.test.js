@@ -20,8 +20,8 @@ const withCards = (extra = {}) => {
 test("server catalog matches the GPU_TYPES in game.js (prices, rates and currencies must not drift)", () => {
   const source = fs.readFileSync(path.join(__dirname, "..", "..", "game.js"), "utf8");
   const block = source.match(/const GPU_TYPES = \[([\s\S]*?)\n  \];/)[1];
-  const client = [...block.matchAll(/\{ id: "([^"]+)", name: "([^"]+)", icon: "[^"]*", price: (\d+), rate: ([\d.]+), currency: "(\w+)", kw: (\d+) \}/g)]
-    .map((m) => ({ id: m[1], name: m[2], price: Number(m[3]), rate: Number(m[4]), currency: m[5], kw: Number(m[6]) }));
+  const client = [...block.matchAll(/\{ id: "([^"]+)", name: "([^"]+)", icon: "[^"]*", price: (\d+), rate: ([\d.]+(?: \/ \d+)?), currency: "(\w+)", kw: (\d+) \}/g)]
+    .map((m) => ({ id: m[1], name: m[2], price: Number(m[3]), rate: m[4].split(" / ").map(Number).reduce((a, b) => a / b), currency: m[5], kw: Number(m[6]) }));
   assert.equal(client.length, E.GPU_TYPES.length);
   client.forEach((gpu, i) => {
     const server = E.GPU_TYPES[i];

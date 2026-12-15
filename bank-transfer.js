@@ -11,7 +11,7 @@
   const bank = root.CrypBank;
   if (!doc || !bank) return;
   const $ = (id) => doc.getElementById(id);
-  const LABELS = { uah: "₴", cryp: "CRYP", blue: "Blue" };
+  const LABELS = { uah: "₴", cryp: "CRYP", blue: "Blue", bitc: "Bitc" };
   const CONTACT_LIMIT = 6; // saved recipients per card, the server checks the same limit
   const money = (value) => Number(value).toLocaleString("uk-UA", { maximumFractionDigits: 6 });
 

@@ -359,8 +359,9 @@
     show();
   }
 
+  // Deposits exist only in the currencies above (no Bitc deposits): a Bitc card never offers one.
   bank.subscribe((next) => {
-    accounts = next;
+    accounts = Object.fromEntries(Object.entries(next).filter(([currency]) => CURRENCIES[currency]));
     if (form && !accounts[form.currency]) form = null;
     renderForm();
     show();

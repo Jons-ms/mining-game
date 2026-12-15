@@ -9,6 +9,13 @@
   const FIELD_PRICE = 5000;
   const FIELD_CELL_PRICE = 10000;
   const INITIAL_EXTRA_UNLOCKED = 8;
+  // Third field (Bitc): bought after every cell of the second field is open; 8 cells, all closed at first. Bitc cards
+  // go only there; any other card may go there too. The server checks all of it (functions/lib/engine.js).
+  const THIRD_FIELD_PRICE = 300000;
+  const THIRD_CELL_PRICE = 100000;
+  const THIRD_SLOT_COUNT = 8;
+  const BITC_FIELD = 2;
+  const BITC_MAX_SELL = 100; // Bitc per sale
   const MIN_PRICE = 0.25;
   const MAX_PRICE = 7;
 
@@ -18,7 +25,10 @@
     { id: "rtx4090", name: "RTX 4090", icon: "▰", price: 1200, rate: 0.15, currency: "cryp", kw: 0 },
     { id: "blue-rtx4060", name: "RTX 4060", icon: "▰", price: 2400, rate: 0.015, currency: "blue", kw: 10 },
     { id: "blue-rtx3070", name: "RTX 3070", icon: "▰", price: 10000, rate: 0.06, currency: "blue", kw: 36 },
-    { id: "blue-rtx4070", name: "RTX 4070", icon: "▰", price: 15000, rate: 0.08, currency: "blue", kw: 44 }
+    { id: "blue-rtx4070", name: "RTX 4070", icon: "▰", price: 15000, rate: 0.08, currency: "blue", kw: 44 },
+    { id: "bitc-1", name: "Bitc I", icon: "▰", price: 40000, rate: 4 / 3600, currency: "bitc", kw: 60 },
+    { id: "bitc-2", name: "Bitc II", icon: "▰", price: 70000, rate: 5 / 3600, currency: "bitc", kw: 75 },
+    { id: "bitc-3", name: "Bitc III", icon: "▰", price: 110000, rate: 6 / 3600, currency: "bitc", kw: 90 }
   ];
 
   // Shared top-down pixel-art card illustrations for the farm, shop, and inventory.
@@ -58,6 +68,25 @@
       case: "#173d69", face: "#235b91", shadow: "#0b2445",
       trim: "#3c9ce0", fanRing: "#102d51", fanFace: "#24629b",
       blade: "#69c5ff", accent: "#c7f2ff", metal: "#9acbec"
+    },
+    // Bitc: dark graphite shrouds with amber light, a striped top rail and a glowing core (more fans per model).
+    "bitc-1": {
+      label: "BITC I", centers: [24, 48], scale: 0.78, bitc: true,
+      case: "#2b2622", face: "#3d342b", shadow: "#16120f",
+      trim: "#c9791f", fanRing: "#1d1915", fanFace: "#4a3b2a",
+      blade: "#e39a3b", accent: "#ffc56b", metal: "#b58a55"
+    },
+    "bitc-2": {
+      label: "BITC II", centers: [18, 36, 54], scale: 0.62, bitc: true,
+      case: "#2a211c", face: "#40302a", shadow: "#140e0c",
+      trim: "#d9822a", fanRing: "#1b1411", fanFace: "#4d3627",
+      blade: "#f0a347", accent: "#ffd27e", metal: "#c39460"
+    },
+    "bitc-3": {
+      label: "BITC III", centers: [18, 36, 54], scale: 0.74, bitc: true,
+      case: "#241a14", face: "#3b281d", shadow: "#100a07",
+      trim: "#f08c1f", fanRing: "#170f0b", fanFace: "#52341f",
+      blade: "#ffad3d", accent: "#ffe09a", metal: "#d9a35f"
     }
   };
   const SVG_NS = "http://www.w3.org/2000/svg";
@@ -117,7 +146,18 @@
     svgShape(svg, "rect", { x: 2, y: 23, width: 2, height: 3, fill: art.shadow });
 
     // The reinforced third model has a wider, gold-edged armor rail.
-    if (gpu?.id === "rtx4090") {
+    if (art.bitc) {
+      // Bitc: an amber/black striped rail on both edges, and a glowing core strip under the fans.
+      for (let x = 10; x < 62; x += 4) {
+        svgShape(svg, "rect", { x, y: 9, width: 2, height: 1, fill: art.trim });
+        svgShape(svg, "rect", { x: x + 2, y: 9, width: 2, height: 1, fill: art.shadow });
+        svgShape(svg, "rect", { x, y: 36, width: 2, height: 1, fill: art.accent });
+        svgShape(svg, "rect", { x: x + 2, y: 36, width: 2, height: 1, fill: art.trim });
+      }
+      svgShape(svg, "rect", { x: 9, y: 10, width: 1, height: 25, fill: art.trim });
+      svgShape(svg, "rect", { x: 62, y: 10, width: 1, height: 25, fill: art.trim });
+      svgShape(svg, "rect", { x: 14, y: 33, width: 44, height: 1, fill: art.accent });
+    } else if (gpu?.id === "rtx4090") {
       svgShape(svg, "rect", { x: 9, y: 10, width: 2, height: 25, fill: art.trim });
       svgShape(svg, "rect", { x: 61, y: 10, width: 2, height: 25, fill: art.trim });
       svgShape(svg, "rect", { x: 12, y: 10, width: 48, height: 1, fill: art.accent });
@@ -146,6 +186,8 @@
   const els = {
     cash: $("cashValue"), cryp: $("crypValue"), rate: $("rateValue"),
     blue: $("blueValue"), blueRate: $("blueRateValue"), bluePrice: $("bluePriceValue"),
+    bitc: $("bitcValue"), bitcRate: $("bitcRateValue"), bitcPrice: $("bitcPriceValue"),
+    bitcExchangePrice: $("bitcExchangePrice"), bitcExchangeBalance: $("bitcExchangeBalance"), bitcMarketStatus: $("bitcMarketStatus"),
     gpuCount: $("gpuCount"), price: $("priceValue"), grid: $("farmGrid"),
     shop: $("shopList"), inventory: $("inventoryList"),
     inventoryHint: $("inventoryHint"), inventoryModal: $("inventoryModal"),
@@ -203,7 +245,7 @@
     // The usual "kW per hour" note is gone; only the warning that Blue has stopped stays on the farm.
     const stopped = power > 0 && view.stopped;
     note.hidden = !stopped;
-    note.textContent = stopped ? "⚠️ Відеокарти Blue зупинено: борг за електроенергію досяг межі. Погаси його в Банку." : "";
+    note.textContent = stopped ? "⚠️ Відеокарти Blue і Bitc зупинено: борг за електроенергію досяг межі. Погаси його в Банку." : "";
     note.classList.toggle("is-stopped", stopped);
   }
 
@@ -214,7 +256,8 @@
       const type = GPU_TYPES.find((item) => item.id === gpu.id);
       const free = !type || !(type.kw > 0);
       const key = free ? "cryp" : type.id;
-      rows[key] = rows[key] || { label: free ? "Карти CRYP" : "Blue · " + type.name, count: 0, kw: free ? 0 : type.kw, free };
+      const group = type && type.currency === "bitc" ? "Bitc" : "Blue";
+      rows[key] = rows[key] || { label: free ? "Карти CRYP" : group + " · " + type.name, count: 0, kw: free ? 0 : type.kw, free };
       rows[key].count += 1;
     });
     return Object.values(rows).sort((a, b) => Number(a.free) - Number(b.free) || b.kw - a.kw);
@@ -261,7 +304,11 @@
       inventory: [],
       hasExtraField: false,
       extraSlots: Array(SLOT_COUNT).fill(null),
-      extraUnlockedSlots: Array.from({ length: SLOT_COUNT }, (_, index) => index < INITIAL_EXTRA_UNLOCKED)
+      extraUnlockedSlots: Array.from({ length: SLOT_COUNT }, (_, index) => index < INITIAL_EXTRA_UNLOCKED),
+      bitc: 0,
+      hasThirdField: false,
+      thirdSlots: Array(THIRD_SLOT_COUNT).fill(null),
+      thirdUnlockedSlots: Array(THIRD_SLOT_COUNT).fill(false)
     };
   }
 
@@ -272,7 +319,7 @@
       const knownType = GPU_TYPES.find((type) => type.id === gpu.id);
       return {
         ...gpu,
-        currency: knownType?.currency || (gpu.currency === "blue" ? "blue" : "cryp"),
+        currency: knownType?.currency || (["blue", "bitc"].includes(gpu.currency) ? gpu.currency : "cryp"),
         cost: costFor(gpu)
       };
     };
@@ -286,6 +333,12 @@
     const savedUnlocks = Array.isArray(saved.extraUnlockedSlots) && saved.extraUnlockedSlots.length ? saved.extraUnlockedSlots : null;
     normalized.extraUnlockedSlots = Array.from({ length: SLOT_COUNT }, (_, index) => savedUnlocks ? savedUnlocks[index] === true : index < INITIAL_EXTRA_UNLOCKED);
     normalized.extraSlots = normalized.extraSlots.map((gpu) => gpu ? normalizeGPU(gpu) : null);
+    const bitcBalance = Number(normalized.bitc);
+    normalized.bitc = Number.isFinite(bitcBalance) ? Math.max(0, bitcBalance) : 0;
+    normalized.hasThirdField = saved.hasThirdField === true;
+    normalized.thirdSlots = Array.from({ length: THIRD_SLOT_COUNT }, (_, index) => saved.thirdSlots?.[index] || null)
+      .map((gpu) => gpu ? normalizeGPU(gpu) : null);
+    normalized.thirdUnlockedSlots = Array.from({ length: THIRD_SLOT_COUNT }, (_, index) => Array.isArray(saved.thirdUnlockedSlots) && saved.thirdUnlockedSlots[index] === true);
     return normalized;
   }
 
@@ -308,6 +361,11 @@
   };
   let blueMarketState = { ...INITIAL_BLUE_MARKET_STATE };
   let blueMarketReady = false;
+  // Bitc: the server computes the rate when it is read and sends it with every login, heartbeat and Bitc action
+  // (bitcRate: { price, at }). Bitc is shown only once the server has sent it, so this page works unchanged with a server
+  // that has no Bitc yet (release order: Functions and Rules first, then this page).
+  let bitcMarketState = { price: 0, at: 0 };
+  let bitcMarketReady = false;
   // The chart only reads the shared history: the server (marketClock) writes every point.
   const getMarketDb = () => (window.crypFirebase && window.crypFirebase.db) || null;
   const marketChart = window.CrypChart
@@ -320,10 +378,15 @@
       }
     })
     : null;
+  // Bitc has its own chart: at ~1000 UAH it would flatten CRYP and Blue on a shared scale.
+  const bitcChart = window.CrypBitcChart
+    ? window.CrypBitcChart.create({ document, getDb: getMarketDb })
+    : null;
   // Only chart reads and rendering follow page visibility.
   let currentPageName = "farm";
   function syncChartVisibility() {
     if (marketChart) marketChart.setVisible(currentPageName === "exchange");
+    if (bitcChart) bitcChart.setVisible(currentPageName === "exchange" && bitcMarketReady);
   }
   // Cloud writes are expensive (Firestore daily quota), so periodic saves are throttled and skipped when nothing changed.
   // A shared rate timestamp further in the future than this is treated as poisoned (kept from the client-rate era).
@@ -353,11 +416,36 @@
   }
 
   function currencyLabel(currency) {
-    return currency === "blue" ? "Blue" : "CRYP";
+    return currency === "blue" ? "Blue" : (currency === "bitc" ? "Bitc" : "CRYP");
   }
 
   function allGPUs() {
-    return state.slots.concat(state.hasExtraField ? state.extraSlots : []).filter(Boolean);
+    return state.slots
+      .concat(state.hasExtraField ? state.extraSlots : [])
+      .concat(state.hasThirdField ? state.thirdSlots : [])
+      .filter(Boolean);
+  }
+
+  // Bitc opens when every cell of the second field is open and the third field is bought (the server decides the same).
+  function bitcUnlocked() {
+    return state.hasExtraField && state.hasThirdField && state.extraUnlockedSlots.every(Boolean);
+  }
+
+  // Bitc per hour of the installed Bitc cards (shown per hour: per second it is a tiny number).
+  function bitcPerHour() {
+    return totalRate("bitc") * 3600;
+  }
+
+  function applyBitcRate(data) {
+    const price = Number(data && data.price);
+    if (!(price > 0)) return;
+    const at = Number(data.at);
+    bitcMarketState = { price, at: Number.isFinite(at) && at > 0 ? at : Date.now() };
+    const first = !bitcMarketReady;
+    bitcMarketReady = true;
+    if (bitcChart) bitcChart.setLiveRate(bitcMarketState.price, bitcMarketState.at);
+    if (els.bitcMarketStatus) els.bitcMarketStatus.textContent = "";
+    if (first) syncChartVisibility();
   }
 
   function totalRate(currency = "cryp") {
@@ -388,6 +476,7 @@
   // Replaces the local view with the server's state. Local mining counters are only an animation between syncs.
   function applyServerState(data) {
     noteServerTime(data);
+    if (data && data.bitcRate) applyBitcRate(data.bitcRate);
     if (!data || !data.state || !Array.isArray(data.state.slots)) return;
     state = normalizeSavedState(data.state);
     stateEpoch += 1;
@@ -450,6 +539,7 @@
       const response = await functions.httpsCallable("heartbeat")({ client: CLIENT_VERSION });
       // An action finished while this request was in flight: its state is newer, keep it.
       if (epoch === stateEpoch && !actionBusy) applyServerState(response.data);
+      else if (response.data && response.data.bitcRate) applyBitcRate(response.data.bitcRate);
       // Money requests changed (a new one to me, mine declined or expired): bank-request.js asks for the lists again.
       if (window.CrypRequests && response.data) window.CrypRequests.noteInbox(response.data.bankInboxAt);
     } catch (error) {
@@ -487,6 +577,7 @@
     const view = electricityView();
     if (view && view.stopped) return;
     state.blue += totalRate("blue") * seconds;
+    state.bitc += totalRate("bitc") * seconds;
   }
 
   // Shared rates live on the server. market/rates ({ cryp, blue }: both rates in one document) and the chart history are
@@ -550,6 +641,9 @@
     marketState = { ...INITIAL_MARKET_STATE };
     blueMarketReady = false;
     blueMarketState = { ...INITIAL_BLUE_MARKET_STATE };
+    bitcMarketReady = false;
+    bitcMarketState = { price: 0, at: 0 };
+    if (bitcChart) bitcChart.stop();
   }
 
   // Each currency is applied on its own, so a missing or broken Blue field never blocks CRYP (and the reverse).
@@ -610,10 +704,25 @@
     if (els.blue) els.blue.textContent = number(state.blue, 4) + " Blue";
     if (els.blueRate) els.blueRate.textContent = number(totalRate("blue")) + " Blue/с";
     if (els.bluePrice) els.bluePrice.textContent = blueMarketReady ? money(blueMarketState.price) : "—";
-    const availableSlots = SLOT_COUNT + (state.hasExtraField ? state.extraUnlockedSlots.filter(Boolean).length : 0);
+    const availableSlots = SLOT_COUNT + (state.hasExtraField ? state.extraUnlockedSlots.filter(Boolean).length : 0)
+      + (state.hasThirdField ? state.thirdUnlockedSlots.filter(Boolean).length : 0);
     els.gpuCount.textContent = allGPUs().length + " / " + availableSlots + " встановлено";
     els.price.textContent = marketReady ? money(marketState.price) : "—";
-    if (window.CrypBank) window.CrypBank.setBalances({ cash: state.cash, cryp: state.cryp, blue: state.blue, hasExtraField: state.hasExtraField });
+    if (window.CrypBank) {
+      window.CrypBank.setBalances({
+        cash: state.cash, cryp: state.cryp, blue: state.blue, bitc: state.bitc, hasExtraField: state.hasExtraField,
+        bitcUnlocked: bitcUnlocked(), bitcAvailable: bitcMarketReady
+      });
+    }
+    // Bitc is shown only when the server offers it.
+    document.querySelectorAll(".bitc-only").forEach((node) => { node.hidden = !bitcMarketReady; });
+    if (els.bitc) els.bitc.textContent = number(state.bitc, 4) + " Bitc";
+    if (els.bitcRate) els.bitcRate.textContent = number(bitcPerHour(), 2) + " Bitc/год";
+    if (els.bitcPrice) els.bitcPrice.textContent = bitcMarketReady ? money(bitcMarketState.price) : "—";
+    if (els.bitcExchangePrice) els.bitcExchangePrice.textContent = bitcMarketReady ? money(bitcMarketState.price) : "—";
+    if (els.bitcExchangeBalance) els.bitcExchangeBalance.textContent = number(state.bitc, 4) + " Bitc";
+    if ($("infoBitc")) $("infoBitc").textContent = number(state.bitc, 4) + " Bitc";
+    if ($("infoBitcPrice")) $("infoBitcPrice").textContent = bitcMarketReady ? money(bitcMarketState.price) : "—";
     $("infoCash").textContent = money(state.cash);
     $("infoCryp").textContent = number(state.cryp) + " CRYP";
     $("infoRate").textContent = number(totalRate()) + " CRYP/с";
@@ -724,34 +833,63 @@
     });
   }
 
+  // The fields the player has: 0 main, 1 extra, 2 third (Bitc).
+  const FIELD_NAMES = ["Основне поле", "Додаткове поле", "Третє поле · Bitc"];
+  const FIELD_SHORT = ["Основне", "Додаткове", "Третє"];
+  function ownedFields() {
+    return [0].concat(state.hasExtraField ? [1] : []).concat(state.hasThirdField ? [BITC_FIELD] : []);
+  }
+
   function activeFarmSlots() {
+    if (activeFarm === BITC_FIELD && state.hasThirdField) return state.thirdSlots;
     return activeFarm === 1 && state.hasExtraField ? state.extraSlots : state.slots;
   }
 
   function showFarmField(fieldIndex) {
-    if (!state.hasExtraField) return;
-    activeFarm = fieldIndex === 1 ? 1 : 0;
+    if (!ownedFields().includes(fieldIndex)) return;
+    activeFarm = fieldIndex;
     renderFarm();
   }
 
+  // Swipe or arrow: the next or previous field the player has.
+  function stepFarmField(direction) {
+    const fields = ownedFields();
+    const position = Math.max(0, fields.indexOf(activeFarm));
+    showFarmField(fields[Math.max(0, Math.min(fields.length - 1, position + direction))]);
+  }
+
   function renderFarm() {
-    const isExtraField = activeFarm === 1 && state.hasExtraField;
+    const fields = ownedFields();
+    if (!fields.includes(activeFarm)) activeFarm = 0;
+    const isExtraField = activeFarm === 1;
+    const isThirdField = activeFarm === BITC_FIELD;
     const slots = activeFarmSlots();
+    const position = fields.indexOf(activeFarm);
+    const previous = fields[position - 1];
+    const next = fields[position + 1];
     els.grid.replaceChildren();
-    els.farmSwitcher.hidden = !state.hasExtraField;
-    els.farmSwipeHint.hidden = !state.hasExtraField;
-    els.farmFieldLabel.textContent = isExtraField ? "Додаткове поле" : "Основне поле";
-    els.farmPrevious.disabled = !isExtraField;
-    els.farmNext.disabled = isExtraField;
-    els.grid.setAttribute("aria-label", isExtraField ? "Слоти додаткового поля" : "Слоти основного поля");
+    els.farmSwitcher.hidden = fields.length < 2;
+    els.farmSwipeHint.hidden = fields.length < 2;
+    els.farmFieldLabel.textContent = FIELD_NAMES[activeFarm];
+    els.farmPrevious.disabled = previous === undefined;
+    els.farmNext.disabled = next === undefined;
+    els.farmPrevious.textContent = "← " + FIELD_SHORT[previous === undefined ? 0 : previous];
+    els.farmNext.textContent = FIELD_SHORT[next === undefined ? fields[fields.length - 1] : next] + " →";
+    els.farmPrevious.setAttribute("aria-label", previous === undefined ? "Попереднього поля немає" : "Перейти на поле: " + FIELD_NAMES[previous]);
+    els.farmNext.setAttribute("aria-label", next === undefined ? "Наступного поля немає" : "Перейти на поле: " + FIELD_NAMES[next]);
+    els.grid.classList.toggle("third-field-grid", isThirdField);
+    els.grid.setAttribute("aria-label", "Слоти: " + FIELD_NAMES[activeFarm]);
 
     slots.forEach((gpu, index) => {
       const button = document.createElement("button");
       button.type = "button";
-      if (isExtraField && !state.extraUnlockedSlots[index]) {
+      const lockedExtra = isExtraField && !state.extraUnlockedSlots[index];
+      const lockedThird = isThirdField && !state.thirdUnlockedSlots[index];
+      if (lockedExtra || lockedThird) {
+        const cellPrice = lockedThird ? THIRD_CELL_PRICE : FIELD_CELL_PRICE;
         button.className = "slot locked";
-        button.setAttribute("aria-label", "Заблокована клітинка " + (index + 1) + ", відкрити за " + money(FIELD_CELL_PRICE));
-        button.title = "Придбати клітинку за " + money(FIELD_CELL_PRICE);
+        button.setAttribute("aria-label", "Заблокована клітинка " + (index + 1) + ", відкрити за " + money(cellPrice));
+        button.title = "Придбати клітинку за " + money(cellPrice);
         const lock = document.createElement("span");
         lock.className = "lock-icon";
         lock.textContent = "🔒";
@@ -759,11 +897,12 @@
         label.textContent = "Відкрити клітинку";
         const price = document.createElement("span");
         price.className = "locked-price";
-        price.textContent = money(FIELD_CELL_PRICE);
+        price.textContent = money(cellPrice);
         button.append(lock, label, price);
-        button.addEventListener("click", () => purchaseExtraCell(index));
+        button.addEventListener("click", () => (lockedThird ? purchaseThirdCell(index) : purchaseExtraCell(index)));
       } else {
-        button.className = "slot" + (gpu ? " occupied" + (gpu.currency === "blue" ? " blue-gpu-slot" : "") : "");
+        const currencyClass = gpu && gpu.currency === "blue" ? " blue-gpu-slot" : (gpu && gpu.currency === "bitc" ? " bitc-gpu-slot" : "");
+        button.className = "slot" + (gpu ? " occupied" + currencyClass : "");
         button.setAttribute("aria-label", gpu ? gpu.name + ", видобуває " + currencyLabel(gpu.currency) + ", слот " + (index + 1) : "Порожній слот " + (index + 1));
         if (gpu) {
           button.appendChild(createGpuIcon(gpu, "farm-gpu-icon"));
@@ -790,7 +929,9 @@
     const title = document.createElement("strong");
     title.textContent = gpuType.name;
     const details = document.createElement("span");
-    details.textContent = number(gpuType.rate) + " " + currencyLabel(gpuType.currency) + "/с · видобуває " + currencyLabel(gpuType.currency);
+    details.textContent = gpuType.currency === "bitc"
+      ? number(gpuType.rate * 3600, 0) + " Bitc/год · лише на третє поле"
+      : number(gpuType.rate) + " " + currencyLabel(gpuType.currency) + "/с · видобуває " + currencyLabel(gpuType.currency);
     info.append(title, details);
     if (electricity && gpuType.kw > 0) {
       const power = document.createElement("span");
@@ -800,7 +941,7 @@
     const buy = document.createElement("button");
     buy.type = "button";
     buy.className = "shop-buy";
-    const locked = gpuType.currency === "blue" && !state.hasExtraField;
+    const locked = (gpuType.currency === "blue" && !state.hasExtraField) || (gpuType.currency === "bitc" && !bitcUnlocked());
     buy.textContent = (locked ? "🔒 " : "") + money(gpuType.price);
     buy.disabled = locked || state.cash < gpuType.price;
     buy.addEventListener("click", () => purchaseGPU(gpuType));
@@ -832,25 +973,64 @@
     return item;
   }
 
+  // The third field (Bitc): after every cell of the second field is open.
+  function thirdFieldShopCard() {
+    const item = document.createElement("div");
+    item.className = "shop-item bitc-field-item";
+    const icon = document.createElement("div");
+    icon.className = "field-shop-icon";
+    icon.setAttribute("aria-hidden", "true");
+    icon.textContent = "🟧";
+    const info = document.createElement("div");
+    info.className = "shop-info";
+    const title = document.createElement("strong");
+    title.textContent = "Третє поле ферми · Bitc";
+    const details = document.createElement("span");
+    const ready = state.hasExtraField && state.extraUnlockedSlots.every(Boolean);
+    details.textContent = ready || state.hasThirdField
+      ? "8 закритих клітинок по " + money(THIRD_CELL_PRICE) + ". Лише тут працюють карти Bitc."
+      : "🔒 Спершу відкрий усі клітинки другого поля.";
+    info.append(title, details);
+    const buy = document.createElement("button");
+    buy.type = "button";
+    buy.className = "shop-buy";
+    buy.textContent = state.hasThirdField ? "Придбано" : (ready ? "" : "🔒 ") + money(THIRD_FIELD_PRICE);
+    buy.disabled = state.hasThirdField || !ready || state.cash < THIRD_FIELD_PRICE;
+    buy.addEventListener("click", purchaseThirdField);
+    item.append(icon, info, buy);
+    return item;
+  }
+
+  const SHOP_HEADINGS = { cryp: "Відеокарти для майнінгу CRYP", blue: "Відеокарти для майнінгу Blue", bitc: "Відеокарти для майнінгу Bitc" };
   function renderShop() {
     els.shop.replaceChildren();
-    ["cryp", "blue"].forEach((currency) => {
+    ["cryp", "blue"].concat(bitcMarketReady ? ["bitc"] : []).forEach((currency) => {
       const group = document.createElement("section");
       group.className = "shop-currency-group " + currency + "-shop-group";
       const heading = document.createElement("h3");
       heading.className = "shop-currency-heading " + currency + "-shop-heading";
-      heading.textContent = currency === "blue" ? "Відеокарти для майнінгу Blue" : "Відеокарти для майнінгу CRYP";
+      heading.textContent = SHOP_HEADINGS[currency];
       group.appendChild(heading);
-      if (currency === "blue" && !state.hasExtraField) {
+      const lockNote = currency === "blue" && !state.hasExtraField ? "🔒 Відкриється після купівлі другого поля."
+        : currency === "bitc" && !bitcUnlocked() ? "🔒 Відкриється, коли відкриєш усі клітинки другого поля й купиш третє поле."
+          : "";
+      if (lockNote) {
         const note = document.createElement("p");
         note.className = "small-note";
-        note.textContent = "🔒 Відкриється після купівлі другого поля.";
+        note.textContent = lockNote;
+        group.appendChild(note);
+      }
+      if (currency === "bitc") {
+        const note = document.createElement("p");
+        note.className = "small-note";
+        note.textContent = "Карти Bitc ставляться лише на третє поле й споживають електроенергію, як Blue.";
         group.appendChild(note);
       }
       GPU_TYPES.filter((gpu) => gpu.currency === currency).forEach((gpu) => group.appendChild(shopCard(gpu)));
       els.shop.appendChild(group);
     });
     els.shop.appendChild(farmFieldShopCard());
+    if (bitcMarketReady || state.hasThirdField) els.shop.appendChild(thirdFieldShopCard());
   }
 
   function renderInventory() {
@@ -878,7 +1058,9 @@
       const choose = document.createElement("button");
       choose.type = "button";
       choose.className = "shop-buy";
-      choose.textContent = "Установити";
+      const wrongField = gpu.currency === "bitc" && activeFarm !== BITC_FIELD;
+      choose.textContent = wrongField ? "Лише на третє поле" : "Установити";
+      choose.disabled = wrongField;
       choose.addEventListener("click", () => installInventoryGPU(gpu.inventoryId));
       item.append(icon, info, choose);
       els.inventory.appendChild(item);
@@ -906,6 +1088,31 @@
     }
   }
 
+  async function purchaseThirdField() {
+    if (state.hasThirdField) return;
+    if (!state.hasExtraField || !state.extraUnlockedSlots.every(Boolean)) {
+      showToast("Спершу відкрий усі клітинки другого поля.");
+      return;
+    }
+    if (state.cash < THIRD_FIELD_PRICE) {
+      showToast("Для третього поля потрібно " + money(THIRD_FIELD_PRICE) + ".");
+      return;
+    }
+    if (await serverAction("buyThirdField")) {
+      render();
+      showToast("Третє поле придбано. Відкрий на ньому клітинки й став карти Bitc.");
+    }
+  }
+
+  async function purchaseThirdCell(index) {
+    if (!state.hasThirdField || state.thirdUnlockedSlots[index]) return;
+    if (state.cash < THIRD_CELL_PRICE) {
+      showToast("Для клітинки потрібно " + money(THIRD_CELL_PRICE) + ".");
+      return;
+    }
+    if (await serverAction("buyThirdCell", { index })) showToast("Клітинку " + (index + 1) + " третього поля відкрито.");
+  }
+
   async function purchaseExtraCell(index) {
     if (!state.hasExtraField || state.extraUnlockedSlots[index]) return;
     if (state.cash < FIELD_CELL_PRICE) {
@@ -920,7 +1127,8 @@
     if (!gpu) return;
     actionSlotIndex = slotIndex;
     const resalePrice = (Number(gpu.cost) || (GPU_TYPES.find((type) => type.id === gpu.id)?.price ?? 0)) * 0.5;
-    els.gpuActionDetails.textContent = gpu.name + " · " + number(gpu.rate) + " " + currencyLabel(gpu.currency) + "/с · Продаж: " + money(resalePrice);
+    const speed = gpu.currency === "bitc" ? number(gpu.rate * 3600, 0) + " Bitc/год" : number(gpu.rate) + " " + currencyLabel(gpu.currency) + "/с";
+    els.gpuActionDetails.textContent = gpu.name + " · " + speed + " · Продаж: " + money(resalePrice);
     els.gpuActionModal.hidden = false;
     $("removeGpuButton").focus();
   }
@@ -980,6 +1188,10 @@
     }
     const gpu = state.inventory.find((item) => item.inventoryId === inventoryId);
     if (!gpu) return;
+    if (gpu.currency === "bitc" && activeFarm !== BITC_FIELD) {
+      showToast("Відеокарти Bitc ставляться лише на третє поле.");
+      return;
+    }
     const slotIndex = targetSlotIndex;
     const installedName = gpu.name;
     closeInventory();
@@ -1010,6 +1222,9 @@
   let sellCurrencyChoice = "cryp";
 
   function sellInfo(currency) {
+    if (currency === "bitc") {
+      return { name: "Bitc", digits: BLUE_DISPLAY_DIGITS, balance: state.bitc, price: bitcMarketState.price, ready: bitcMarketReady, max: BITC_MAX_SELL, notReady: "Курс Bitc ще не завантажився. Спробуй трохи пізніше." };
+    }
     return currency === "blue"
       ? { name: "Blue", digits: BLUE_DISPLAY_DIGITS, balance: state.blue, price: blueMarketState.price, ready: blueMarketReady, notReady: "Спільний курс Blue ще не завантажився. Спробуй трохи пізніше." }
       : { name: "CRYP", digits: CRYP_DISPLAY_DIGITS, balance: state.cryp, price: marketState.price, ready: marketReady, notReady: "Спільний курс ще не завантажився. Спробуй трохи пізніше." };
@@ -1023,7 +1238,12 @@
       els.sellPreview.textContent = "Недостатньо " + info.name;
       return;
     }
-    els.sellPreview.textContent = money(info.ready ? saleValue(result.amount, info.price) : 0);
+    if (info.max && result.amount > info.max + 1e-9) {
+      els.sellPreview.textContent = "За раз — не більше " + info.max + " " + info.name;
+      return;
+    }
+    // Bitc: the server sells along the curve, so the rate falls during a big sale and the sum here is an estimate.
+    els.sellPreview.textContent = (info.max && result.amount > 0 ? "≈ " : "") + money(info.ready ? saleValue(result.amount, info.price) : 0);
     const note = $("sellFeeNote");
     const rate = exchangeFeeRate();
     note.hidden = rate === 0;
@@ -1032,7 +1252,7 @@
   }
 
   function setSellCurrency(currency, clearAmount = true) {
-    sellCurrencyChoice = currency === "blue" ? "blue" : "cryp";
+    sellCurrencyChoice = currency === "blue" ? "blue" : (currency === "bitc" && bitcMarketReady ? "bitc" : "cryp");
     const info = sellInfo(sellCurrencyChoice);
     document.querySelectorAll("[data-sell-currency]").forEach((button) => {
       const active = button.dataset.sellCurrency === sellCurrencyChoice;
@@ -1043,16 +1263,18 @@
     const blueGroup = $("tradeBlue");
     if (crypGroup) crypGroup.hidden = sellCurrencyChoice !== "cryp";
     if (blueGroup) blueGroup.hidden = sellCurrencyChoice !== "blue";
+    const bitcGroup = $("tradeBitc");
+    if (bitcGroup) bitcGroup.hidden = sellCurrencyChoice !== "bitc";
     if (els.sellLabel) els.sellLabel.textContent = "Скільки " + info.name + " продати?";
     if (els.sellAmount) {
       // A typed amount of one currency must never silently become an amount of the other.
       if (clearAmount) els.sellAmount.value = "";
-      els.sellAmount.setAttribute("placeholder", sellCurrencyChoice === "blue" ? "Наприклад, 1.5" : "Наприклад, 10");
+      els.sellAmount.setAttribute("placeholder", sellCurrencyChoice === "cryp" ? "Наприклад, 10" : "Наприклад, 1.5");
     }
     const sellButton = $("sellButton");
     const sellAllButton = $("sellAllButton");
     if (sellButton) sellButton.textContent = "Продати " + info.name;
-    if (sellAllButton) sellAllButton.textContent = "Продати все " + info.name;
+    if (sellAllButton) sellAllButton.textContent = info.max ? "Продати до " + info.max + " " + info.name : "Продати все " + info.name;
     updateSellPreview();
   }
 
@@ -1062,7 +1284,12 @@
       showToast(info.notReady);
       return;
     }
-    const result = resolveSellAmount(all ? info.balance : parseAmount(els.sellAmount.value), info.balance, info.digits);
+    const wanted = all ? (info.max ? Math.min(info.balance, info.max) : info.balance) : parseAmount(els.sellAmount.value);
+    const result = resolveSellAmount(wanted, info.balance, info.digits);
+    if (info.max && result.status === "ok" && result.amount > info.max + 1e-9) {
+      showToast("За один продаж — не більше " + info.max + " " + info.name + ".");
+      return;
+    }
     if (result.status === "empty") {
       showToast("Введи кількість " + info.name + ", яку хочеш продати.");
       return;
@@ -1142,10 +1369,13 @@
     }
   });
 
-  window.addEventListener("resize", () => { if (marketChart) marketChart.render(); });
+  window.addEventListener("resize", () => {
+    if (marketChart) marketChart.render();
+    if (bitcChart) bitcChart.render();
+  });
 
-  els.farmPrevious.addEventListener("click", () => showFarmField(0));
-  els.farmNext.addEventListener("click", () => showFarmField(1));
+  els.farmPrevious.addEventListener("click", () => stepFarmField(-1));
+  els.farmNext.addEventListener("click", () => stepFarmField(1));
 
   els.grid.addEventListener("touchstart", (event) => {
     if (event.touches.length === 1) {
@@ -1159,9 +1389,9 @@
     const deltaX = touch.clientX - farmTouchStart.x;
     const deltaY = touch.clientY - farmTouchStart.y;
     farmTouchStart = null;
-    if (!state.hasExtraField || Math.abs(deltaX) < 55 || Math.abs(deltaX) < Math.abs(deltaY) * 1.25) return;
+    if (ownedFields().length < 2 || Math.abs(deltaX) < 55 || Math.abs(deltaX) < Math.abs(deltaY) * 1.25) return;
     suppressFarmClickUntil = Date.now() + 500;
-    showFarmField(deltaX < 0 ? 1 : 0);
+    stepFarmField(deltaX < 0 ? 1 : -1);
   }, { passive: true });
   els.grid.addEventListener("click", (event) => {
     if (Date.now() < suppressFarmClickUntil) {
@@ -1265,7 +1495,8 @@
   $("sellButton").addEventListener("click", () => sellCurrency(sellCurrencyChoice));
   $("sellAllButton").addEventListener("click", () => {
     const info = sellInfo(sellCurrencyChoice);
-    els.sellAmount.value = info.balance > 0 ? String(info.balance) : "";
+    const all = info.max ? Math.min(info.balance, info.max) : info.balance;
+    els.sellAmount.value = all > 0 ? String(all) : "";
     updateSellPreview();
     if (info.balance > 0) sellCurrency(sellCurrencyChoice, true);
     else showToast("Поки що немає " + info.name + " для продажу.");
