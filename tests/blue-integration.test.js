@@ -892,7 +892,7 @@ test('Bitc cards install only on the third field; the farm switches over three f
   assert.equal(api.getActiveFarm(), 2, 'no field after the third');
 });
 
-test('Bitc sale: at most 100 per sale; "all" asks the server for up to 100', async () => {
+test('Bitc sale: at most 20 per sale; "all" asks the server for up to 20', async () => {
   const { api, elements } = createGame();
   const server = makeBitcServer(api, (state) => {
     openAllExtra(state);
@@ -904,7 +904,7 @@ test('Bitc sale: at most 100 per sale; "all" asks the server for up to 100', asy
   api.setSellCurrency('bitc');
   elements.get('sellAmount').value = '120';
   api.updateSellPreview();
-  assert.match(elements.get('sellPreview').textContent, /не більше 100 Bitc/);
+  assert.match(elements.get('sellPreview').textContent, /не більше 20 Bitc/);
   await api.sellCurrency('bitc');
   assert.equal(server.calls.filter((call) => call.name === 'gameAction').length, 0);
   elements.get('sellAmount').value = '10';
@@ -913,9 +913,9 @@ test('Bitc sale: at most 100 per sale; "all" asks the server for up to 100', asy
   await api.sellCurrency('bitc', true);
   const sent = server.calls.find((call) => call.name === 'gameAction');
   assert.deepEqual([sent.data.type, sent.data.payload.currency, sent.data.payload.all], ['sellCurrency', 'bitc', true]);
-  assert.equal(server.state.bitc, 50);
-  assert.equal(server.market.n, 100);
-  assert.ok(api.getState().cash > 100 * 600);
+  assert.equal(server.state.bitc, 130);
+  assert.equal(server.market.n, 20);
+  assert.ok(api.getState().cash > 20 * 600);
 });
 
 test('the Bitc rate comes with every heartbeat and feeds the Bitc stat', async () => {

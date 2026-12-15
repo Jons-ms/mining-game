@@ -30,7 +30,7 @@ const CURVE = {
 };
 const DISPLAY_MIN = 600;
 const DISPLAY_MAX = 1400;
-const MAX_SELL = 100; // Bitc per sale
+const MAX_SELL = 20; // Bitc per sale
 const PODIUM_RATE = (DISPLAY_MIN + DISPLAY_MAX) / 2; // the Podium counts Bitc at this fixed rate
 const NOISE = {
   slow: { sigma: 0.025, halfLifeMin: 360 },

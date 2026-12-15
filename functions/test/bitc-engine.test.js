@@ -104,17 +104,17 @@ test("any action with the market counts the unsettled mining in S first", () => 
   assert.equal(bitc.market.s, 13);
 });
 
-test("sale: along the curve, at most 100 per sale ('all' sells up to 100), 20 % withheld during a debt", () => {
+test("sale: along the curve, at most 20 per sale ('all' sells up to 20), 20 % withheld during a debt", () => {
   const state = richPlayer({ hasThirdField: true, bitc: 250, bitcUnsettled: 50, cash: 0 });
   const bitc = market({ s: 200, rate: 40 });
-  assert.throws(() => run(state, "sellCurrency", { currency: "bitc", amount: 100.01 }, T0, market({ s: 200 })), /не більше 100 Bitc/);
-  const expected = M.sell({ ...bitc.market, s: 250 }, 100);
+  assert.throws(() => run(state, "sellCurrency", { currency: "bitc", amount: 20.01 }, T0, market({ s: 200 })), /не більше 20 Bitc/);
+  const expected = M.sell({ ...bitc.market, s: 250 }, 20);
   const after = run(state, "sellCurrency", { currency: "bitc", all: true }, T0, bitc);
-  assert.equal(after.bitc, 150);
+  assert.equal(after.bitc, 230);
   assert.equal(after.cash, E.roundCash(expected.gross));
-  assert.equal(bitc.market.s, 150, "200 + 50 unsettled - 100 sold");
-  assert.equal(bitc.market.n, 100);
-  assert.ok(after.cash < 100 * M.priceOf({ ...bitc.market, n: 0, s: 250 }), "the price falls during the sale");
+  assert.equal(bitc.market.s, 230, "200 + 50 unsettled - 20 sold");
+  assert.equal(bitc.market.n, 20);
+  assert.ok(after.cash < 20 * M.priceOf({ ...bitc.market, n: 0, s: 250 }), "the price falls during the sale");
 
   const indebted = richPlayer({ hasThirdField: true, bitc: 10, cash: 0 });
   indebted.electricity.debt = 5;

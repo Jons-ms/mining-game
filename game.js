@@ -15,7 +15,7 @@
   const THIRD_CELL_PRICE = 100000;
   const THIRD_SLOT_COUNT = 8;
   const BITC_FIELD = 2;
-  const BITC_MAX_SELL = 100; // Bitc per sale
+  const BITC_MAX_SELL = 20; // Bitc per sale
   const MIN_PRICE = 0.25;
   const MAX_PRICE = 7;
 

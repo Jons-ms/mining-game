@@ -663,5 +663,4 @@ body.electricity-open { overflow: hidden; }
 .chart-carousel-tabs button { min-height: 30px; padding: 4px 12px; border: 1px solid var(--border); border-radius: 999px; color: var(--muted); background: #101522; font-size: 12px; font-weight: 700; }
 .chart-carousel-tabs button.active { color: #081a15; background: var(--accent); border-color: var(--accent); }
 .chart-carousel-tabs button[data-chart-slide="1"].active { color: #2a1604; background: #f39a2c; border-color: #f39a2c; }
-.chart-swipe-hint { margin: 0 0 14px; }
 .bank-card-bitc { --c1: #5a2c06; --c2: #b8620f; --c3: #ffb347; --glow: rgba(214, 120, 20, .5); --s1: rgba(255, 200, 120, .5); --s2: rgba(255, 170, 80, .45); --s3: rgba(255, 225, 170, .3); }
