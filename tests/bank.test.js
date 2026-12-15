@@ -47,6 +47,7 @@ function makeDb(seed = {}, options = {}) {
           const ref = { path: `${name}/${id}` };
           ref.get = async () => {
             if (options.failGet) throw new Error('permission-denied');
+            if (options.denied && options.denied.test(ref.path)) throw new Error('permission-denied');
             const data = documents[ref.path];
             return { exists: data !== undefined, data: () => data };
           };
@@ -313,4 +314,13 @@ test('the Bitc card: hidden until the server offers Bitc, then locked until Bitc
   bank.setBalances({ cash: 490, cryp: 0, blue: 0, bitc: 25, bitcAvailable: true, bitcUnlocked: true });
   assert.ok(texts(bitcCard()).some((text) => text.includes('Придбати за ' + Bank.formatBalance('bitc', 20))));
   assert.ok(Bank.currencyById('bitc').prefix === '9004');
+});
+
+test('old firestore.rules that refuse the Bitc account never break the other cards (page published before the rules)', async () => {
+  const db = makeDb({}, { denied: /_bitc$/ });
+  const { bank } = startBank(db);
+  bank.setBalances({ cash: 490, cryp: 0, blue: 0 });
+  await flush();
+  assert.equal(bank._state().status, 'ready');
+  assert.equal(await bank.openAccount('uah'), true);
 });

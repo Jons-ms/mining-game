@@ -213,9 +213,13 @@
       message = "";
       render();
       try {
-        const snapshots = await Promise.all(CURRENCIES.map((currency) => (
-          db.collection(COLLECTION_ACCOUNTS).doc(accountDocId(uid, currency.id)).get()
-        )));
+        // The Bitc account is read on its own terms: until the new firestore.rules are published (the page is published
+        // when the pull request is merged, the rules right after), reading it is refused, and that must never break the
+        // other cards. A refused Bitc read counts as "no Bitc card".
+        const snapshots = await Promise.all(CURRENCIES.map((currency) => {
+          const read = db.collection(COLLECTION_ACCOUNTS).doc(accountDocId(uid, currency.id)).get();
+          return currency.needsBitc ? read.catch(() => ({ exists: false })) : read;
+        }));
         if (mySession !== session) return;
         accounts = {};
         snapshots.forEach((snapshot, index) => {
