@@ -56,7 +56,7 @@ test("the snapshot ranks only migrated players with the current rates and writes
 test("missing rate documents fall back to the start rates instead of failing", async () => {
   const db = fakeDb({ players: [{ id: "a", data: { playerName: "Alpha", cash: 0, cryp: 4, blue: 0 } }] });
   await buildPodiumSnapshot(db, { serverTimestamp: () => 0 });
-  assert.deepEqual(db.writes[0].value.rates, { cryp: 0.25, blue: 4.25 });
+  assert.deepEqual(db.writes[0].value.rates, { cryp: 0.25, blue: 4.25, bitc: 1000 });
   assert.equal(db.writes[0].value.entries[0].totalCapital, 1);
 });
 
@@ -67,6 +67,6 @@ test("the combined rate document market/rates is used when it exists (and the ol
     combined: { cryp: { price: 2, lastPriceAt: 1 }, blue: { price: 10, lastPriceAt: 1 } }
   });
   await buildPodiumSnapshot(db, { serverTimestamp: () => 0 });
-  assert.deepEqual(db.writes[0].value.rates, { cryp: 2, blue: 10 });
+  assert.deepEqual(db.writes[0].value.rates, { cryp: 2, blue: 10, bitc: 1000 });
   assert.equal(db.writes[0].value.entries[0].totalCapital, 18);
 });

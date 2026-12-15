@@ -5,14 +5,22 @@
  * changing them everywhere and getting the owner's approval.
  */
 
+const bitcMarket = require("./bitc-market.js");
+
 const SLOT_COUNT = 16;
 const FIELD_PRICE = 5000;
 const FIELD_CELL_PRICE = 10000;
 const INITIAL_EXTRA_UNLOCKED = 8;
+// Third field (Bitc): bought after every cell of the extra field is open; 8 cells, all closed at first.
+// Bitc cards go only on this field; any other card may go there too.
+const THIRD_FIELD_PRICE = 300000;
+const THIRD_CELL_PRICE = 100000;
+const THIRD_SLOT_COUNT = 8;
+const BITC_FIELD = 2;
 const START_CASH = 490;
 const SELL_BACK_RATE = 0.5;
 const MIN_SELL_AMOUNT = 0.000001;
-const SELL_TOLERANCE_DIGITS = { cryp: 3, blue: 4 }; // balances are shown rounded on screen
+const SELL_TOLERANCE_DIGITS = { cryp: 3, blue: 4, bitc: 4 }; // balances are shown rounded on screen
 const MAX_RECENT_OPS = 30;
 // Mining: the client sends a heartbeat every 60 s while the game is open. Background mining is capped at
 // MAX_CREDIT_MS (the owner's rule): if the player was away 20 s, 20 s are credited; 50 s, 50 s; 5 minutes or
@@ -27,7 +35,8 @@ const MIN_HEARTBEAT_GAP_MS = 15000; // faster heartbeats are ignored (protects t
 // closes into a bill of kWh x ELECTRICITY_PRICE UAH. The player has PAY_WINDOW_MS to pay it; then the unpaid rest becomes
 // debt. With auto-pay on, the bill is paid at once from the UAH balance; if that is short, the card gives all it has and
 // the rest becomes debt at once.
-// From DEBT_CAP of debt Blue cards stop mining (and consuming) until the debt is paid below the cap.
+// Bitc cards consume power in the same way. From DEBT_CAP of debt Blue and Bitc cards stop mining (and consuming) until
+// the debt is paid below the cap.
 // Prepayment (owner's rules 19-27): the player tops up an electricity balance (`prepaid`, UAH) from the UAH card; a top-up
 // first pays the debt and the unpaid bills, the rest stays prepaid. A new bill is taken from `prepaid` first. If it does
 // not cover the bill: with auto-pay the rest comes from the UAH card, as much as it holds, and what is still missing
@@ -51,8 +60,13 @@ const GPU_TYPES = [
   { id: "rtx4090", name: "RTX 4090", icon: "▰", price: 1200, rate: 0.15, currency: "cryp", kw: 0 },
   { id: "blue-rtx4060", name: "RTX 4060", icon: "▰", price: 2400, rate: 0.015, currency: "blue", kw: 10 },
   { id: "blue-rtx3070", name: "RTX 3070", icon: "▰", price: 10000, rate: 0.06, currency: "blue", kw: 36 },
-  { id: "blue-rtx4070", name: "RTX 4070", icon: "▰", price: 15000, rate: 0.08, currency: "blue", kw: 44 }
+  { id: "blue-rtx4070", name: "RTX 4070", icon: "▰", price: 15000, rate: 0.08, currency: "blue", kw: 44 },
+  // Bitc: rate per second like the others (4, 5 and 6 Bitc per hour).
+  { id: "bitc-1", name: "Bitc I", icon: "▰", price: 40000, rate: 4 / 3600, currency: "bitc", kw: 60 },
+  { id: "bitc-2", name: "Bitc II", icon: "▰", price: 70000, rate: 5 / 3600, currency: "bitc", kw: 75 },
+  { id: "bitc-3", name: "Bitc III", icon: "▰", price: 110000, rate: 6 / 3600, currency: "bitc", kw: 90 }
 ];
+const CURRENCY_IDS = ["cryp", "blue", "bitc"];
 
 class GameError extends Error {
   constructor(code, message) {
@@ -87,6 +101,12 @@ function newState(now = 0) {
     hasExtraField: false,
     extraSlots: Array(SLOT_COUNT).fill(null),
     extraUnlockedSlots: Array.from({ length: SLOT_COUNT }, (_, index) => index < INITIAL_EXTRA_UNLOCKED),
+    bitc: 0,
+    // Mined Bitc not yet counted in the shared S of market/bitc (moved there on events, never on a heartbeat).
+    bitcUnsettled: 0,
+    hasThirdField: false,
+    thirdSlots: Array(THIRD_SLOT_COUNT).fill(null),
+    thirdUnlockedSlots: Array(THIRD_SLOT_COUNT).fill(false),
     lastMiningAt: now,
     recentOps: [],
     electricity: newElectricity(now)
@@ -150,7 +170,7 @@ function normalizeGpu(gpu) {
     name: String(gpu.name || known?.name || gpu.id),
     icon: String(gpu.icon || known?.icon || "▰"),
     rate: finiteNonNegative(gpu.rate ?? known?.rate),
-    currency: known?.currency || (gpu.currency === "blue" ? "blue" : "cryp"),
+    currency: known?.currency || (CURRENCY_IDS.includes(gpu.currency) ? gpu.currency : "cryp"),
     cost: Number.isFinite(stored) && stored > 0 ? stored : (known?.price ?? 0)
   };
 }
@@ -158,7 +178,7 @@ function normalizeGpu(gpu) {
 function normalizeState(saved, now = 0) {
   const base = newState(now);
   const source = saved && typeof saved === "object" ? saved : {};
-  const slotsOf = (list) => Array.from({ length: SLOT_COUNT }, (_, index) => normalizeGpu(Array.isArray(list) ? list[index] : null));
+  const slotsOf = (list, count = SLOT_COUNT) => Array.from({ length: count }, (_, index) => normalizeGpu(Array.isArray(list) ? list[index] : null));
   const unlocks = Array.isArray(source.extraUnlockedSlots) && source.extraUnlockedSlots.length ? source.extraUnlockedSlots : null;
   return {
     playerName: String(source.playerName || base.playerName).trim().slice(0, 20) || base.playerName,
@@ -170,6 +190,11 @@ function normalizeState(saved, now = 0) {
     hasExtraField: source.hasExtraField === true,
     extraSlots: slotsOf(source.extraSlots),
     extraUnlockedSlots: Array.from({ length: SLOT_COUNT }, (_, index) => unlocks ? unlocks[index] === true : index < INITIAL_EXTRA_UNLOCKED),
+    bitc: roundCoin(finiteNonNegative(source.bitc)),
+    bitcUnsettled: roundCoin(finiteNonNegative(source.bitcUnsettled)),
+    hasThirdField: source.hasThirdField === true,
+    thirdSlots: slotsOf(source.thirdSlots, THIRD_SLOT_COUNT),
+    thirdUnlockedSlots: Array.from({ length: THIRD_SLOT_COUNT }, (_, index) => Array.isArray(source.thirdUnlockedSlots) && source.thirdUnlockedSlots[index] === true),
     lastMiningAt: Number.isFinite(Number(source.lastMiningAt)) ? Number(source.lastMiningAt) : now,
     recentOps: Array.isArray(source.recentOps) ? source.recentOps.map(String).slice(-MAX_RECENT_OPS) : [],
     electricity: normalizeElectricity(source.electricity, now)
@@ -177,7 +202,21 @@ function normalizeState(saved, now = 0) {
 }
 
 function installedGpus(state) {
-  return state.slots.concat(state.hasExtraField ? state.extraSlots : []).filter(Boolean);
+  return state.slots
+    .concat(state.hasExtraField ? state.extraSlots : [])
+    .concat(state.hasThirdField && Array.isArray(state.thirdSlots) ? state.thirdSlots : [])
+    .filter(Boolean);
+}
+
+// Bitc opens when every cell of the extra field is open and the third field is bought.
+function bitcUnlocked(state) {
+  return state.hasExtraField === true && state.hasThirdField === true
+    && Array.isArray(state.extraUnlockedSlots) && state.extraUnlockedSlots.every(Boolean);
+}
+
+// Nominal Bitc per hour of the Bitc cards on the field (the player's part of D in market/bitc).
+function bitcRatePerHour(state) {
+  return installedGpus(state).reduce((sum, gpu) => sum + (gpu.currency === "bitc" ? (gpuType(gpu.id)?.rate ?? gpu.rate ?? 0) : 0), 0) * 3600;
 }
 
 function totalRate(state, currency) {
@@ -189,7 +228,7 @@ function totalPowerKw(state) {
   return installedGpus(state).reduce((sum, gpu) => sum + (gpuType(gpu.id)?.kw || 0), 0);
 }
 
-// Blue cards stop (no mining, no consumption) while the electricity debt is at or above the cap.
+// Blue and Bitc cards stop (no mining, no consumption) while the electricity debt is at or above the cap.
 function blueStopped(state) {
   return Boolean(state.electricity) && state.electricity.debt >= DEBT_CAP;
 }
@@ -274,14 +313,16 @@ function settleMining(state, nowMs) {
   const last = Number(state.lastMiningAt) || 0;
   const gapMs = nowMs - last;
   const result = { ...state, lastMiningAt: nowMs, electricity: JSON.parse(JSON.stringify(state.electricity || newElectricity(last || nowMs))) };
-  const credited = { cryp: 0, blue: 0 };
+  const credited = { cryp: 0, blue: 0, bitc: 0 };
   if (last > 0 && gapMs > 0) {
     const creditEnd = last + Math.min(gapMs, MAX_CREDIT_MS);
     const crypRate = totalRate(state, "cryp");
     const blueRate = totalRate(state, "blue");
+    const bitcRate = totalRate(state, "bitc");
     const powerKw = totalPowerKw(state);
     let crypMined = 0;
     let blueMined = 0;
+    let bitcMined = 0;
     let cursor = last;
     while (cursor < creditEnd) {
       advanceElectricity(result, cursor);
@@ -290,6 +331,7 @@ function settleMining(state, nowMs) {
       crypMined += crypRate * seconds;
       if (!blueStopped(result)) {
         blueMined += blueRate * seconds;
+        bitcMined += bitcRate * seconds;
         // Kept as an exact integer (kW x ms), so minute-by-minute heartbeats add up to exact kWh.
         const meteredMs = Math.max(0, pieceEnd - Math.max(cursor, result.electricity.since));
         result.electricity.meterKwMs += Math.round(powerKw * meteredMs);
@@ -300,12 +342,19 @@ function settleMining(state, nowMs) {
     credited.blue = roundCoin(blueMined);
     result.cryp = roundCoin(state.cryp + credited.cryp);
     result.blue = roundCoin(state.blue + credited.blue);
+    credited.bitc = roundCoin(bitcMined);
+    result.bitc = roundCoin((state.bitc || 0) + credited.bitc);
+    result.bitcUnsettled = roundCoin((state.bitcUnsettled || 0) + credited.bitc);
   }
   if (nowMs > 0) advanceElectricity(result, nowMs);
   return { state: result, credited, gapMs };
 }
 
 function fieldSlots(state, field) {
+  if (field === BITC_FIELD) {
+    if (!state.hasThirdField) throw new GameError("failed-precondition", "Третє поле ще не придбано.");
+    return state.thirdSlots;
+  }
   if (field === 1) {
     if (!state.hasExtraField) throw new GameError("failed-precondition", "Додаткове поле ще не придбано.");
     return state.extraSlots;
@@ -314,9 +363,9 @@ function fieldSlots(state, field) {
   throw new GameError("invalid-argument", "Невідоме поле ферми.");
 }
 
-function slotIndexOf(value) {
+function slotIndexOf(value, count = SLOT_COUNT) {
   const index = Number(value);
-  if (!Number.isInteger(index) || index < 0 || index >= SLOT_COUNT) throw new GameError("invalid-argument", "Невірна клітинка.");
+  if (!Number.isInteger(index) || index < 0 || index >= count) throw new GameError("invalid-argument", "Невірна клітинка.");
   return index;
 }
 
@@ -348,6 +397,32 @@ function resolveSellAmount(amount, balance, digits) {
   return result;
 }
 
+/*
+ * Sale of Bitc (owner's rules): at most MAX_SELL per sale ("all" sells up to that), no fee except the 20 % electricity
+ * debt penalty, the revenue is the integral along the shared curve (lib/bitc-market.js). `ctx.bitc.market` is the
+ * shared market moved to now, with the player's unsettled mining already counted in S; it is replaced by the market
+ * after the sale (N += q, S -= q).
+ */
+function sellBitc(state, payload, ctx) {
+  if (!ctx.bitc || !ctx.bitc.market) throw new GameError("unavailable", "Курс Bitc ще не завантажився.");
+  const max = bitcMarket.MAX_SELL;
+  const requested = payload.all === true ? Math.min(state.bitc, max) : Number(payload.amount);
+  if (Number.isFinite(requested) && requested > max + 1e-9) {
+    throw new GameError("invalid-argument", `За один продаж — не більше ${max} Bitc.`);
+  }
+  const amount = resolveSellAmount(requested, state.bitc, SELL_TOLERANCE_DIGITS.bitc);
+  const sale = bitcMarket.sell(ctx.bitc.market, amount);
+  const gross = roundCash(sale.gross);
+  const fee = hasDebt(state) ? roundCash(gross * DEBT_EXCHANGE_FEE_RATE) : 0;
+  if (fee > 0 && payload.debtFeeShown === false) {
+    throw new GameError("aborted", "З'явився борг за електроенергію: біржа утримує 20%. Перевір суму й продай ще раз.");
+  }
+  state.bitc = roundCoin(Math.max(0, state.bitc - amount));
+  state.cash = roundCash(state.cash + gross - fee);
+  ctx.bitc.market = sale.market;
+  ctx.bitc.sale = { amount, gross, fee };
+}
+
 const ACTIONS = {
   buyGpu(state, payload, ctx) {
     const type = gpuType(payload.gpuId);
@@ -355,6 +430,9 @@ const ACTIONS = {
     // Blue unlocks with the extra field. Blue cards a player already owns keep working.
     if (type.currency === "blue" && !state.hasExtraField) {
       throw new GameError("failed-precondition", "Відеокарти Blue відкриваються після купівлі другого поля.");
+    }
+    if (type.currency === "bitc" && !bitcUnlocked(state)) {
+      throw new GameError("failed-precondition", "Відеокарти Bitc відкриваються після відкриття всіх клітинок другого поля й купівлі третього поля.");
     }
     if (state.cash < type.price) throw new GameError("failed-precondition", "Недостатньо гривень для цієї відеокарти.");
     state.cash = roundCash(state.cash - type.price);
@@ -365,7 +443,7 @@ const ACTIONS = {
   },
   removeGpu(state, payload, ctx) {
     const slots = fieldSlots(state, Number(payload.field) || 0);
-    const index = slotIndexOf(payload.index);
+    const index = slotIndexOf(payload.index, slots.length);
     const gpu = slots[index];
     if (!gpu) throw new GameError("failed-precondition", "У цій клітинці немає відеокарти.");
     state.inventory.push(toInventoryItem(gpu, ctx.nowMs, ctx.random));
@@ -374,16 +452,20 @@ const ACTIONS = {
   installGpu(state, payload) {
     const field = Number(payload.field) || 0;
     const slots = fieldSlots(state, field);
-    const index = slotIndexOf(payload.index);
+    const index = slotIndexOf(payload.index, slots.length);
     if (field === 1 && !state.extraUnlockedSlots[index]) throw new GameError("failed-precondition", "Ця клітинка ще заблокована.");
+    if (field === BITC_FIELD && !state.thirdUnlockedSlots[index]) throw new GameError("failed-precondition", "Ця клітинка ще заблокована.");
     if (slots[index]) throw new GameError("failed-precondition", "Клітинка зайнята.");
     const inventoryIndex = state.inventory.findIndex((gpu) => gpu.inventoryId === payload.inventoryId);
     if (inventoryIndex < 0) throw new GameError("not-found", "Цієї відеокарти немає в інвентарі.");
+    if (state.inventory[inventoryIndex].currency === "bitc" && field !== BITC_FIELD) {
+      throw new GameError("failed-precondition", "Відеокарти Bitc ставляться лише на третє поле.");
+    }
     slots[index] = toSlotItem(state.inventory.splice(inventoryIndex, 1)[0]);
   },
   sellGpu(state, payload) {
     const slots = fieldSlots(state, Number(payload.field) || 0);
-    const index = slotIndexOf(payload.index);
+    const index = slotIndexOf(payload.index, slots.length);
     const gpu = slots[index];
     if (!gpu) throw new GameError("failed-precondition", "У цій клітинці немає відеокарти.");
     const originalCost = Number(gpu.cost) || (gpuType(gpu.id)?.price ?? 0);
@@ -391,8 +473,9 @@ const ACTIONS = {
     slots[index] = null;
   },
   sellCurrency(state, payload, ctx) {
-    const currency = payload.currency === "blue" ? "blue" : (payload.currency === "cryp" ? "cryp" : null);
+    const currency = CURRENCY_IDS.includes(payload.currency) ? payload.currency : null;
     if (!currency) throw new GameError("invalid-argument", "Невідома валюта.");
+    if (currency === "bitc") return sellBitc(state, payload, ctx);
     const price = Number(ctx.rates && ctx.rates[currency]);
     if (!Number.isFinite(price) || price <= 0) throw new GameError("unavailable", "Спільний курс ще не завантажився.");
     // "all" sells the whole server-side balance, so the browser's animated counter can never cause a mismatch.
@@ -414,6 +497,22 @@ const ACTIONS = {
     if (state.cash < FIELD_PRICE) throw new GameError("failed-precondition", "Недостатньо гривень для нового поля.");
     state.cash = roundCash(state.cash - FIELD_PRICE);
     state.hasExtraField = true;
+  },
+  buyThirdField(state) {
+    if (state.hasThirdField) throw new GameError("failed-precondition", "Третє поле вже придбано.");
+    if (!state.hasExtraField || !state.extraUnlockedSlots.every(Boolean)) {
+      throw new GameError("failed-precondition", "Спершу відкрий усі клітинки другого поля.");
+    }
+    if (state.cash < THIRD_FIELD_PRICE) throw new GameError("failed-precondition", "Недостатньо гривень для третього поля.");
+    state.cash = roundCash(state.cash - THIRD_FIELD_PRICE);
+    state.hasThirdField = true;
+  },
+  buyThirdCell(state, payload) {
+    const index = slotIndexOf(payload.index, THIRD_SLOT_COUNT);
+    if (!state.hasThirdField || state.thirdUnlockedSlots[index]) throw new GameError("failed-precondition", "Цю клітинку не можна придбати.");
+    if (state.cash < THIRD_CELL_PRICE) throw new GameError("failed-precondition", "Недостатньо гривень для клітинки.");
+    state.cash = roundCash(state.cash - THIRD_CELL_PRICE);
+    state.thirdUnlockedSlots[index] = true;
   },
   buyExtraCell(state, payload) {
     const index = slotIndexOf(payload.index);
@@ -496,7 +595,22 @@ function applyAction(state, action, ctx) {
 
   const settled = settleMining(state, ctx.nowMs).state;
   const next = JSON.parse(JSON.stringify(settled));
-  handler(next, action.payload || {}, ctx);
+  // Bitc: with the shared market (ctx.bitc.market, moved to now) the player's unsettled mining goes into S first, and
+  // a change of the installed Bitc cards changes D. Nothing is touched in ctx when the action fails.
+  let bitc = null;
+  if (ctx.bitc && ctx.bitc.market) {
+    bitc = { market: { ...ctx.bitc.market, s: ctx.bitc.market.s + (next.bitcUnsettled || 0) } };
+    next.bitcUnsettled = 0;
+  }
+  const rateBefore = bitcRatePerHour(next);
+  handler(next, action.payload || {}, { ...ctx, bitc });
+  const rateChange = bitcRatePerHour(next) - rateBefore;
+  if (Math.abs(rateChange) > 1e-9 && !bitc) throw new GameError("unavailable", "Курс Bitc ще не завантажився. Спробуй ще раз.");
+  if (bitc) {
+    bitc.market.rate = Math.max(0, bitc.market.rate + rateChange);
+    ctx.bitc.market = bitc.market;
+    if (bitc.sale) ctx.bitc.sale = bitc.sale;
+  }
   next.recentOps = state.recentOps.concat(opId).slice(-MAX_RECENT_OPS);
   return { state: next, duplicate: false };
 }
@@ -506,19 +620,27 @@ function applyAction(state, action, ctx) {
 // auto-paid or turned into debt (e.g. the last hour's bill after every card was taken off the field).
 function applyHeartbeat(state, nowMs) {
   const gapMs = nowMs - (Number(state.lastMiningAt) || 0);
-  if (gapMs >= 0 && gapMs < MIN_HEARTBEAT_GAP_MS) return { state, changed: false, credited: { cryp: 0, blue: 0 } };
+  if (gapMs >= 0 && gapMs < MIN_HEARTBEAT_GAP_MS) return { state, changed: false, credited: { cryp: 0, blue: 0, bitc: 0 } };
   const settled = settleMining(state, nowMs);
-  const earns = totalRate(state, "cryp") > 0 || totalRate(state, "blue") > 0;
+  const earns = CURRENCY_IDS.some((currency) => totalRate(state, currency) > 0);
   const billsOf = (s) => JSON.stringify([s.electricity && s.electricity.bills, s.electricity && s.electricity.debt, s.electricity && s.electricity.prepaid, s.cash]);
   if (!earns && billsOf(settled.state) === billsOf(state)) return { state, changed: false, credited: settled.credited };
   return { state: settled.state, changed: true, credited: settled.credited };
 }
 
+// Bitc counts at a fixed rate on the Podium: (600 + 1400) / 2 = 1000 UAH (owner's rule), not at the market rate.
 function capitalOf(state, rates) {
-  return roundCash(state.cash + state.cryp * rates.cryp + state.blue * rates.blue);
+  return roundCash(state.cash + state.cryp * rates.cryp + state.blue * rates.blue + finiteNonNegative(state.bitc) * bitcMarket.PODIUM_RATE);
 }
 
-// Podium snapshot: top 10 by cash + CRYP x rate + Blue x rate. Ties: nickname, then id (stable).
+// The shared Bitc market must be read for this player: they may hold or mine Bitc, or the action sells Bitc.
+function needsBitcMarket(state, action) {
+  const payload = (action && action.payload) || {};
+  return state.hasThirdField === true || finiteNonNegative(state.bitc) > 0 || finiteNonNegative(state.bitcUnsettled) > 0
+    || (action && action.type === "sellCurrency" && payload.currency === "bitc");
+}
+
+// Podium snapshot: top 10 by cash + CRYP x rate + Blue x rate + Bitc x 1000. Ties: nickname, then id (stable).
 // `deposits` (optional): uid -> { cash, cryp, blue }, the body of the player's CRYP BANK deposits not yet claimed, added to
 // the capital of each currency (docs/BANK_DEPOSITS.md, section 5). The ₴ column stays the player's own cash balance.
 function buildPodium(players, rates, limit = 10, deposits = {}) {
@@ -531,7 +653,8 @@ function buildPodium(players, rates, limit = 10, deposits = {}) {
       totalCapital: capitalOf({
         cash: finiteNonNegative(state.cash) + finiteNonNegative(held.cash),
         cryp: finiteNonNegative(state.cryp) + finiteNonNegative(held.cryp),
-        blue: finiteNonNegative(state.blue) + finiteNonNegative(held.blue)
+        blue: finiteNonNegative(state.blue) + finiteNonNegative(held.blue),
+        bitc: finiteNonNegative(state.bitc)
       }, rates)
     };
   });
@@ -541,10 +664,10 @@ function buildPodium(players, rates, limit = 10, deposits = {}) {
 }
 
 module.exports = {
-  SLOT_COUNT, FIELD_PRICE, FIELD_CELL_PRICE, START_CASH, HEARTBEAT_INTERVAL_MS, MAX_CREDIT_MS, MIN_HEARTBEAT_GAP_MS,
+  SLOT_COUNT, FIELD_PRICE, FIELD_CELL_PRICE, THIRD_FIELD_PRICE, THIRD_CELL_PRICE, THIRD_SLOT_COUNT, BITC_FIELD, START_CASH, HEARTBEAT_INTERVAL_MS, MAX_CREDIT_MS, MIN_HEARTBEAT_GAP_MS,
   ELECTRICITY_PRICE, DEBT_CAP, DEBT_EXCHANGE_FEE_RATE, HOUR_MS, PAY_WINDOW_MS, MAX_BILLS,
   ACTION_TYPES: Object.keys(ACTIONS),
-  GPU_TYPES, GameError, newState, normalizeState, normalizeGpu, totalRate, totalPowerKw, blueStopped, hasDebt, hourStart,
+  GPU_TYPES, CURRENCY_IDS, GameError, newState, bitcUnlocked, bitcRatePerHour, needsBitcMarket, installedGpus, normalizeState, normalizeGpu, totalRate, totalPowerKw, blueStopped, hasDebt, hourStart,
   advanceElectricity, kwhOf, electricityOwed, settleMining, applyAction, applyHeartbeat,
   buildPodium, capitalOf, round, roundCash, roundCoin
 };

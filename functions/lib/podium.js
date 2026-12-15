@@ -2,6 +2,7 @@
 /* Podium snapshot shared by the hourly Cloud Function and the migration script (db is passed in, so no SDK is loaded here). */
 const engine = require("./engine.js");
 const deposits = require("./deposits.js");
+const bitcMarket = require("./bitc-market.js");
 
 // The rate of each currency at the moment of the snapshot: market/rates (both currencies in one document); until that
 // exists, the old per-currency documents; a missing rate counts at its minimum.
@@ -14,7 +15,8 @@ async function readPrices(db) {
     return legacy.exists ? Number(legacy.data().price) : fallback;
   };
   const [cryp, blue] = await Promise.all([price("cryp", "exchangeRate", 0.25), price("blue", "blueExchangeRate", 4.25)]);
-  return { cryp, blue };
+  // Bitc counts at a fixed (600 + 1400) / 2 on the Podium, whatever its market rate.
+  return { cryp, blue, bitc: bitcMarket.PODIUM_RATE };
 }
 
 // The body of every unclaimed CRYP BANK deposit, per player (bankDeposits/{uid}; one document per player who ever had one).

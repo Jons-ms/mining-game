@@ -2,11 +2,15 @@
 /* CRYP BANK card numbers, generated on the server so a player can never pick or forge a number. */
 const crypto = require("node:crypto");
 
-const CURRENCIES = { uah: "9001", cryp: "9002", blue: "9003" };
+const CURRENCIES = { uah: "9001", cryp: "9002", blue: "9003", bitc: "9004" };
 
-// A new player has only the UAH card. The CRYP and Blue cards are bought: the price is taken from the player's own
+// A new player has only the UAH card. The CRYP, Blue and Bitc cards are bought: the price is taken from the player's own
 // balance in that currency, in the same transaction that opens the account (openBankAccount).
-const CARD_PRICES = { cryp: { balanceKey: "cryp", amount: 10000 }, blue: { balanceKey: "blue", amount: 1000 } };
+const CARD_PRICES = {
+  cryp: { balanceKey: "cryp", amount: 10000 },
+  blue: { balanceKey: "blue", amount: 1000 },
+  bitc: { balanceKey: "bitc", amount: 20 } // these 20 Bitc leave the game (S -= 20 in market/bitc)
+};
 
 function luhnCheckDigit(payload) {
   let sum = 0;

@@ -6,7 +6,8 @@ const RULES = {
   // hard: the daily limit cannot be exceeded. Otherwise the part above the limit pays the fee, which leaves the game.
   uah: { balanceKey: "cash", digits: 2, dailyLimit: 50000, hard: false, label: "₴" },
   cryp: { balanceKey: "cryp", digits: 6, dailyLimit: 10000, hard: true, label: "CRYP" },
-  blue: { balanceKey: "blue", digits: 6, dailyLimit: 1000, hard: true, label: "Blue" }
+  blue: { balanceKey: "blue", digits: 6, dailyLimit: 1000, hard: true, label: "Blue" },
+  bitc: { balanceKey: "bitc", digits: 6, dailyLimit: 20, hard: true, label: "Bitc" }
 };
 const FEE_RATE = 0.05;
 // While the sender has an electricity debt: this fee instead of the usual one, on any amount in every currency.
