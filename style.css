@@ -339,7 +339,16 @@ footer { color: #69758b; font-size: 10px; margin-top: 22px; justify-content: fle
 /* CRYP BANK (beta): holographic gradient cards */
 .bank-subtitle { margin: 4px 0 8px; font-size: 15px; color: var(--muted); }
 .bank-note { margin-top: 12px; }
-.bank-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 16px; margin: 12px 0; }
+/* computer: every card sits in one row; the row is swiped with the mouse (drag), a touchpad or Shift + wheel */
+.bank-cards {
+  display: flex; gap: 16px; margin: 4px -14px 0; padding: 10px 14px 30px;
+  overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; scroll-padding: 0 14px;
+  overscroll-behavior-x: contain; scrollbar-width: none; cursor: grab;
+}
+.bank-cards::-webkit-scrollbar { display: none; }
+.bank-cards > .bank-card { flex: 0 0 340px; width: 340px; scroll-snap-align: start; }
+.bank-cards.dragging { cursor: grabbing; scroll-snap-type: none; user-select: none; }
+.bank-cards.dragging > .bank-card { pointer-events: none; }
 
 .bank-card {
   --c1: #0b3a8f; --c2: #2a7de1; --c3: #ffd23f; --glow: rgba(42, 125, 225, .45);
@@ -394,13 +403,8 @@ footer { color: #69758b; font-size: 10px; margin-top: 22px; justify-content: fle
 
 /* phone: cards sit in one row and are swiped left/right; the next card peeks out to show it can be swiped */
 @media (max-width: 760px) {
-  .bank-cards {
-    display: flex; gap: 12px; margin: 4px -14px -8px; padding: 10px 14px 34px;
-    overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; scroll-padding: 0 14px;
-    overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch; scrollbar-width: none;
-  }
-  .bank-cards::-webkit-scrollbar { display: none; }
-  .bank-card { flex: 0 0 86%; max-width: 340px; scroll-snap-align: center; scroll-snap-stop: always; }
+  .bank-cards { gap: 12px; margin: 4px -14px -8px; padding: 10px 14px 34px; -webkit-overflow-scrolling: touch; cursor: auto; }
+  .bank-cards > .bank-card { flex: 0 0 86%; width: auto; max-width: 340px; scroll-snap-align: center; scroll-snap-stop: always; }
   .bank-card-number { font-size: 15px; }
 }
 

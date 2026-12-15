@@ -198,8 +198,70 @@
       if (list.addEventListener && watching !== list) {
         watching = list;
         list.addEventListener("scroll", () => syncActions(list), { passive: true });
+        enableMouseSwipe(list);
       }
       syncActions(list);
+    }
+
+    // Computer: the card row is swiped by dragging it with the mouse (touch screens and touchpads scroll it natively).
+    // A drag that moved more than a few pixels does not count as a click on a card's button; on release the row
+    // settles on the nearest card.
+    function enableMouseSwipe(list) {
+      let drag = null;
+      let swallowClick = false;
+      list.addEventListener("pointerdown", (event) => {
+        if (event.pointerType !== "mouse" || event.button !== 0 || list.scrollWidth <= list.clientWidth) return;
+        drag = { id: event.pointerId, x: event.clientX, left: list.scrollLeft, moved: false };
+      });
+      list.addEventListener("pointermove", (event) => {
+        if (!drag || event.pointerId !== drag.id) return;
+        const shift = event.clientX - drag.x;
+        if (!drag.moved && Math.abs(shift) < 6) return;
+        if (!drag.moved) {
+          drag.moved = true;
+          list.classList.toggle("dragging", true);
+          if (list.setPointerCapture) list.setPointerCapture(drag.id);
+        }
+        list.scrollLeft = drag.left - shift;
+      });
+      const finish = (event) => {
+        if (!drag || event.pointerId !== drag.id) return;
+        const moved = drag.moved;
+        const direction = Math.sign(drag.left - list.scrollLeft);
+        drag = null;
+        if (!moved) return;
+        swallowClick = true;
+        setTimeout(() => { swallowClick = false; }, 0);
+        list.classList.toggle("dragging", false);
+        settle(list, direction);
+      };
+      list.addEventListener("pointerup", finish);
+      list.addEventListener("pointercancel", finish);
+      list.addEventListener("click", (event) => {
+        if (!swallowClick) return;
+        swallowClick = false;
+        event.preventDefault();
+        event.stopPropagation();
+      }, true);
+      list.addEventListener("dragstart", (event) => event.preventDefault());
+    }
+
+    // Scroll to the card whose left edge is nearest; a drag of a third of a card already moves on to the next one.
+    function settle(list, direction) {
+      const cards = Array.from(list.children);
+      if (!cards.length || !list.scrollTo) return;
+      const view = doc.defaultView;
+      const padding = parseFloat(view && view.getComputedStyle ? view.getComputedStyle(list).scrollPaddingLeft : "0") || 0;
+      const base = list.getBoundingClientRect().left + padding;
+      let best = null;
+      cards.forEach((card) => {
+        const offset = card.getBoundingClientRect().left - base;
+        const width = card.getBoundingClientRect().width || 1;
+        const score = Math.abs(offset - direction * width / 6);
+        if (!best || score < best.score) best = { score, target: list.scrollLeft + offset };
+      });
+      const max = list.scrollWidth - list.clientWidth;
+      list.scrollTo({ left: Math.max(0, Math.min(max, best.target)), behavior: "smooth" });
     }
 
     // The badge on the "Банк" button is shared: each part of the bank reports its own count.
