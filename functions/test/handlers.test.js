@@ -1245,15 +1245,15 @@ test("Bitc: a sale moves N and S in the same transaction as the player's balance
   const { db, exports: fns } = setup();
   await bitcPlayer(fns, db, "u1", { bitc: 150, bitcUnsettled: 150, cash: 0 });
   db.put("market/bitc", { n: 0, nAt: NOW, s: 0, rate: 4, noise: { minute: bitcMarketLib.minuteOf(NOW), slow: 0, fast: 0 } });
-  const sold = await fns.gameAction(as("u1", { type: "sellCurrency", payload: { currency: "bitc", amount: 100 }, opId: opId() }));
+  const sold = await fns.gameAction(as("u1", { type: "sellCurrency", payload: { currency: "bitc", amount: 20 }, opId: opId() }));
   const market = db.read("market/bitc");
-  assert.equal(sold.state.bitc, 50);
-  assert.ok(sold.state.cash > 100 * 600 && sold.state.cash < 100 * 1400);
-  assert.equal(market.n, 100);
-  assert.ok(Math.abs(market.s - 50) < 1e-9, "150 counted in, 100 sold");
+  assert.equal(sold.state.bitc, 130);
+  assert.ok(sold.state.cash > 20 * 600 && sold.state.cash < 20 * 1400);
+  assert.equal(market.n, 20);
+  assert.ok(Math.abs(market.s - 130) < 1e-9, "150 counted in, 20 sold");
   assert.equal(market.rate, 4, "the installed card is in D");
   assert.ok(sold.bitcRate.price >= 600);
-  await rejects(fns.gameAction(as("u1", { type: "sellCurrency", payload: { currency: "bitc", amount: 100 }, opId: opId() })), "failed-precondition");
+  await rejects(fns.gameAction(as("u1", { type: "sellCurrency", payload: { currency: "bitc", amount: 21 }, opId: opId() })), "invalid-argument");
   assert.ok(db.read("bitcMarket/key").secret, "the noise key exists only on the server");
 });
 
