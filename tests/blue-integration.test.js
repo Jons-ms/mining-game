@@ -839,7 +839,7 @@ test('Bitc stays hidden while the server sends no Bitc rate (Functions deployed 
   api.setRenderNoop();
   api.renderShop();
   assert.equal(shopGroups(elements).length, 2, 'no Bitc group');
-  assert.ok(!elements.get('shopList').children.some((child) => /Третє поле/.test(JSON.stringify(child.children.map((c) => c.children && c.children.map((x) => x.textContent))))));
+  assert.ok(!elements.get('shopList').children.some((child) => /Поле Bitc/.test(JSON.stringify(child.children.map((c) => c.children && c.children.map((x) => x.textContent))))));
   assert.equal(api.getBitcMarket().ready, false);
 });
 
@@ -850,7 +850,7 @@ test('Bitc in the shop: locked until the second field is fully open and the thir
   api.renderShop();
   const bitcGroup = () => shopGroups(elements)[2];
   assert.match(bitcGroup().children[0].textContent, /Bitc/);
-  assert.match(bitcGroup().children[1].textContent, /третє поле/);
+  assert.match(bitcGroup().children[1].textContent, /поле Bitc/);
   const firstCardButton = () => bitcGroup().children.find((child) => child.className === 'shop-item').children[2];
   assert.equal(firstCardButton().disabled, true);
 
@@ -878,7 +878,7 @@ test('Bitc cards install only on the third field; the farm switches over three f
   api.stepFarmField(1);
   api.stepFarmField(1);
   assert.equal(api.getActiveFarm(), 2);
-  assert.match(elements.get('farmFieldLabel').textContent, /Третє поле/);
+  assert.match(elements.get('farmFieldLabel').textContent, /Поле Bitc/);
   assert.equal(elements.get('farmGrid').children.length, 8);
   assert.match(elements.get('farmGrid').children[0].title, /100/);
   await api.purchaseThirdCell(0);
