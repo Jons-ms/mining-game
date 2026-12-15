@@ -928,3 +928,15 @@ test('the Bitc rate comes with every heartbeat and feeds the Bitc stat', async (
   api.applyServerState({ state: api.getState(), bitcRate: api.getBitcMarket() });
   assert.match(elements.get('bitcPriceValue').textContent, /₴/);
 });
+
+test('the Bitc rate from initPlayer survives the start of the market/rates subscription (no wait for a heartbeat)', async () => {
+  const { api } = createGame();
+  const { database } = makeDatabase();
+  api.setUID('test-user');
+  api.applyServerState({ state: api.newState(), bitcRate: { price: 1031.4, at: api.gameNow() } });
+  assert.equal(api.getBitcMarket().ready, true);
+  // The login flow subscribes to market/rates right after initPlayer; that used to reset the Bitc rate.
+  await api.startRatesSync(database, 'test-user');
+  assert.equal(api.getBitcMarket().ready, true, 'Bitc stays shown');
+  assert.equal(api.getBitcMarket().price, 1031.4);
+});

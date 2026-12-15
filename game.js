@@ -641,6 +641,12 @@
     marketState = { ...INITIAL_MARKET_STATE };
     blueMarketReady = false;
     blueMarketState = { ...INITIAL_BLUE_MARKET_STATE };
+  }
+
+  // The Bitc rate does not come from market/rates but with the server responses (initPlayer, heartbeat, actions), so it is
+  // reset only when the signed-in player changes. startRatesSync (which calls stopRatesSync) runs right after initPlayer
+  // has delivered the Bitc rate and must not hide Bitc again until the next heartbeat.
+  function resetBitcMarket() {
     bitcMarketReady = false;
     bitcMarketState = { price: 0, at: 0 };
     if (bitcChart) bitcChart.stop();
@@ -1792,6 +1798,7 @@
       const isStale = () => version !== authStateVersion || !user || currentUserUID !== user.uid;
 
       stopRatesSync();
+      resetBitcMarket();
       if (marketChart) marketChart.stop();
       stopPodiumSync();
       if (window.CrypBank) window.CrypBank.stop();
