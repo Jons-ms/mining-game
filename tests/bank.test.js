@@ -171,12 +171,12 @@ test('the CRYP and Blue cards are closed and show their price; the buy button ne
   const [uah, cryp, blue] = buttons();
   assert.equal(uah.textContent, 'Відкрити рахунок UAH');
   assert.equal(uah.disabled, false);
-  assert.equal(cryp.textContent, 'Придбати за ' + Bank.formatBalance('cryp', 10000));
+  assert.equal(cryp.textContent, 'Придбати за ' + Bank.formatPrice('cryp', 10000));
   assert.equal(cryp.disabled, true, '9999 CRYP is not enough');
-  assert.equal(blue.textContent, '🔒 Придбати за ' + Bank.formatBalance('blue', 1000));
+  assert.equal(blue.textContent, '🔒 Придбати за ' + Bank.formatPrice('blue', 1000));
   assert.equal(blue.disabled, true, 'locked until the extra field is bought');
   bank.setBalances({ cash: 490, cryp: 9999, blue: 1000, hasExtraField: true });
-  assert.equal(buttons()[2].textContent, 'Придбати за ' + Bank.formatBalance('blue', 1000));
+  assert.equal(buttons()[2].textContent, 'Придбати за ' + Bank.formatPrice('blue', 1000));
   assert.equal(buttons()[2].disabled, false, 'exactly 1000 Blue is enough');
   bank.setBalances({ cash: 490, cryp: 10000, blue: 1000 });
   assert.equal(buttons()[1].disabled, false);
@@ -247,6 +247,8 @@ test('balances are formatted per currency and never negative', () => {
   assert.equal(Bank.formatBalance('uah', 1234.5), (1234.5).toLocaleString('uk-UA', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' ₴');
   assert.match(Bank.formatBalance('blue', 0.5), /0,5000 Blue$/);
   assert.match(Bank.formatBalance('cryp', -5), /^0,000 CRYP$/);
+  assert.equal(Bank.formatPrice('bitc', 20), '20 Bitc');
+  assert.equal(Bank.formatPrice('cryp', 10000).replace(/\s/g, ''), '10000CRYP');
 });
 
 test('the page is wired in as the sixth menu item and the bank never writes players or the economy', () => {
@@ -310,9 +312,9 @@ test('the Bitc card: hidden until the server offers Bitc, then locked until Bitc
   bank.setBalances({ cash: 490, cryp: 0, blue: 0, bitc: 25, bitcAvailable: true });
   assert.ok(codes().includes('bitc'));
   const bitcCard = () => document.getElementById('bankCards').children.find((card) => card.className.endsWith('bank-card-bitc'));
-  assert.ok(texts(bitcCard()).some((text) => /усі клітинки другого поля/.test(text)));
+  assert.ok(texts(bitcCard()).some((text) => /усі клітинки поля Blue/.test(text)));
   bank.setBalances({ cash: 490, cryp: 0, blue: 0, bitc: 25, bitcAvailable: true, bitcUnlocked: true });
-  assert.ok(texts(bitcCard()).some((text) => text.includes('Придбати за ' + Bank.formatBalance('bitc', 20))));
+  assert.ok(texts(bitcCard()).some((text) => text.includes('Придбати за ' + Bank.formatPrice('bitc', 20))));
   assert.ok(Bank.currencyById('bitc').prefix === '9004');
 });
 
