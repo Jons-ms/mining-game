@@ -156,8 +156,12 @@
         <div class="market-chart chart-slide bitc-chart bitc-only" id="bitcChart" hidden>
           <div class="chart-controls">
             <div class="segmented" role="group" aria-label="Період графіка Bitc">
-              <button type="button" data-bitc-chart-period="1h" aria-pressed="true" class="active">1 година</button>
-              <button type="button" data-bitc-chart-period="24h" aria-pressed="false">24 години</button>
+              <button type="button" data-chart-period="1h" aria-pressed="true" class="active">1 година</button>
+              <button type="button" data-chart-period="24h" aria-pressed="false">24 години</button>
+            </div>
+            <div class="segmented" role="group" aria-label="Режим відображення Bitc">
+              <button type="button" data-chart-mode="price" aria-pressed="true" class="active" title="Вартість у гривнях">₴</button>
+              <button type="button" data-chart-mode="percent" aria-pressed="false" title="Зміна відносно початку періоду">%</button>
             </div>
           </div>
           <div class="chart-legend">

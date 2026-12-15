@@ -6,6 +6,8 @@
  *  - marketHistory/hb-<hour>: { start, bitc: { t<minute>: price } } — one point per minute (1-hour chart);
  *  - marketHistory/db-<day>:  { start, bitc: { t<5-minute slot>: price } } — one point per 5 minutes (24-hour chart).
  * The live point is the rate the server sends with every heartbeat (bitcRate).
+ * Period (1 h / 24 h) and mode (₴ / %) are shared with the CRYP/Blue chart: both charts use the same
+ * [data-chart-period] / [data-chart-mode] buttons, so switching on either chart switches both.
  */
 (function (root, factory) {
   const api = factory();
@@ -74,6 +76,18 @@
   const formatTime = (ms) => { const date = new Date(ms); return pad2(date.getHours()) + ":" + pad2(date.getMinutes()); };
   const formatMoney = (value) => Number(value).toFixed(2).replace(".", ",") + " ₴";
 
+  const formatPercent = (value, digits = 1) => {
+    const rounded = Number(Number(value).toFixed(digits));
+    return (rounded > 0 ? "+" : "") + rounded.toFixed(digits).replace(".", ",") + "%";
+  };
+
+  // Change from the first point of the period, in percent (the first point is 0%).
+  function toPercent(points) {
+    if (!points.length || !(points[0].v > 0)) return points.map((point) => ({ t: point.t, v: 0 }));
+    const base = points[0].v;
+    return points.map((point) => ({ t: point.t, v: (point.v - base) / base * 100 }));
+  }
+
   function changePercent(points) {
     if (points.length < 2 || !(points[0].v > 0)) return null;
     return (points[points.length - 1].v - points[0].v) / points[0].v * 100;
@@ -86,6 +100,7 @@
     const maps = { fine: new Map(), coarse: new Map() };
     let live = null;
     let period = "1h";
+    let mode = "price";
     let visible = false;
     let subscribedKey = null;
     let unsubscribe = null;
@@ -155,11 +170,18 @@
       if (!canvas) return;
       const nowMs = Date.now();
       const points = buildSeries(maps[PERIODS[period].kind], live, period, nowMs);
-      doc.querySelectorAll("[data-bitc-chart-period]").forEach((button) => {
-        const active = button.dataset.bitcChartPeriod === period;
+      doc.querySelectorAll("[data-chart-period]").forEach((button) => {
+        const active = button.dataset.chartPeriod === period;
         button.setAttribute("aria-pressed", active ? "true" : "false");
         button.classList.toggle("active", active);
       });
+      doc.querySelectorAll("[data-chart-mode]").forEach((button) => {
+        const active = button.dataset.chartMode === mode;
+        button.setAttribute("aria-pressed", active ? "true" : "false");
+        button.classList.toggle("active", active);
+      });
+      const percent = mode === "percent";
+      const series = percent ? toPercent(points) : points;
       const rate = $("chartBitcRate");
       if (rate) rate.textContent = live ? formatMoney(live.price) : "—";
       const changeEl = $("chartBitcChange");
@@ -179,9 +201,10 @@
       const plotHeight = height - margin.top - margin.bottom;
       let yMin = Infinity;
       let yMax = -Infinity;
-      points.forEach((point) => { yMin = Math.min(yMin, point.v); yMax = Math.max(yMax, point.v); });
-      if (!Number.isFinite(yMin)) { yMin = 600; yMax = 1400; }
-      if (yMax - yMin < 10) { yMin -= 5; yMax += 5; }
+      series.forEach((point) => { yMin = Math.min(yMin, point.v); yMax = Math.max(yMax, point.v); });
+      if (!Number.isFinite(yMin)) { yMin = percent ? -1 : 600; yMax = percent ? 1 : 1400; }
+      const minSpan = percent ? 0.5 : 10;
+      if (yMax - yMin < minSpan) { const mid = (yMin + yMax) / 2; yMin = mid - minSpan / 2; yMax = mid + minSpan / 2; }
       const padding = (yMax - yMin) * 0.08;
       yMin -= padding;
       yMax += padding;
@@ -190,8 +213,10 @@
       const y = (value) => margin.top + (1 - (value - yMin) / (yMax - yMin)) * plotHeight;
       const root = svg("svg", { viewBox: "0 0 " + width + " " + height, width: "100%", height: String(height), role: "img", "aria-label": "Графік курсу Bitc" });
       niceTicks(yMin, yMax, 4).forEach((value) => {
-        root.appendChild(svg("line", { x1: margin.left, x2: width - margin.right, y1: y(value), y2: y(value), class: "chart-grid" }));
-        root.appendChild(svg("text", { x: margin.left - 7, y: y(value) + 4, "text-anchor": "end", class: "chart-axis-label" }, String(Math.round(value))));
+        const zero = percent && Math.abs(value) < 1e-9;
+        root.appendChild(svg("line", { x1: margin.left, x2: width - margin.right, y1: y(value), y2: y(value), class: zero ? "chart-grid chart-zero" : "chart-grid" }));
+        const label = percent ? formatPercent(value, Math.abs(value) < 10 ? 1 : 0) : String(Math.round(value));
+        root.appendChild(svg("text", { x: margin.left - 7, y: y(value) + 4, "text-anchor": "end", class: "chart-axis-label" }, label));
       });
       const step = period === "1h" ? 600000 : 3 * HOUR_MS;
       const offset = -new Date(tMin).getTimezoneOffset() * 60000;
@@ -200,11 +225,11 @@
         if (tx < margin.left + 14 || tx > width - margin.right - 14) continue;
         root.appendChild(svg("text", { x: tx, y: height - 8, "text-anchor": "middle", class: "chart-axis-label" }, formatTime(time)));
       }
-      root.appendChild(svg("text", { x: margin.left - 7, y: margin.top - 3, "text-anchor": "end", class: "chart-axis-unit" }, "₴"));
-      if (points.length) {
-        const path = points.map((point, index) => (index ? "L" : "M") + x(point.t).toFixed(1) + " " + y(point.v).toFixed(1)).join(" ");
+      root.appendChild(svg("text", { x: margin.left - 7, y: margin.top - 3, "text-anchor": "end", class: "chart-axis-unit" }, percent ? "%" : "₴"));
+      if (series.length) {
+        const path = series.map((point, index) => (index ? "L" : "M") + x(point.t).toFixed(1) + " " + y(point.v).toFixed(1)).join(" ");
         root.appendChild(svg("path", { d: path, class: "chart-line chart-line-bitc", fill: "none" }));
-        const last = points[points.length - 1];
+        const last = series[series.length - 1];
         root.appendChild(svg("circle", { cx: x(last.t), cy: y(last.v), r: 3.5, class: "chart-dot chart-dot-bitc" }));
       }
       canvas.replaceChildren(root);
@@ -240,10 +265,16 @@
     }
 
     if (doc && typeof doc.querySelectorAll === "function") {
-      doc.querySelectorAll("[data-bitc-chart-period]").forEach((button) => {
+      doc.querySelectorAll("[data-chart-period]").forEach((button) => {
         button.addEventListener("click", () => {
-          period = PERIODS[button.dataset.bitcChartPeriod] ? button.dataset.bitcChartPeriod : "1h";
+          period = PERIODS[button.dataset.chartPeriod] ? button.dataset.chartPeriod : "1h";
           if (visible) subscribe(Date.now());
+          scheduleRender();
+        });
+      });
+      doc.querySelectorAll("[data-chart-mode]").forEach((button) => {
+        button.addEventListener("click", () => {
+          mode = button.dataset.chartMode === "percent" ? "percent" : "price";
           scheduleRender();
         });
       });
@@ -252,5 +283,5 @@
     return { setVisible, setLiveRate, stop, render: () => { if (visible) render(); }, _maps: maps };
   }
 
-  return { COLLECTION, KINDS, PERIODS, bucketIndex, docId, parseDocument, buildSeries, niceTicks, changePercent, create };
+  return { COLLECTION, KINDS, PERIODS, bucketIndex, docId, parseDocument, buildSeries, niceTicks, toPercent, changePercent, create };
 });

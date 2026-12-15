@@ -38,3 +38,14 @@ test('the Bitc chart has its own scale: it is not part of the CRYP/Blue chart', 
   assert.match(html, /id="bitcChartCanvas"/);
   assert.ok(html.indexOf('bitc-chart.js') < html.indexOf('game.js'), 'bitc-chart.js loads before game.js');
 });
+
+test('the Bitc chart has ₴/% buttons and shares period/mode buttons with the CRYP/Blue chart', () => {
+  const html = require('fs').readFileSync(require('path').join(__dirname, '..', 'index.html'), 'utf8');
+  const bitc = html.slice(html.indexOf('id="bitcChart"'), html.indexOf('id="bitcChartCanvas"'));
+  assert.match(bitc, /data-chart-period="1h"/);
+  assert.match(bitc, /data-chart-period="24h"/);
+  assert.match(bitc, /data-chart-mode="price"/);
+  assert.match(bitc, /data-chart-mode="percent"/);
+  assert.doesNotMatch(html, /data-bitc-chart-period/);
+  assert.deepEqual(Chart.toPercent([{ t: 1, v: 1000 }, { t: 2, v: 1020 }]).map((p) => p.v), [0, 2]);
+});
