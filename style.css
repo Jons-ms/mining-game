@@ -652,5 +652,15 @@ body.electricity-open { overflow: hidden; }
 .chart-line-bitc, .chart-dot-bitc { stroke: #f39a2c; }
 .chart-dot-bitc { fill: #f39a2c; }
 .chart-line-bitc { stroke-width: 2; filter: drop-shadow(0 0 4px rgba(243, 154, 44, .45)); }
-.bitc-chart { margin-top: 0; }
+/* CRYP/Blue and Bitc charts share one row: swipe left (or tap a tab) for Bitc */
+.chart-carousel { display: flex; gap: 12px; margin: 16px 0 8px; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+.chart-carousel::-webkit-scrollbar { display: none; }
+.chart-carousel > .market-chart { flex: 0 0 100%; min-width: 0; margin: 0; scroll-snap-align: start; scroll-snap-stop: always; }
+.chart-carousel > .market-chart[hidden] { display: none; }
+.chart-carousel-tabs { display: flex; gap: 8px; margin-top: 12px; }
+.chart-carousel-tabs[hidden] { display: none; }
+.chart-carousel-tabs button { min-height: 30px; padding: 4px 12px; border: 1px solid var(--border); border-radius: 999px; color: var(--muted); background: #101522; font-size: 12px; font-weight: 700; }
+.chart-carousel-tabs button.active { color: #081a15; background: var(--accent); border-color: var(--accent); }
+.chart-carousel-tabs button[data-chart-slide="1"].active { color: #2a1604; background: #f39a2c; border-color: #f39a2c; }
+.chart-swipe-hint { margin: 0 0 14px; }
 .bank-card-bitc { --c1: #5a2c06; --c2: #b8620f; --c3: #ffb347; --glow: rgba(214, 120, 20, .5); --s1: rgba(255, 200, 120, .5); --s2: rgba(255, 170, 80, .45); --s3: rgba(255, 225, 170, .3); }
