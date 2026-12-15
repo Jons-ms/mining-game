@@ -57,6 +57,12 @@
     return best && best.currency;
   }
 
+  // The phone layout (the same width as the CSS): there the swipe row picks the card the form works with.
+  function onPhone() {
+    const view = doc.defaultView;
+    return !(view && view.matchMedia) || view.matchMedia("(max-width: 760px)").matches;
+  }
+
   function show() {
     const centred = centredCurrency();
     const swipeButton = $("transferSwipeButton");
@@ -547,6 +553,7 @@
   // Phone: swiping to another card while the form is open switches the form to that card's currency
   // (owner's decision). The confirmation step and the countdown are not changed by a swipe.
   function followSwipe() {
+    if (!onPhone()) { show(); return; } // computer: the form's currency is chosen with buttons, scrolling the cards keeps it
     const centred = centredCurrency();
     if (selected && !draft && !pending && centred !== selected && accounts[centred]) {
       selected = centred;

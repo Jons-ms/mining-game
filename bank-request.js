@@ -234,6 +234,12 @@
     return best && best.currency;
   }
 
+  // The phone layout (the same width as the CSS): there the swipe row picks the card the form works with.
+  function onPhone() {
+    const view = doc.defaultView;
+    return !(view && view.matchMedia) || view.matchMedia("(max-width: 760px)").matches;
+  }
+
   function show() {
     const centred = centredCurrency();
     const opened = Object.keys(LABELS).filter((currency) => accounts[currency]);
@@ -456,6 +462,7 @@
   });
   // Phone: swiping to another card while the form is open switches the request to that card's currency.
   $("bankCards").addEventListener("scroll", () => {
+    if (!onPhone()) { show(); return; } // computer: the form's currency is chosen with buttons, scrolling the cards keeps it
     const centred = centredCurrency();
     if (form && !draft && centred !== form && accounts[centred]) {
       form = centred;
