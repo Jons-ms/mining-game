@@ -264,11 +264,10 @@ footer { color: #69758b; font-size: 10px; margin-top: 22px; justify-content: fle
 
 /* Друге поле ферми та придбання окремих клітинок */
 .farm-switcher{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:18px 0 8px;padding:10px;border:1px solid var(--border);border-radius:12px;background:rgba(9,13,22,.4)}
-.farm-switcher[hidden],.farm-swipe-hint[hidden]{display:none}
+.farm-switcher[hidden]{display:none}
 .farm-switcher span{color:var(--accent);font-size:13px;font-weight:750;text-align:center}
 .farm-switcher .secondary-button{padding:9px 11px;font-size:12px}
 .farm-switcher .secondary-button:disabled{opacity:.45;cursor:default}
-.farm-swipe-hint{margin:0 0 12px;text-align:center}
 .farm-grid{touch-action:pan-y}
 .slot.locked{flex-direction:column;gap:4px;border-style:solid;border-color:#48546b;color:#c0c8d8;background:repeating-linear-gradient(135deg,rgba(84,98,123,.12) 0 8px,rgba(15,20,31,.7) 8px 16px)}
 .slot.locked:hover{border-color:#a99aff;background-color:rgba(169,154,255,.08)}

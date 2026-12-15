@@ -198,7 +198,7 @@
     blueExchangePrice: $("blueExchangePrice"), blueExchangeBalance: $("blueExchangeBalance"), blueMarketStatus: $("blueMarketStatus"),
     podiumRows: $("podiumRows"), podiumStatus: $("podiumStatus"), podiumUpdatedAt: $("podiumUpdatedAt"),
     farmSwitcher: $("farmSwitcher"), farmFieldLabel: $("farmFieldLabel"),
-    farmSwipeHint: $("farmSwipeHint"), farmPrevious: $("farmPrevious"), farmNext: $("farmNext")
+    farmPrevious: $("farmPrevious"), farmNext: $("farmNext")
   };
 
   // Electricity (electricity.js). Null only when the script is missing: the game then shows no electricity screens.
@@ -840,8 +840,8 @@
   }
 
   // The fields the player has: 0 main, 1 extra, 2 third (Bitc).
-  const FIELD_NAMES = ["Основне поле", "Додаткове поле", "Третє поле · Bitc"];
-  const FIELD_SHORT = ["Основне", "Додаткове", "Третє"];
+  const FIELD_NAMES = ["Поле CRYP", "Поле Blue", "Поле Bitc"];
+  const FIELD_SHORT = ["CRYP", "Blue", "Bitc"];
   function ownedFields() {
     return [0].concat(state.hasExtraField ? [1] : []).concat(state.hasThirdField ? [BITC_FIELD] : []);
   }
@@ -875,7 +875,6 @@
     const next = fields[position + 1];
     els.grid.replaceChildren();
     els.farmSwitcher.hidden = fields.length < 2;
-    els.farmSwipeHint.hidden = fields.length < 2;
     els.farmFieldLabel.textContent = FIELD_NAMES[activeFarm];
     els.farmPrevious.disabled = previous === undefined;
     els.farmNext.disabled = next === undefined;
@@ -936,7 +935,7 @@
     title.textContent = gpuType.name;
     const details = document.createElement("span");
     details.textContent = gpuType.currency === "bitc"
-      ? number(gpuType.rate * 3600, 0) + " Bitc/год · лише на третє поле"
+      ? number(gpuType.rate * 3600, 0) + " Bitc/год · лише на поле Bitc"
       : number(gpuType.rate) + " " + currencyLabel(gpuType.currency) + "/с · видобуває " + currencyLabel(gpuType.currency);
     info.append(title, details);
     if (electricity && gpuType.kw > 0) {
@@ -965,7 +964,7 @@
     const info = document.createElement("div");
     info.className = "shop-info";
     const title = document.createElement("strong");
-    title.textContent = "Додаткове поле ферми";
+    title.textContent = "Поле Blue";
     const details = document.createElement("span");
     details.textContent = "Поле 4 × 4 з 8 доступними клітинками";
     info.append(title, details);
@@ -990,7 +989,7 @@
     const info = document.createElement("div");
     info.className = "shop-info";
     const title = document.createElement("strong");
-    title.textContent = "Третє поле ферми · Bitc";
+    title.textContent = "Поле Bitc";
     const details = document.createElement("span");
     const ready = state.hasExtraField && state.extraUnlockedSlots.every(Boolean);
     details.textContent = ready || state.hasThirdField
@@ -1018,7 +1017,7 @@
       heading.textContent = SHOP_HEADINGS[currency];
       group.appendChild(heading);
       const lockNote = currency === "blue" && !state.hasExtraField ? "🔒 Відкриється після купівлі другого поля."
-        : currency === "bitc" && !bitcUnlocked() ? "🔒 Відкриється, коли відкриєш усі клітинки другого поля й купиш третє поле."
+        : currency === "bitc" && !bitcUnlocked() ? "🔒 Відкриється, коли відкриєш усі клітинки поля Blue й купиш поле Bitc."
           : "";
       if (lockNote) {
         const note = document.createElement("p");
@@ -1029,7 +1028,7 @@
       if (currency === "bitc") {
         const note = document.createElement("p");
         note.className = "small-note";
-        note.textContent = "Карти Bitc ставляться лише на третє поле й споживають електроенергію, як Blue.";
+        note.textContent = "Карти Bitc ставляться лише на поле Bitc й споживають електроенергію, як Blue.";
         group.appendChild(note);
       }
       GPU_TYPES.filter((gpu) => gpu.currency === currency).forEach((gpu) => group.appendChild(shopCard(gpu)));
@@ -1065,7 +1064,7 @@
       choose.type = "button";
       choose.className = "shop-buy";
       const wrongField = gpu.currency === "bitc" && activeFarm !== BITC_FIELD;
-      choose.textContent = wrongField ? "Лише на третє поле" : "Установити";
+      choose.textContent = wrongField ? "Лише на поле Bitc" : "Установити";
       choose.disabled = wrongField;
       choose.addEventListener("click", () => installInventoryGPU(gpu.inventoryId));
       item.append(icon, info, choose);
@@ -1090,7 +1089,7 @@
     if (await serverAction("buyExtraField")) {
       activeFarm = 0;
       render();
-      showToast("Додаткове поле придбано. Проведи вліво у Фермі, щоб перейти до нього.");
+      showToast("Поле Blue придбано. Проведи вліво у Фермі, щоб перейти до нього.");
     }
   }
 
@@ -1101,12 +1100,12 @@
       return;
     }
     if (state.cash < THIRD_FIELD_PRICE) {
-      showToast("Для третього поля потрібно " + money(THIRD_FIELD_PRICE) + ".");
+      showToast("Для поля Bitc потрібно " + money(THIRD_FIELD_PRICE) + ".");
       return;
     }
     if (await serverAction("buyThirdField")) {
       render();
-      showToast("Третє поле придбано. Відкрий на ньому клітинки й став карти Bitc.");
+      showToast("Поле Bitc придбано. Відкрий на ньому клітинки й став карти Bitc.");
     }
   }
 
@@ -1116,7 +1115,7 @@
       showToast("Для клітинки потрібно " + money(THIRD_CELL_PRICE) + ".");
       return;
     }
-    if (await serverAction("buyThirdCell", { index })) showToast("Клітинку " + (index + 1) + " третього поля відкрито.");
+    if (await serverAction("buyThirdCell", { index })) showToast("Клітинку " + (index + 1) + " поля Bitc відкрито.");
   }
 
   async function purchaseExtraCell(index) {
@@ -1195,7 +1194,7 @@
     const gpu = state.inventory.find((item) => item.inventoryId === inventoryId);
     if (!gpu) return;
     if (gpu.currency === "bitc" && activeFarm !== BITC_FIELD) {
-      showToast("Відеокарти Bitc ставляться лише на третє поле.");
+      showToast("Відеокарти Bitc ставляться лише на поле Bitc.");
       return;
     }
     const slotIndex = targetSlotIndex;
