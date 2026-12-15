@@ -75,6 +75,13 @@
     return text + " " + currency.symbol;
   }
 
+  // A price, not a balance: whole numbers without the zero decimals ("20 Bitc", not "20,0000 Bitc").
+  function formatPrice(currencyId, value) {
+    const currency = currencyById(currencyId);
+    const amount = Math.max(0, Number(value) || 0);
+    return amount.toLocaleString("uk-UA", { minimumFractionDigits: 0, maximumFractionDigits: currency.digits }) + " " + currency.symbol;
+  }
+
   function parseAccount(uid, currencyId, data) {
     if (!data || data.uid !== uid || data.currency !== currencyId || !isValidCardNumber(data.cardNumber)) return null;
     return { currency: currencyId, cardNumber: data.cardNumber };
@@ -129,15 +136,15 @@
       const price = currency.price || 0;
       const locked = (Boolean(currency.needsExtraField) && !hasExtraField) || (Boolean(currency.needsBitc) && !bitcUnlocked);
       const enough = !price || balances[currency.balanceKey] >= price;
-      const label = price ? "Придбати за " + formatBalance(currency.id, price) : "Відкрити рахунок " + currency.code;
+      const label = price ? "Придбати за " + formatPrice(currency.id, price) : "Відкрити рахунок " + currency.code;
       const button = make("button", "primary-button bank-open-button", opening[currency.id] ? (price ? "Купуємо…" : "Відкриваємо…") : (locked ? "🔒 " : "") + label);
       button.setAttribute("type", "button");
       button.disabled = Boolean(opening[currency.id]) || status !== "ready" || locked || !enough;
       button.addEventListener("click", () => openAccount(currency.id));
-      let note = price ? "Картка закрита. Її можна лише придбати: " + formatBalance(currency.id, price) + "." : "Рахунок ще не відкрито.";
+      let note = price ? "Картка закрита. Її можна лише придбати: " + formatPrice(currency.id, price) + "." : "Рахунок ще не відкрито.";
       if (locked) note = currency.needsBitc
-        ? "Відкриється, коли відкриєш усі клітинки другого поля й купиш третє поле."
-        : "Відкриється після купівлі другого поля.";
+        ? "Відкриється, коли відкриєш усі клітинки поля Blue й купиш поле Bitc."
+        : "Відкриється після купівлі поля Blue.";
       card.append(top, make("div", "bank-card-name", currency.name), make("p", "bank-card-note", note), button);
       return card;
     }
@@ -324,6 +331,6 @@
   return {
     COLLECTION_ACCOUNTS, COLLECTION_CARD_NUMBERS, CURRENCIES,
     currencyById, accountDocId, luhnCheckDigit, isValidCardNumber,
-    formatCardNumber, formatBalance, parseAccount, create
+    formatCardNumber, formatBalance, formatPrice, parseAccount, create
   };
 });
