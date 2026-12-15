@@ -61,7 +61,7 @@
     const centred = centredCurrency();
     const swipeButton = $("transferSwipeButton");
     swipeButton.hidden = !accounts[centred] || Boolean(selected) || Boolean(pending);
-    $("transferSwipeLabel").textContent = "Переказати " + (centred === "uah" ? "гривні" : LABELS[centred] || "");
+    $("transferSwipeLabel").textContent = "Переказати\n" + (centred === "uah" ? "гривні" : LABELS[centred] || "");
     const opened = Object.keys(LABELS).filter((currency) => accounts[currency]);
     $("transferOpenButton").hidden = !opened.length || Boolean(selected) || Boolean(pending);
     $("transferForm").hidden = !selected || Boolean(draft) || Boolean(pending);
