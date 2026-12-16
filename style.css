@@ -650,6 +650,16 @@ body.electricity-open { overflow: hidden; }
 .slot.occupied.bitc-gpu-slot { border-color: #c27a25; background: radial-gradient(ellipse at 50% 0%, rgba(242, 160, 60, .2), transparent 72%), linear-gradient(160deg, #3a2611, #1c140c); box-shadow: inset 0 0 18px rgba(231, 150, 50, .14); }
 .bitc-rate-card { border-color: #b8701f; background: linear-gradient(135deg, rgba(86, 52, 18, .72), rgba(20, 16, 12, .88)); }
 .bitc-balance-card strong { color: #ffc56b; }
+.bitc-market-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 6px; padding-top: 12px; border-top: 1px solid rgba(240, 160, 60, .25); }
+.bitc-market-row span { font-size: 14px; }
+.bitc-market-row b { color: var(--text); font-weight: 700; }
+.bitc-info-button { width: 32px; height: 32px; font-size: 15px; font-style: italic; font-family: Georgia, "Times New Roman", serif; border-color: rgba(240, 160, 60, .45); }
+.bitc-info-button[aria-expanded="true"] { background: rgba(240, 160, 60, .2); }
+.bitc-info-text { padding: 10px 12px; border-radius: 12px; background: rgba(0, 0, 0, .28); color: var(--text); font-size: 13px; line-height: 1.5; }
+.bitc-info-text p { margin: 0; }
+.bitc-info-text p + p { margin-top: 8px; }
+.bitc-info-text[hidden] { display: none; }
+#sellLimitNote { margin: 8px 0 0; font-size: 12px; }
 .bitc-profile-stat { border-color: rgba(184, 112, 31, .5); }
 .chart-rate-bitc { border-left-color: #f39a2c; }
 .chart-rate-bitc .chart-swatch { background: #f39a2c; }

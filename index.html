@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#10131d">
   <title>Майнінг-гра</title>
-  <link rel="stylesheet" href="style.css?v=20261212-5">
+  <link rel="stylesheet" href="style.css?v=20261216-1">
   <script>
     // Diagnostics for login issues, including browser-native form validation.
     window.addEventListener("error", function (event) {
@@ -50,7 +50,7 @@
   <script src="bank-transfer.js?v=20261215-1" defer></script>
   <script src="bank-deposit.js?v=20261215-1" defer></script>
   <script src="bank-request.js?v=20261215-1" defer></script>
-  <script src="game.js?v=20261215-2" defer></script>
+  <script src="game.js?v=20261216-1" defer></script>
 </head>
 <body>
 
@@ -218,12 +218,21 @@
             <span>Поточний курс Bitc</span>
             <strong id="bitcExchangePrice">—</strong>
             <small>за 1 Bitc</small>
+            <div class="bitc-market-row">
+              <span>На ринку: <b id="bitcMarketCount">—</b></span>
+              <button class="icon-button bitc-info-button" id="bitcInfoButton" type="button" aria-label="Як формується курс Bitc" aria-expanded="false" aria-controls="bitcInfoText">i</button>
+            </div>
+            <div class="bitc-info-text" id="bitcInfoText" hidden>
+              <p>Усі продані Bitc потрапляють на ринок, де їх можуть придбати інші гравці. Курс Bitc залежить від монет на ринку та в гаманцях гравців.</p>
+              <p>Ви можете слідкувати за курсом та впливати на нього безпосередньо. Чим менше монет на ринку - тим більший дефіцит і вищий курс. Та навпаки. На це також впливає і загальна кількість криптовалюти у гаманці.</p>
+            </div>
           </div>
           <p class="small-note" id="bitcMarketStatus" role="status" aria-live="polite"></p>
         </div>
         <div class="exchange-form">
           <label for="sellAmount" id="sellAmountLabel">Скільки CRYP продати?</label>
           <input id="sellAmount" type="text" inputmode="decimal" autocomplete="off" placeholder="Наприклад, 10">
+          <p class="small-note debt-warning" id="sellLimitNote" role="status" hidden></p>
           <div class="exchange-preview">Отримаєш: <strong id="sellPreview">0,00 ₴</strong></div>
           <p class="small-note debt-warning" id="sellFeeNote" role="status" hidden></p>
           <div class="exchange-actions">

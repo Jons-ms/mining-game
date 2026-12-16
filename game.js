@@ -16,6 +16,8 @@
   const THIRD_SLOT_COUNT = 8;
   const BITC_FIELD = 2;
   const BITC_MAX_SELL = 20; // Bitc per sale
+  // Buyers take sold Bitc off the market as N x e^(-t/tau): the same tau as functions/lib/bitc-market.js (CURVE.tauMs).
+  const BITC_MARKET_TAU_MS = 8 * 60 * 60 * 1000;
   const MIN_PRICE = 0.25;
   const MAX_PRICE = 7;
 
@@ -365,6 +367,9 @@
   // (bitcRate: { price, at }). Bitc is shown only once the server has sent it, so this page works unchanged with a server
   // that has no Bitc yet (release order: Functions and Rules first, then this page).
   let bitcMarketState = { price: 0, at: 0 };
+  // market/bitc: { n, nAt } — sold Bitc still on the market. Only shown ("На ринку"); the server keeps the real value.
+  let bitcCounter = null;
+  let bitcCounterUnsubscribe = null;
   let bitcMarketReady = false;
   // The chart only reads the shared history: the server (marketClock) writes every point.
   const getMarketDb = () => (window.crypFirebase && window.crypFirebase.db) || null;
@@ -446,6 +451,28 @@
     if (bitcChart) bitcChart.setLiveRate(bitcMarketState.price, bitcMarketState.at);
     if (els.bitcMarketStatus) els.bitcMarketStatus.textContent = "";
     if (first) syncChartVisibility();
+  }
+
+  function applyBitcMarketDoc(data) {
+    const n = Number(data && data.n);
+    const nAt = Number(data && data.nAt);
+    bitcCounter = Number.isFinite(n) && n >= 0 && Number.isFinite(nAt) && nAt > 0 ? { n, nAt } : null;
+    renderBitcMarketCount();
+  }
+
+  // Sold Bitc on the market now: N stored by the server, decayed to the current moment.
+  function bitcMarketCount(nowMs = serverNow()) {
+    if (!bitcCounter) return null;
+    return bitcCounter.n * Math.exp(-Math.max(0, nowMs - bitcCounter.nAt) / BITC_MARKET_TAU_MS);
+  }
+
+  function renderBitcMarketCount() {
+    const node = $("bitcMarketCount");
+    if (!node) return;
+    const count = bitcMarketCount();
+    node.textContent = count === null
+      ? "—"
+      : count.toLocaleString("uk-UA", { maximumFractionDigits: count < 10 ? 1 : 0 }) + " Bitc";
   }
 
   function totalRate(currency = "cryp") {
@@ -637,6 +664,9 @@
   function stopRatesSync() {
     if (ratesUnsubscribe) ratesUnsubscribe();
     ratesUnsubscribe = null;
+    if (bitcCounterUnsubscribe) bitcCounterUnsubscribe();
+    bitcCounterUnsubscribe = null;
+    bitcCounter = null;
     marketReady = false;
     marketState = { ...INITIAL_MARKET_STATE };
     blueMarketReady = false;
@@ -694,6 +724,13 @@
         if (els.marketStatus) els.marketStatus.textContent = "Спільний курс недоступний — перевір підключення.";
         if (els.blueMarketStatus) els.blueMarketStatus.textContent = "Курс Blue недоступний — перевір підключення.";
       });
+      // "На ринку" for Bitc: one small document, written by the server on sales and card changes.
+      bitcCounterUnsubscribe = db.collection("market").doc("bitc").onSnapshot((snapshot) => {
+        applyBitcMarketDoc(snapshot.exists ? snapshot.data() : null);
+      }, (error) => {
+        console.warn("Не вдалося прочитати кількість Bitc на ринку:", error);
+        applyBitcMarketDoc(null);
+      });
       return true;
     } catch (error) {
       console.error("Не вдалося підключити спільний курс:", error);
@@ -727,6 +764,7 @@
     if (els.bitcPrice) els.bitcPrice.textContent = bitcMarketReady ? money(bitcMarketState.price) : "—";
     if (els.bitcExchangePrice) els.bitcExchangePrice.textContent = bitcMarketReady ? money(bitcMarketState.price) : "—";
     if (els.bitcExchangeBalance) els.bitcExchangeBalance.textContent = number(state.bitc, 4) + " Bitc";
+    renderBitcMarketCount();
     if ($("infoBitc")) $("infoBitc").textContent = number(state.bitc, 4) + " Bitc";
     if ($("infoBitcPrice")) $("infoBitcPrice").textContent = bitcMarketReady ? money(bitcMarketState.price) : "—";
     $("infoCash").textContent = money(state.cash);
@@ -1235,16 +1273,32 @@
       : { name: "CRYP", digits: CRYP_DISPLAY_DIGITS, balance: state.cryp, price: marketState.price, ready: marketReady, notReady: "Спільний курс ще не завантажився. Спробуй трохи пізніше." };
   }
 
+  // Bitc: one sale is at most info.max. The amount is never cut down silently; the player corrects it.
+  function overSellLimit(info, amount) {
+    return Boolean(info.max) && Number.isFinite(amount) && amount > info.max + 1e-9;
+  }
+
+  function sellLimitText(info) {
+    return "За один раз можна продати не більше " + info.max + " " + info.name + ".";
+  }
+
   function updateSellPreview() {
     if (!els.sellAmount || !els.sellPreview) return;
     const info = sellInfo(sellCurrencyChoice);
-    const result = resolveSellAmount(parseAmount(els.sellAmount.value), info.balance, info.digits);
-    if (result.status === "insufficient") {
-      els.sellPreview.textContent = "Недостатньо " + info.name;
+    const wanted = parseAmount(els.sellAmount.value);
+    const limitNote = $("sellLimitNote");
+    const overLimit = overSellLimit(info, wanted);
+    if (limitNote) {
+      limitNote.hidden = !overLimit;
+      limitNote.textContent = overLimit ? sellLimitText(info) : "";
+    }
+    if (overLimit) {
+      els.sellPreview.textContent = "—";
       return;
     }
-    if (info.max && result.amount > info.max + 1e-9) {
-      els.sellPreview.textContent = "За раз — не більше " + info.max + " " + info.name;
+    const result = resolveSellAmount(wanted, info.balance, info.digits);
+    if (result.status === "insufficient") {
+      els.sellPreview.textContent = "Недостатньо " + info.name;
       return;
     }
     // Bitc: the server sells along the curve, so the rate falls during a big sale and the sum here is an estimate.
@@ -1279,7 +1333,11 @@
     const sellButton = $("sellButton");
     const sellAllButton = $("sellAllButton");
     if (sellButton) sellButton.textContent = "Продати " + info.name;
-    if (sellAllButton) sellAllButton.textContent = info.max ? "Продати до " + info.max + " " + info.name : "Продати все " + info.name;
+    if (sellAllButton) {
+      // Bitc has a per-sale limit, so there is no "sell all" for it: one "Продати Bitc" button.
+      sellAllButton.hidden = Boolean(info.max);
+      sellAllButton.textContent = "Продати все " + info.name;
+    }
     updateSellPreview();
   }
 
@@ -1290,11 +1348,11 @@
       return;
     }
     const wanted = all ? (info.max ? Math.min(info.balance, info.max) : info.balance) : parseAmount(els.sellAmount.value);
-    const result = resolveSellAmount(wanted, info.balance, info.digits);
-    if (info.max && result.status === "ok" && result.amount > info.max + 1e-9) {
-      showToast("За один продаж — не більше " + info.max + " " + info.name + ".");
+    if (overSellLimit(info, wanted)) {
+      showToast(sellLimitText(info));
       return;
     }
+    const result = resolveSellAmount(wanted, info.balance, info.digits);
     if (result.status === "empty") {
       showToast("Введи кількість " + info.name + ", яку хочеш продати.");
       return;
@@ -1537,6 +1595,15 @@
   });
 
   els.sellAmount.addEventListener("input", updateSellPreview);
+  const bitcInfoButton = $("bitcInfoButton");
+  if (bitcInfoButton) {
+    bitcInfoButton.addEventListener("click", () => {
+      const text = $("bitcInfoText");
+      if (!text) return;
+      text.hidden = !text.hidden;
+      bitcInfoButton.setAttribute("aria-expanded", text.hidden ? "false" : "true");
+    });
+  }
   document.querySelectorAll("[data-sell-currency]").forEach((button) => {
     button.addEventListener("click", () => setSellCurrency(button.dataset.sellCurrency));
   });
