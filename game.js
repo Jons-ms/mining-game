@@ -242,7 +242,11 @@
       sheet: { ...electricitySheet, input: parseAmount($("electricityAmount").value) }
     });
     // A bill waiting for payment is announced on the "Банк" button until it is paid or becomes debt.
-    if (window.CrypBank && window.CrypBank.setBadge) window.CrypBank.setBadge("bills", view.bills.filter((bill) => bill.status === "unpaid").length);
+    // A debt is shown as a red "!" on the "Банк" button, like on the "Електроенергія" button.
+    if (window.CrypBank && window.CrypBank.setBadge) {
+      window.CrypBank.setBadge("bills", view.bills.filter((bill) => bill.status === "unpaid").length);
+      window.CrypBank.setBadge("debt", view.debt > 0 ? 1 : 0);
+    }
     const note = $("farmPower");
     // The usual "kW per hour" note is gone; only the warning that Blue has stopped stays on the farm.
     const stopped = power > 0 && view.stopped;

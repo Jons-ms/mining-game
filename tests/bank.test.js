@@ -326,3 +326,20 @@ test('old firestore.rules that refuse the Bitc account never break the other car
   assert.equal(bank._state().status, 'ready');
   assert.equal(await bank.openAccount('uah'), true);
 });
+
+test('a debt for electricity shows a red "!" on the "Банк" button until it is paid', () => {
+  const { bank, document } = makeBank();
+  const badge = document.getElementById('bankBadge');
+  bank.setBadge('bills', 2);
+  assert.equal(badge.hidden, false);
+  assert.equal(badge.textContent, '2');
+  bank.setBadge('debt', 1);
+  assert.equal(badge.hidden, false);
+  assert.equal(badge.textContent, '!');
+  assert.match(badge.attributes['aria-label'], /борг/);
+  bank.setBadge('debt', 0);
+  assert.equal(badge.textContent, '2');
+  bank.setBadge('bills', 0);
+  assert.equal(badge.hidden, true);
+  assert.equal(badge.textContent, '');
+});
