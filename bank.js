@@ -266,7 +266,8 @@
 
     // The badge on the "Банк" button is shared: each part of the bank reports its own count.
     const badgeCounts = {};
-    const BADGE_LABELS = { bills: "Неоплачених рахунків за електроенергію", deposits: "Завершених депозитів", requests: "Нових запитів і сповіщень" };
+    // "debt" is 1 while the player owes for electricity: the badge then shows a red "!" like the "Електроенергія" button.
+    const BADGE_LABELS = { debt: "Є борг за електроенергію", bills: "Неоплачених рахунків за електроенергію", deposits: "Завершених депозитів", requests: "Нових запитів і сповіщень" };
     function setBadge(kind, count) {
       badgeCounts[kind] = count;
       const badge = element("bankBadge");
@@ -274,7 +275,7 @@
       const parts = Object.keys(BADGE_LABELS).filter((key) => badgeCounts[key]);
       const total = parts.reduce((sum, key) => sum + badgeCounts[key], 0);
       badge.hidden = total === 0;
-      badge.textContent = total ? String(total) : "";
+      badge.textContent = badgeCounts.debt ? "!" : (total ? String(total) : "");
       badge.setAttribute("aria-label", parts.map((key) => BADGE_LABELS[key] + ": " + badgeCounts[key]).join(". "));
     }
 
