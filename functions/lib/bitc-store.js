@@ -1,9 +1,9 @@
 "use strict";
 /*
  * Bitc market: Firestore side (db and FieldValue are passed in; the rules are in lib/bitc-market.js).
- *  - market/bitc: { n, nAt, s, rate, noise, historyAt, updatedAt } — the shared state. Written only on events: a Bitc
- *    sale, a Bitc transfer, buying the Bitc card, settling a player's mined Bitc (login, farm actions), a change of the
- *    installed Bitc cards, an account deletion, and the chart history (at most every 5 minutes, by the market clock).
+ *  - market/bitc: { n, nAt, s, sAt, rate, noise, historyAt, updatedAt } — the shared state. Written only by: a Bitc sale
+ *    (N and S), a change of the installed Bitc cards or an account deletion (D), the hourly count of S (recountHeld, with
+ *    the Podium, never in the quiet hours) and the chart history (at most every 5 minutes, by the market clock).
  *    Never on a heartbeat: a heartbeat only reads it (and the rate is cached for CACHE_MS per server instance).
  *  - bitcMarket/key: { secret } — the noise key, created by the server on first use, closed to the browser.
  *  - marketHistory/hb-<hour>, db-<day>: { start, expireAt, bitc: { t<slot>: price } } — chart points (1 min / 5 min).
@@ -81,7 +81,31 @@ function createStore(db, FieldValue) {
     });
   }
 
-  return { key, read, write, currentPrice, recordHistory, marketRef };
+  /*
+   * S, once an hour: the Bitc held by the players who have Bitc (the third field; nobody else can hold Bitc, because the
+   * Bitc card needs it). One query of those players and one write. Mining, transfers, the card price and the transfer fee
+   * reach S only here; a sale also lowers S at once (N and S move together along the curve).
+   * A sale that lands between the query and the write is counted at the next hour.
+   */
+  async function recountHeld(nowMs = Date.now()) {
+    const players = await db.collection("players").where("hasThirdField", "==", true).get();
+    let held = 0;
+    players.docs.forEach((doc) => {
+      const value = Number(doc.data().bitc);
+      if (Number.isFinite(value) && value > 0) held += value;
+    });
+    held = Math.round(held * 1e6) / 1e6;
+    const secret = await key();
+    await db.runTransaction(async (transaction) => {
+      const market = await read((target) => transaction.get(target), nowMs, secret);
+      market.s = held;
+      market.sAt = nowMs;
+      write(transaction, market);
+    });
+    return { players: players.size, s: held };
+  }
+
+  return { key, read, write, currentPrice, recordHistory, recountHeld, marketRef };
 }
 
 function storeFor(db, FieldValue) {
@@ -89,15 +113,4 @@ function storeFor(db, FieldValue) {
   return stores.get(db);
 }
 
-/*
- * Moves the player's mined Bitc not yet counted into S (state.bitcUnsettled -> market.s), plus `sDelta` (negative when
- * Bitc leave the game) and `rateDelta` (Bitc/h of installed cards). Mutates both; returns the market.
- */
-function settlePlayer(market, state, sDelta = 0, rateDelta = 0) {
-  market.s = Math.max(0, market.s + (Number(state.bitcUnsettled) || 0) + sDelta);
-  market.rate = Math.max(0, market.rate + rateDelta);
-  state.bitcUnsettled = 0;
-  return market;
-}
-
-module.exports = { createStore, storeFor, settlePlayer, CACHE_MS };
+module.exports = { createStore, storeFor, CACHE_MS };

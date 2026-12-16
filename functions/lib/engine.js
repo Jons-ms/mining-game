@@ -102,8 +102,6 @@ function newState(now = 0) {
     extraSlots: Array(SLOT_COUNT).fill(null),
     extraUnlockedSlots: Array.from({ length: SLOT_COUNT }, (_, index) => index < INITIAL_EXTRA_UNLOCKED),
     bitc: 0,
-    // Mined Bitc not yet counted in the shared S of market/bitc (moved there on events, never on a heartbeat).
-    bitcUnsettled: 0,
     hasThirdField: false,
     thirdSlots: Array(THIRD_SLOT_COUNT).fill(null),
     thirdUnlockedSlots: Array(THIRD_SLOT_COUNT).fill(false),
@@ -191,7 +189,6 @@ function normalizeState(saved, now = 0) {
     extraSlots: slotsOf(source.extraSlots),
     extraUnlockedSlots: Array.from({ length: SLOT_COUNT }, (_, index) => unlocks ? unlocks[index] === true : index < INITIAL_EXTRA_UNLOCKED),
     bitc: roundCoin(finiteNonNegative(source.bitc)),
-    bitcUnsettled: roundCoin(finiteNonNegative(source.bitcUnsettled)),
     hasThirdField: source.hasThirdField === true,
     thirdSlots: slotsOf(source.thirdSlots, THIRD_SLOT_COUNT),
     thirdUnlockedSlots: Array.from({ length: THIRD_SLOT_COUNT }, (_, index) => Array.isArray(source.thirdUnlockedSlots) && source.thirdUnlockedSlots[index] === true),
@@ -344,7 +341,6 @@ function settleMining(state, nowMs) {
     result.blue = roundCoin(state.blue + credited.blue);
     credited.bitc = roundCoin(bitcMined);
     result.bitc = roundCoin((state.bitc || 0) + credited.bitc);
-    result.bitcUnsettled = roundCoin((state.bitcUnsettled || 0) + credited.bitc);
   }
   if (nowMs > 0) advanceElectricity(result, nowMs);
   return { state: result, credited, gapMs };
@@ -400,8 +396,7 @@ function resolveSellAmount(amount, balance, digits) {
 /*
  * Sale of Bitc (owner's rules): at most MAX_SELL per sale ("all" sells up to that), no fee except the 20 % electricity
  * debt penalty, the revenue is the integral along the shared curve (lib/bitc-market.js). `ctx.bitc.market` is the
- * shared market moved to now, with the player's unsettled mining already counted in S; it is replaced by the market
- * after the sale (N += q, S -= q).
+ * shared market moved to now; it is replaced by the market after the sale (N += q, S -= q).
  */
 function sellBitc(state, payload, ctx) {
   if (!ctx.bitc || !ctx.bitc.market) throw new GameError("unavailable", "Курс Bitc ще не завантажився.");
@@ -595,20 +590,18 @@ function applyAction(state, action, ctx) {
 
   const settled = settleMining(state, ctx.nowMs).state;
   const next = JSON.parse(JSON.stringify(settled));
-  // Bitc: with the shared market (ctx.bitc.market, moved to now) the player's unsettled mining goes into S first, and
-  // a change of the installed Bitc cards changes D. Nothing is touched in ctx when the action fails.
-  let bitc = null;
-  if (ctx.bitc && ctx.bitc.market) {
-    bitc = { market: { ...ctx.bitc.market, s: ctx.bitc.market.s + (next.bitcUnsettled || 0) } };
-    next.bitcUnsettled = 0;
-  }
+  // Bitc: a sale moves N and S of the shared market (ctx.bitc.market, moved to now), and a change of the installed Bitc
+  // cards changes D. S itself is counted once an hour (lib/bitc-store.js, recountHeld), never here.
+  // Nothing is touched in ctx when the action fails; ctx.bitc.changed says whether market/bitc must be written.
+  const bitc = ctx.bitc && ctx.bitc.market ? { market: { ...ctx.bitc.market } } : null;
   const rateBefore = bitcRatePerHour(next);
   handler(next, action.payload || {}, { ...ctx, bitc });
   const rateChange = bitcRatePerHour(next) - rateBefore;
   if (Math.abs(rateChange) > 1e-9 && !bitc) throw new GameError("unavailable", "Курс Bitc ще не завантажився. Спробуй ще раз.");
   if (bitc) {
-    bitc.market.rate = Math.max(0, bitc.market.rate + rateChange);
+    if (Math.abs(rateChange) > 1e-9) bitc.market.rate = Math.max(0, bitc.market.rate + rateChange);
     ctx.bitc.market = bitc.market;
+    ctx.bitc.changed = Boolean(bitc.sale) || Math.abs(rateChange) > 1e-9;
     if (bitc.sale) ctx.bitc.sale = bitc.sale;
   }
   next.recentOps = state.recentOps.concat(opId).slice(-MAX_RECENT_OPS);
@@ -633,11 +626,14 @@ function capitalOf(state, rates) {
   return roundCash(state.cash + state.cryp * rates.cryp + state.blue * rates.blue + finiteNonNegative(state.bitc) * bitcMarket.PODIUM_RATE);
 }
 
-// The shared Bitc market must be read for this player: they may hold or mine Bitc, or the action sells Bitc.
+// The shared Bitc market is read only by the actions that can change it: a Bitc sale (N and S) and a change of the cards
+// on the third field, the only field Bitc cards go on (D).
+const BITC_CARD_ACTIONS = ["installGpu", "removeGpu", "sellGpu"];
 function needsBitcMarket(state, action) {
   const payload = (action && action.payload) || {};
-  return state.hasThirdField === true || finiteNonNegative(state.bitc) > 0 || finiteNonNegative(state.bitcUnsettled) > 0
-    || (action && action.type === "sellCurrency" && payload.currency === "bitc");
+  if (!action) return false;
+  if (action.type === "sellCurrency") return payload.currency === "bitc";
+  return BITC_CARD_ACTIONS.includes(action.type) && Number(payload.field) === BITC_FIELD && state.hasThirdField === true;
 }
 
 // Podium snapshot: top 10 by cash + CRYP x rate + Blue x rate + Bitc x 1000. Ties: nickname, then id (stable).

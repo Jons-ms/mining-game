@@ -77,13 +77,12 @@ test("Bitc cards go only on the third field and only on an open cell; other card
   assert.equal(removed.market.rate, 0, "taking the card off takes its rate out of D");
 });
 
-test("mining: Bitc goes to the balance and is remembered as not yet counted in S; Bitc cards consume power", () => {
+test("mining: Bitc goes to the balance (S counts it at the next hourly count); Bitc cards consume power", () => {
   const state = richPlayer({ hasThirdField: true, lastMiningAt: T0 });
   state.thirdSlots[0] = bitcCard("bitc-3");
   const { state: after, credited } = E.settleMining(state, T0 + 60_000);
   assert.equal(credited.bitc, E.roundCoin(6 / 60));
   assert.equal(after.bitc, credited.bitc);
-  assert.equal(after.bitcUnsettled, credited.bitc);
   assert.equal(after.electricity.meterKwMs, 90 * 60_000);
 });
 
@@ -96,25 +95,28 @@ test("at the debt cap Bitc cards stop like Blue cards", () => {
   assert.equal(after.electricity.meterKwMs, 0);
 });
 
-test("any action with the market counts the unsettled mining in S first", () => {
-  const state = richPlayer({ hasThirdField: true, bitc: 3, bitcUnsettled: 3 });
-  const bitc = market({ s: 10 });
-  const after = run(state, "setAutoPay", { on: true }, T0, bitc);
-  assert.equal(after.bitcUnsettled, 0);
-  assert.equal(bitc.market.s, 13);
+test("an action that changes neither N, S nor D leaves the market unchanged and says so", () => {
+  const state = richPlayer({ hasThirdField: true, bitc: 3 });
+  state.thirdUnlockedSlots[0] = true;
+  state.inventory.push({ inventoryId: "c1", id: "rtx4090", name: "RTX 4090", icon: "▰", rate: 0.15, currency: "cryp", cost: 1200 });
+  const bitc = market({ s: 10, rate: 4 });
+  run(state, "installGpu", { field: 2, index: 0, inventoryId: "c1" }, T0, bitc);
+  assert.equal(bitc.changed, false);
+  assert.deepEqual([bitc.market.s, bitc.market.rate], [10, 4]);
 });
 
 test("sale: along the curve, at most 20 per sale ('all' sells up to 20), 20 % withheld during a debt", () => {
-  const state = richPlayer({ hasThirdField: true, bitc: 250, bitcUnsettled: 50, cash: 0 });
+  const state = richPlayer({ hasThirdField: true, bitc: 250, cash: 0 });
   const bitc = market({ s: 200, rate: 40 });
   assert.throws(() => run(state, "sellCurrency", { currency: "bitc", amount: 20.01 }, T0, market({ s: 200 })), /не більше 20 Bitc/);
-  const expected = M.sell({ ...bitc.market, s: 250 }, 20);
+  const expected = M.sell({ ...bitc.market }, 20);
   const after = run(state, "sellCurrency", { currency: "bitc", all: true }, T0, bitc);
   assert.equal(after.bitc, 230);
   assert.equal(after.cash, E.roundCash(expected.gross));
-  assert.equal(bitc.market.s, 230, "200 + 50 unsettled - 20 sold");
+  assert.equal(bitc.market.s, 180, "200 - 20 sold");
+  assert.equal(bitc.changed, true);
   assert.equal(bitc.market.n, 20);
-  assert.ok(after.cash < 20 * M.priceOf({ ...bitc.market, n: 0, s: 250 }), "the price falls during the sale");
+  assert.ok(after.cash < 20 * M.priceOf({ ...bitc.market, n: 0, s: 200 }), "the price falls during the sale");
 
   const indebted = richPlayer({ hasThirdField: true, bitc: 10, cash: 0 });
   indebted.electricity.debt = 5;
@@ -126,11 +128,15 @@ test("sale: along the curve, at most 20 per sale ('all' sells up to 20), 20 % wi
   assert.throws(() => run(indebted, "sellCurrency", { currency: "bitc", amount: 10 }), /Курс Bitc ще не завантажився/);
 });
 
-test("the shared market is needed only for players who can hold or mine Bitc, or who sell Bitc", () => {
+test("the shared market is read only by a Bitc sale or a change of the cards on the third field", () => {
+  const third = richPlayer({ hasThirdField: true, bitc: 5 });
   assert.equal(E.needsBitcMarket(E.newState(T0), act("buyGpu", { gpuId: "starter" })), false);
   assert.equal(E.needsBitcMarket(E.newState(T0), act("sellCurrency", { currency: "bitc" })), true);
-  assert.equal(E.needsBitcMarket(richPlayer({ hasThirdField: true }), act("setAutoPay", { on: true })), true);
-  assert.equal(E.needsBitcMarket(richPlayer({ bitcUnsettled: 0.1 }), act("setAutoPay", { on: true })), true);
+  assert.equal(E.needsBitcMarket(third, act("sellCurrency", { currency: "cryp" })), false);
+  assert.equal(E.needsBitcMarket(third, act("setAutoPay", { on: true })), false);
+  assert.equal(E.needsBitcMarket(third, act("buyGpu", { gpuId: "bitc-1" })), false);
+  assert.equal(E.needsBitcMarket(third, act("removeGpu", { field: 0, index: 0 })), false);
+  for (const type of ["installGpu", "removeGpu", "sellGpu"]) assert.equal(E.needsBitcMarket(third, act(type, { field: 2, index: 0 })), true, type);
 });
 
 test("Podium: Bitc counts at 1000 UAH", () => {
@@ -141,7 +147,6 @@ test("Podium: Bitc counts at 1000 UAH", () => {
 test("an old save gets the Bitc fields with nothing in them", () => {
   const state = E.normalizeState({ cash: 5, slots: [] }, T0);
   assert.equal(state.bitc, 0);
-  assert.equal(state.bitcUnsettled, 0);
   assert.equal(state.hasThirdField, false);
   assert.equal(state.thirdSlots.length, 8);
 });

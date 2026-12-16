@@ -15,13 +15,11 @@
 const engine = require("./engine.js");
 const bank = require("./bank.js");
 const rules = require("./transfers.js");
-const bitcStore = require("./bitc-store.js");
 
 const fail = (code, message) => { throw new engine.GameError(code, message); };
 const HISTORY_SIZE = 30;
 
 function createService(db, FieldValue) {
-  const bitc = bitcStore.storeFor(db, FieldValue);
   const player = (uid) => db.collection("players").doc(uid);
   const account = (uid, currency) => db.collection("bankAccounts").doc(bank.accountId(uid, currency));
   const limitsRef = (uid) => db.collection("transferLimits").doc(uid);
@@ -104,7 +102,6 @@ function createService(db, FieldValue) {
     if (!/^[A-Za-z0-9_-]{8,64}$/.test(opId)) fail("invalid-argument", "Відсутній ідентифікатор операції.");
     const id = uid + "_" + opId;
     await countLookup(uid);
-    const secret = await bitcSecretFor(original);
     return db.runTransaction(async (transaction) => {
       const get = (ref) => transaction.get(ref);
       const existing = await get(transferRef(id));
@@ -121,8 +118,6 @@ function createService(db, FieldValue) {
       const { state, nowMs } = found;
       const key = found.rule.balanceKey;
       if (found.amount > state[key]) fail("failed-precondition", "Недостатньо коштів.");
-      // A Bitc transfer is an event that counts the sender's mined Bitc into S (the money only moves between players).
-      const market = input.currency === "bitc" && secret ? await bitc.read(get, nowMs, secret) : null;
       // The fee is paid from the card only when asked and only when the card holds amount + fee; otherwise, as before,
       // it is taken from the amount. Never split between the two.
       const withFee = rules.addBalance(input.currency, found.amount, found.fee);
@@ -130,10 +125,6 @@ function createService(db, FieldValue) {
       const charged = feeFromCard ? withFee : found.amount;
       const receive = feeFromCard ? found.amount : found.receive;
       state[key] = rules.addBalance(input.currency, state[key], -charged);
-      if (market) {
-        bitcStore.settlePlayer(market, state);
-        bitc.write(transaction, market);
-      }
       const executeAt = nowMs + rules.HOLD_MS;
       transaction.set(player(uid), { ...state, serverManaged: true, schema: 2, updatedAt: FieldValue.serverTimestamp() });
       transaction.set(transferRef(id), {
@@ -150,25 +141,16 @@ function createService(db, FieldValue) {
     });
   }
 
-  // The noise key, needed only by Bitc transfers (read before the transaction: it may have to create the key).
-  // A money request names its currency in the request, so a request payment loads the key too.
-  async function bitcSecretFor(input) {
-    return input && (input.currency === "bitc" || input.requestId) ? bitc.key() : null;
-  }
-
   // Finishes a pending transfer: "done" pays the recipient, "cancelled" returns the money. A finished one is left as is.
   async function finish(id, wanted, byUid) {
-    const peek = await transferRef(id).get();
-    const secret = peek.exists && peek.data().currency === "bitc" ? await bitc.key() : null;
     return db.runTransaction(async (transaction) => {
       const snapshot = await transaction.get(transferRef(id));
       if (!snapshot.exists || (byUid && snapshot.data().from !== byUid)) fail("not-found", "Переказ не знайдено.");
       const item = snapshot.data();
-      const [sender, recipient, recipientAccount, limits, requestDoc, market] = await Promise.all([
+      const [sender, recipient, recipientAccount, limits, requestDoc] = await Promise.all([
         transaction.get(player(item.from)), transaction.get(player(item.to)),
         transaction.get(account(item.to, item.currency)), transaction.get(limitsRef(item.from)),
-        item.requestId ? transaction.get(requestRef(item.requestId)) : null,
-        item.currency === "bitc" && secret && item.status === "pending" ? bitc.read((target) => transaction.get(target), Date.now(), secret) : null
+        item.requestId ? transaction.get(requestRef(item.requestId)) : null
       ]);
       const key = rules.RULES[item.currency].balanceKey;
       const senderState = sender.exists ? engine.normalizeState(sender.data(), Date.now()) : null;
@@ -178,14 +160,9 @@ function createService(db, FieldValue) {
       }
       const status = wanted === "done" && recipient.exists && recipientAccount.exists ? "done" : "cancelled";
       if (status === "done") {
+        // The fee (the debt penalty) leaves the game: what left the sender minus what the recipient got. For Bitc it
+        // leaves S at the next hourly count (lib/bitc-store.js, recountHeld).
         transaction.set(player(item.to), { [key]: rules.addBalance(item.currency, recipient.data()[key], item.receive), updatedAt: FieldValue.serverTimestamp() }, { merge: true });
-        // The fee (the debt penalty) leaves the game: what left the sender minus what the recipient got.
-        const charged = typeof item.charged === "number" ? item.charged : item.amount;
-        const leaves = Math.max(0, charged - item.receive);
-        if (market && leaves > 0) {
-          bitcStore.settlePlayer(market, { bitcUnsettled: 0 }, -leaves);
-          bitc.write(transaction, market);
-        }
       } else if (senderState) {
         // charged is missing on transfers created before the fee could be paid from the card: they took the amount.
         const charged = typeof item.charged === "number" ? item.charged : item.amount;
