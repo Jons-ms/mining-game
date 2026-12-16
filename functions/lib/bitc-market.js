@@ -5,9 +5,9 @@
  *
  * The rate is a curve of two quantities, plus a small noise on top:
  *  - N, the "counter" of sold Bitc: every sale adds q to it, and buyers take it away as N x e^(-dt/tau), tau = 8 h;
- *  - S, the Bitc held by all players (balances and cards). S changes only on events (sale, transfer fee, card, settling
- *    a player's mined Bitc when they enter the game or act on the farm), never on a heartbeat: mining not yet settled
- *    is missing from S, which the owner accepted.
+ *  - S, the Bitc held by all players (balances and cards). S is counted once an hour from the players who have Bitc
+ *    (lib/bitc-store.js, recountHeld; not in the quiet hours) and lowered at once by a sale; mining, transfers and the
+ *    card price reach it at the next count, which the owner accepted.
  *  D = max(20; 0.7 x total Bitc/h of the installed Bitc cards of all players); W = 24 D; K = 48 D; alpha = 0.5.
  *  f = N/W - alpha S/(S+K); e = clamp((f + alpha)/(1 + alpha), 0, 1); curve = 1305 x (643/1305)^e.
  * Everything is "lazy": the state is moved to the current time whenever it is read or changed; no scheduler.
@@ -141,9 +141,9 @@ function noiseLog(noise) {
 }
 
 // ---- Market state (market/bitc) ----
-// { n, nAt, s, rate, noise: { minute, slow, fast }, historyAt }
+// { n, nAt, s, sAt, rate, noise: { minute, slow, fast }, historyAt }. sAt: when S was last counted (hourly).
 function newMarket(nowMs) {
-  return { n: 0, nAt: nowMs, s: 0, rate: 0, noise: normalizeNoise(null, nowMs), historyAt: 0 };
+  return { n: 0, nAt: nowMs, s: 0, sAt: 0, rate: 0, noise: normalizeNoise(null, nowMs), historyAt: 0 };
 }
 
 function normalizeMarket(data, nowMs) {
@@ -153,6 +153,7 @@ function normalizeMarket(data, nowMs) {
     n: finiteNonNegative(data.n),
     nAt: Number.isFinite(nAt) && nAt > 0 ? Math.min(nAt, nowMs) : nowMs,
     s: finiteNonNegative(data.s),
+    sAt: finiteNonNegative(data.sAt),
     rate: finiteNonNegative(data.rate),
     noise: normalizeNoise(data.noise, nowMs),
     historyAt: finiteNonNegative(data.historyAt)
@@ -178,7 +179,7 @@ function priceOf(market) {
 // What is stored in market/bitc.
 function storedMarket(market) {
   return {
-    n: market.n, nAt: market.nAt, s: market.s, rate: market.rate,
+    n: market.n, nAt: market.nAt, s: market.s, sAt: market.sAt || 0, rate: market.rate,
     noise: { minute: market.noise.minute, slow: market.noise.slow, fast: market.noise.fast },
     historyAt: market.historyAt || 0
   };

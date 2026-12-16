@@ -1221,7 +1221,7 @@ async function bitcPlayer(fns, db, uid, extra = {}) {
   db.put(`players/${uid}`, { ...stored, ...extra });
 }
 
-test("Bitc: a heartbeat never writes market/bitc; the mined Bitc reach S at the next login", async () => {
+test("Bitc: neither a heartbeat, a login nor an ordinary action writes market/bitc; S is counted once an hour", async () => {
   const { db, exports: fns } = setup();
   await bitcPlayer(fns, db, "u1");
   db.put("market/bitc", { n: 0, nAt: NOW, s: 0, rate: 4, noise: { minute: bitcMarketLib.minuteOf(NOW), slow: 0, fast: 0 }, historyAt: NOW });
@@ -1231,47 +1231,69 @@ test("Bitc: a heartbeat never writes market/bitc; the mined Bitc reach S at the 
     const beat = await fns.heartbeat(as("u1", NEW));
     assert.ok(beat.bitcRate.price >= 600 && beat.bitcRate.price <= 1400);
   }
-  assert.deepEqual(db.read("market/bitc"), before, "three heartbeats: market/bitc untouched");
-  const mined = db.read("players/u1").bitcUnsettled;
-  assert.ok(Math.abs(mined - 0.2) < 1e-5, `3 minutes of 4 Bitc/h, remembered on the player: ${mined}`);
-
   clock += 20_000;
   await fns.initPlayer(as("u1", NEW));
-  assert.ok(Math.abs(db.read("market/bitc").s - db.read("players/u1").bitc) < 1e-6, "login counts it into S");
-  assert.equal(db.read("players/u1").bitcUnsettled, 0);
+  await fns.gameAction(as("u1", { type: "setAutoPay", payload: { on: true }, opId: opId() }));
+  assert.deepEqual(db.read("market/bitc"), before, "heartbeats, a login and a farm action: market/bitc untouched");
+  const mined = db.read("players/u1").bitc;
+  assert.ok(Math.abs(mined - 0.2 - 4 / 180) < 1e-4, `3 min 20 s of 4 Bitc/h: ${mined}`);
+  assert.ok(!("bitcUnsettled" in db.read("players/u1")));
+
+  // The hourly run (with the Podium) counts S: the Bitc of the players who have Bitc only.
+  await bitcPlayer(fns, db, "u2", { bitc: 7.5 });
+  await fns.initPlayer(as("u3"));
+  db.put("players/u3", { ...db.read("players/u3"), bitc: 100 }); // no third field: not counted
+  await fns.hourlyPodium();
+  const market = db.read("market/bitc");
+  assert.ok(Math.abs(market.s - (mined + 7.5)) < 1e-6, `S = ${market.s}`);
+  assert.equal(market.sAt, clock);
+  assert.deepEqual([market.n, market.rate], [0, 4], "N and D are not touched by the count");
+  assert.ok(db.read("podium/current"), "the Podium is built in the same run");
 });
 
 test("Bitc: a sale moves N and S in the same transaction as the player's balance", async () => {
   const { db, exports: fns } = setup();
-  await bitcPlayer(fns, db, "u1", { bitc: 150, bitcUnsettled: 150, cash: 0 });
-  db.put("market/bitc", { n: 0, nAt: NOW, s: 0, rate: 4, noise: { minute: bitcMarketLib.minuteOf(NOW), slow: 0, fast: 0 } });
+  await bitcPlayer(fns, db, "u1", { bitc: 150, cash: 0 });
+  db.put("market/bitc", { n: 0, nAt: NOW, s: 150, rate: 4, noise: { minute: bitcMarketLib.minuteOf(NOW), slow: 0, fast: 0 } });
   const sold = await fns.gameAction(as("u1", { type: "sellCurrency", payload: { currency: "bitc", amount: 20 }, opId: opId() }));
   const market = db.read("market/bitc");
   assert.equal(sold.state.bitc, 130);
   assert.ok(sold.state.cash > 20 * 600 && sold.state.cash < 20 * 1400);
   assert.equal(market.n, 20);
-  assert.ok(Math.abs(market.s - 130) < 1e-9, "150 counted in, 20 sold");
+  assert.ok(Math.abs(market.s - 130) < 1e-9, "150 - 20 sold");
   assert.equal(market.rate, 4, "the installed card is in D");
   assert.ok(sold.bitcRate.price >= 600);
   await rejects(fns.gameAction(as("u1", { type: "sellCurrency", payload: { currency: "bitc", amount: 21 }, opId: opId() })), "invalid-argument");
   assert.ok(db.read("bitcMarket/key").secret, "the noise key exists only on the server");
 });
 
-test("Bitc: the card costs 20 Bitc, which leave the game; it needs Bitc to be open", async () => {
+test("Bitc: installing or removing a Bitc card changes D at once", async () => {
+  const { db, exports: fns } = setup();
+  await bitcPlayer(fns, db, "u1");
+  db.put("market/bitc", { n: 0, nAt: NOW, s: 0, rate: 4, noise: { minute: bitcMarketLib.minuteOf(NOW), slow: 0, fast: 0 } });
+  await fns.gameAction(as("u1", { type: "removeGpu", payload: { field: 2, index: 0 }, opId: opId() }));
+  assert.equal(db.read("market/bitc").rate, 0);
+  const card = db.read("players/u1").inventory.find((item) => item.id === "bitc-1");
+  await fns.gameAction(as("u1", { type: "installGpu", payload: { field: 2, index: 0, inventoryId: card.inventoryId }, opId: opId() }));
+  assert.equal(db.read("market/bitc").rate, 4);
+});
+
+test("Bitc: the card costs 20 Bitc, which leave the game; it needs Bitc to be open; market/bitc is not written", async () => {
   const { db, exports: fns } = setup();
   await fns.initPlayer(as("u0"));
   db.put("players/u0", { ...db.read("players/u0"), bitc: 50 });
   await rejects(fns.openBankAccount(as("u0", { currency: "bitc" })), "failed-precondition");
-  await bitcPlayer(fns, db, "u1", { bitc: 25, bitcUnsettled: 5 });
-  db.put("market/bitc", { n: 0, nAt: NOW, s: 20, rate: 4, noise: { minute: bitcMarketLib.minuteOf(NOW), slow: 0, fast: 0 } });
+  await bitcPlayer(fns, db, "u1", { bitc: 25 });
+  db.put("market/bitc", { n: 0, nAt: NOW, s: 25, rate: 4, noise: { minute: bitcMarketLib.minuteOf(NOW), slow: 0, fast: 0 } });
+  const before = db.read("market/bitc");
   const opened = await fns.openBankAccount(as("u1", { currency: "bitc" }));
   assert.ok(opened.cardNumber.startsWith("9004"));
   assert.ok(CrypBank.isValidCardNumber(opened.cardNumber));
-  assert.equal(db.read("players/u1").bitc, 5);
-  assert.ok(Math.abs(db.read("market/bitc").s - 5) < 1e-9, "20 + 5 unsettled - 20 for the card");
+  assert.ok(Math.abs(db.read("players/u1").bitc - 5) < 1e-3);
+  assert.deepEqual(db.read("market/bitc"), before, "the 20 Bitc leave S at the next hourly count");
 });
 
-test("Bitc: transfers have a hard limit of 20 Bitc a day; the debt fee leaves S", async () => {
+test("Bitc: transfers have a hard limit of 20 Bitc a day and never write market/bitc", async () => {
   const { db, exports: fns } = setup();
   const cards = {};
   for (const uid of ["u1", "u2"]) {
@@ -1287,17 +1309,16 @@ test("Bitc: transfers have a hard limit of 20 Bitc a day; the debt fee leaves S"
     return quoted;
   };
   await rejects(call("quote", { currency: "bitc", amount: 20.01, cardNumber: cards.u2 }), "failed-precondition");
-  db.put("market/bitc", { ...db.read("market/bitc"), s: 160 }); // both players' 80 Bitc
-  const sBefore = db.read("market/bitc").s;
+  db.put("market/bitc", { n: 0, nAt: NOW, s: 160, rate: 8, noise: { minute: bitcMarketLib.minuteOf(NOW), slow: 0, fast: 0 } });
+  const before = db.read("market/bitc");
   await send(15);
-  assert.equal(db.read("players/u2").bitc, 80 + 15);
-  assert.ok(Math.abs(db.read("market/bitc").s - sBefore) < 1e-9, "a transfer without a fee keeps S");
+  assert.ok(Math.abs(db.read("players/u2").bitc - 95) < 1e-3);
   const stored = db.read("players/u1");
   stored.electricity.debt = 10;
   db.put("players/u1", stored);
   const quoted = await send(4);
   assert.equal(quoted.fee, 1, "25 % during a debt");
-  assert.ok(Math.abs(db.read("market/bitc").s - (sBefore - 1)) < 1e-9, `the fee leaves the game: ${db.read("market/bitc").s} vs ${sBefore}`);
+  assert.deepEqual(db.read("market/bitc"), before, "transfers and their fee reach S at the next hourly count");
   await rejects(call("quote", { currency: "bitc", amount: 1.01, cardNumber: cards.u2 }), "failed-precondition");
 });
 

@@ -172,14 +172,6 @@ exports.initPlayer = onCall(async (request) => {
         }
         dirty = true;
       }
-      // Login is one of the events that count the player's mined Bitc into the shared S (never a heartbeat).
-      if (state.bitcUnsettled > 0) {
-        const secret = await bitc().key();
-        const market = await bitc().read((target) => transaction.get(target), nowMs, secret);
-        bitcStore.settlePlayer(market, state);
-        bitc().write(transaction, market);
-        dirty = true;
-      }
       let claimed = null;
       if (wished && !isDefaultName(wished) && isDefaultName(state.playerName)) {
         for (let attempt = 0; attempt < 6 && !claimed; attempt += 1) {
@@ -222,10 +214,10 @@ exports.gameAction = onCall(async (request) => {
       const action = { type: data.type, payload: data.payload, opId: data.opId };
       const sellsBitc = data.type === "sellCurrency" && data.payload && data.payload.currency === "bitc";
       const rates = data.type === "sellCurrency" && !sellsBitc ? await readRates(transaction) : {};
-      // Bitc: the shared market is read (and written below) only for a player who can hold or mine Bitc.
-      const bitcCtx = engine.needsBitcMarket(state, action)
-        ? { market: await bitc().read((target) => transaction.get(target), nowMs, await bitc().key()) }
-        : null;
+      // Bitc: the shared market is read only by a Bitc sale or a change of the cards on the third field, and written
+      // only when the action really changed it (N and S of a sale, D of the installed Bitc cards).
+      const bitcSecret = engine.needsBitcMarket(state, action) ? await bitc().key() : null;
+      const bitcCtx = bitcSecret ? { market: await bitc().read((target) => transaction.get(target), nowMs, bitcSecret) } : null;
       const hasUahCard = data.type === "buyExtraField" ? (await transaction.get(uahCardRef(uid))).exists : false;
       // A nickname must be unique: look at who holds the new name and the old one before anything is written.
       const renaming = data.type === "setPlayerName";
@@ -248,7 +240,7 @@ exports.gameAction = onCall(async (request) => {
         if (newHolder) transaction.set(nameRef(newName), { uid });
       }
       if (!applied.duplicate) transaction.set(ref, storedDoc(applied.state));
-      if (!applied.duplicate && bitcCtx) bitc().write(transaction, bitcCtx.market);
+      if (!applied.duplicate && bitcCtx && bitcCtx.changed) bitc().write(transaction, bitcCtx.market);
       return { ...applied, bitcRate: bitcCtx && !applied.duplicate ? { price: Number(bitcMarket.priceOf(bitcCtx.market).toFixed(2)), at: nowMs } : null };
     });
     return {
@@ -309,14 +301,13 @@ exports.deleteAccount = onCall(async (request) => {
     const playerRef = db.collection(PLAYERS).doc(uid);
     const player = await playerRef.get();
     if (player.exists) {
-      const saved = engine.normalizeState(player.data(), Date.now());
-      const settledBitc = Math.max(0, saved.bitc - saved.bitcUnsettled); // the part already counted in S
-      const rate = engine.bitcRatePerHour(saved);
-      if (settledBitc > 0 || rate > 0) {
+      // The player's Bitc leave S at the next hourly count; only D (their installed Bitc cards) changes now.
+      const rate = engine.bitcRatePerHour(engine.normalizeState(player.data(), Date.now()));
+      if (rate > 0) {
         const secret = await bitc().key();
         await db.runTransaction(async (transaction) => {
           const market = await bitc().read((target) => transaction.get(target), Date.now(), secret);
-          bitcStore.settlePlayer(market, { bitcUnsettled: 0 }, -settledBitc, -rate);
+          market.rate = Math.max(0, market.rate - rate);
           bitc().write(transaction, market);
         });
       }
@@ -365,8 +356,7 @@ exports.openBankAccount = onCall(async (request) => {
   }
   const price = bank.CARD_PRICES[currency] || null;
   try {
-    // The Bitc card: its 20 Bitc leave the game (S -= 20), and the player's unsettled mining is counted in S.
-    const secret = currency === "bitc" ? await bitc().key() : null;
+    // The Bitc card: its 20 Bitc leave the game (they leave S at the next hourly count).
     const accountRef = getDb().collection("bankAccounts").doc(bank.accountId(uid, currency));
     const playerRef = getDb().collection(PLAYERS).doc(uid);
     for (let attempt = 1; attempt <= MAX_CARD_ATTEMPTS; attempt += 1) {
@@ -374,9 +364,8 @@ exports.openBankAccount = onCall(async (request) => {
       const cardRef = getDb().collection("cardNumbers").doc(cardNumber);
       const result = await getDb().runTransaction(async (transaction) => {
         const nowMs = Date.now();
-        const [account, card, player, market] = await Promise.all([
-          transaction.get(accountRef), transaction.get(cardRef), price ? transaction.get(playerRef) : null,
-          secret ? bitc().read((target) => transaction.get(target), nowMs, secret) : null
+        const [account, card, player] = await Promise.all([
+          transaction.get(accountRef), transaction.get(cardRef), price ? transaction.get(playerRef) : null
         ]);
         if (account.exists) return { cardNumber: account.data().cardNumber, created: false };
         if (card.exists) return null; // number taken: try another one
@@ -396,10 +385,6 @@ exports.openBankAccount = onCall(async (request) => {
             throw new engine.GameError("failed-precondition", `Недостатньо коштів: картка ${label} коштує ${price.amount} ${label}.`);
           }
           state[price.balanceKey] = engine.roundCoin(state[price.balanceKey] - price.amount);
-          if (market) {
-            bitcStore.settlePlayer(market, state, -price.amount);
-            bitc().write(transaction, market);
-          }
           transaction.set(playerRef, storedDoc(state));
         }
         transaction.set(cardRef, { uid, currency, createdAt: FieldValue.serverTimestamp() });
@@ -585,6 +570,13 @@ exports.buildPodiumSnapshot = buildPodiumSnapshot;
 // same quiet hours as the market, lib/market.js isQuietHour). The Firebase CLI writes these values into the Cloud
 // Scheduler job on every deploy, so the schedule must be set here, not in the console. retryCount must stay an explicit
 // 0: if it is omitted, the CLI leaves the value already stored in the job unchanged.
+// The same run counts S of the Bitc market (lib/bitc-store.js, recountHeld): the Bitc of the players who have Bitc, once
+// an hour, never in the quiet hours. A failure of one never stops the other.
 exports.hourlyPodium = onSchedule({ schedule: "0 0,7-23 * * *", timeZone: "Europe/Kyiv", retryCount: 0 }, async () => {
+  try {
+    await bitc().recountHeld(Date.now());
+  } catch (error) {
+    console.error("bitc S not counted:", errorCode(error) || error);
+  }
   await buildPodiumSnapshot();
 });
