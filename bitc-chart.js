@@ -10,10 +10,11 @@
  * [data-chart-period] / [data-chart-mode] buttons, so switching on either chart switches both.
  */
 (function (root, factory) {
-  const api = factory();
+  const scrub = typeof module === "object" && module.exports ? require("./chart-scrub.js") : root && root.CrypChartScrub;
+  const api = factory(scrub);
   if (typeof module === "object" && module.exports) module.exports = api;
   if (root) root.CrypBitcChart = api;
-})(typeof window !== "undefined" ? window : globalThis, function () {
+})(typeof window !== "undefined" ? window : globalThis, function (scrub) {
   const COLLECTION = "marketHistory";
   const HOUR_MS = 3600000;
   const DAY_MS = 86400000;
@@ -88,6 +89,16 @@
     return points.map((point) => ({ t: point.t, v: (point.v - base) / base * 100 }));
   }
 
+  // The last point at or before `time` (the line is drawn point to point; this is the value shown by the slider).
+  function valueAt(points, time) {
+    let best = null;
+    for (const point of points) {
+      if (point.t <= time) best = point;
+      else break;
+    }
+    return best;
+  }
+
   function changePercent(points) {
     if (points.length < 2 || !(points[0].v > 0)) return null;
     return (points[points.length - 1].v - points[0].v) / points[0].v * 100;
@@ -107,6 +118,17 @@
     let generation = 0;
     let renderQueued = false;
     let readError = false;
+    let hoverX = null;
+    // One SVG stays in the page; each render replaces only its contents, so the slider's listeners survive redraws.
+    const root = doc && typeof doc.createElementNS === "function" ? doc.createElementNS("http://www.w3.org/2000/svg", "svg") : null;
+    let rootWidth = 320;
+    if (scrub && doc && typeof doc.getElementById === "function") {
+      scrub.attach(doc.getElementById("bitcChartCanvas"), {
+        document: doc,
+        width: () => rootWidth,
+        onChange: (x) => { hoverX = x; scheduleRender(); }
+      });
+    }
 
     function ingest(kind, data) {
       parseDocument(kind, data).forEach((point) => maps[kind].set(point.t, point.v));
@@ -167,7 +189,7 @@
 
     function render() {
       const canvas = $("bitcChartCanvas");
-      if (!canvas) return;
+      if (!canvas || !root) return;
       const nowMs = Date.now();
       const points = buildSeries(maps[PERIODS[period].kind], live, period, nowMs);
       doc.querySelectorAll("[data-chart-period]").forEach((button) => {
@@ -211,28 +233,50 @@
       const tMin = nowMs - PERIODS[period].ms;
       const x = (time) => margin.left + (time - tMin) / Math.max(1, nowMs - tMin) * plotWidth;
       const y = (value) => margin.top + (1 - (value - yMin) / (yMax - yMin)) * plotHeight;
-      const root = svg("svg", { viewBox: "0 0 " + width + " " + height, width: "100%", height: String(height), role: "img", "aria-label": "Графік курсу Bitc" });
+      rootWidth = width;
+      [["viewBox", "0 0 " + width + " " + height], ["width", "100%"], ["height", String(height)],
+        ["role", "img"], ["aria-label", "Графік курсу Bitc"]].forEach(([key, value]) => root.setAttribute(key, value));
+      const parts = [];
       niceTicks(yMin, yMax, 4).forEach((value) => {
         const zero = percent && Math.abs(value) < 1e-9;
-        root.appendChild(svg("line", { x1: margin.left, x2: width - margin.right, y1: y(value), y2: y(value), class: zero ? "chart-grid chart-zero" : "chart-grid" }));
+        parts.push(svg("line", { x1: margin.left, x2: width - margin.right, y1: y(value), y2: y(value), class: zero ? "chart-grid chart-zero" : "chart-grid" }));
         const label = percent ? formatPercent(value, Math.abs(value) < 10 ? 1 : 0) : String(Math.round(value));
-        root.appendChild(svg("text", { x: margin.left - 7, y: y(value) + 4, "text-anchor": "end", class: "chart-axis-label" }, label));
+        parts.push(svg("text", { x: margin.left - 7, y: y(value) + 4, "text-anchor": "end", class: "chart-axis-label" }, label));
       });
       const step = period === "1h" ? 600000 : 3 * HOUR_MS;
       const offset = -new Date(tMin).getTimezoneOffset() * 60000;
       for (let time = Math.ceil((tMin + offset) / step) * step - offset; time <= nowMs; time += step) {
         const tx = x(time);
         if (tx < margin.left + 14 || tx > width - margin.right - 14) continue;
-        root.appendChild(svg("text", { x: tx, y: height - 8, "text-anchor": "middle", class: "chart-axis-label" }, formatTime(time)));
+        parts.push(svg("text", { x: tx, y: height - 8, "text-anchor": "middle", class: "chart-axis-label" }, formatTime(time)));
       }
-      root.appendChild(svg("text", { x: margin.left - 7, y: margin.top - 3, "text-anchor": "end", class: "chart-axis-unit" }, percent ? "%" : "₴"));
+      parts.push(svg("text", { x: margin.left - 7, y: margin.top - 3, "text-anchor": "end", class: "chart-axis-unit" }, percent ? "%" : "₴"));
       if (series.length) {
         const path = series.map((point, index) => (index ? "L" : "M") + x(point.t).toFixed(1) + " " + y(point.v).toFixed(1)).join(" ");
-        root.appendChild(svg("path", { d: path, class: "chart-line chart-line-bitc", fill: "none" }));
+        parts.push(svg("path", { d: path, class: "chart-line chart-line-bitc", fill: "none" }));
         const last = series[series.length - 1];
-        root.appendChild(svg("circle", { cx: x(last.t), cy: y(last.v), r: 3.5, class: "chart-dot chart-dot-bitc" }));
+        parts.push(svg("circle", { cx: x(last.t), cy: y(last.v), r: 3.5, class: "chart-dot chart-dot-bitc" }));
       }
-      canvas.replaceChildren(root);
+      let hoverTime = null;
+      if (hoverX !== null) {
+        const clampedX = Math.max(margin.left, Math.min(width - margin.right, hoverX));
+        hoverTime = tMin + (clampedX - margin.left) / plotWidth * (nowMs - tMin);
+        parts.push(svg("line", { x1: clampedX, x2: clampedX, y1: margin.top, y2: margin.top + plotHeight, class: "chart-cursor" }));
+        const point = valueAt(series, hoverTime);
+        if (point) parts.push(svg("circle", { cx: x(point.t), cy: y(point.v), r: 3, class: "chart-dot chart-dot-bitc" }));
+      }
+      root.replaceChildren(...parts);
+      if (root.parentNode !== canvas) canvas.replaceChildren(root);
+
+      const readout = $("bitcChartReadout");
+      if (readout) {
+        const point = hoverTime === null ? null : valueAt(series, hoverTime);
+        const rawPoint = hoverTime === null ? null : valueAt(points, hoverTime);
+        readout.textContent = hoverTime === null ? ""
+          : formatTime(hoverTime) + (point
+            ? " · Bitc " + (percent ? formatPercent(point.v, 2) + (rawPoint ? " (" + formatMoney(rawPoint.v) + ")" : "") : formatMoney(point.v))
+            : "");
+      }
     }
 
     function setVisible(value) {
@@ -243,6 +287,7 @@
         scheduleRender();
       } else {
         clear();
+        hoverX = null;
       }
     }
 
@@ -268,6 +313,7 @@
       doc.querySelectorAll("[data-chart-period]").forEach((button) => {
         button.addEventListener("click", () => {
           period = PERIODS[button.dataset.chartPeriod] ? button.dataset.chartPeriod : "1h";
+          hoverX = null;
           if (visible) subscribe(Date.now());
           scheduleRender();
         });
@@ -275,6 +321,7 @@
       doc.querySelectorAll("[data-chart-mode]").forEach((button) => {
         button.addEventListener("click", () => {
           mode = button.dataset.chartMode === "percent" ? "percent" : "price";
+          hoverX = null;
           scheduleRender();
         });
       });
@@ -283,5 +330,5 @@
     return { setVisible, setLiveRate, stop, render: () => { if (visible) render(); }, _maps: maps };
   }
 
-  return { COLLECTION, KINDS, PERIODS, bucketIndex, docId, parseDocument, buildSeries, niceTicks, toPercent, changePercent, create };
+  return { COLLECTION, KINDS, PERIODS, bucketIndex, docId, parseDocument, buildSeries, niceTicks, toPercent, changePercent, valueAt, create };
 });

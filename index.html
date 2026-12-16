@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#10131d">
   <title>Майнінг-гра</title>
-  <link rel="stylesheet" href="style.css?v=20261216-1">
+  <link rel="stylesheet" href="style.css?v=20261216-2">
   <script>
     // Diagnostics for login issues, including browser-native form validation.
     window.addEventListener("error", function (event) {
@@ -43,14 +43,15 @@
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-functions-compat.js" defer></script>
   <script src="firebase-config.js?v=20261122-1" defer></script>
   <script src="market-history.js?v=20261207-1" defer></script>
-  <script src="market-chart.js?v=20261207-2" defer></script>
-  <script src="bitc-chart.js?v=20261215-1" defer></script>
+  <script src="chart-scrub.js?v=20261216-1" defer></script>
+  <script src="market-chart.js?v=20261216-1" defer></script>
+  <script src="bitc-chart.js?v=20261216-1" defer></script>
   <script src="electricity.js?v=20261212-5" defer></script>
   <script src="bank.js?v=20261215-2" defer></script>
   <script src="bank-transfer.js?v=20261215-1" defer></script>
   <script src="bank-deposit.js?v=20261215-1" defer></script>
   <script src="bank-request.js?v=20261215-1" defer></script>
-  <script src="game.js?v=20261216-1" defer></script>
+  <script src="game.js?v=20261216-2" defer></script>
 </head>
 <body>
 
@@ -172,6 +173,7 @@
               <small id="chartBitcChange"></small>
             </div>
           </div>
+          <div class="chart-readout" id="bitcChartReadout" aria-live="off"></div>
           <div class="chart-canvas" id="bitcChartCanvas"></div>
           <p class="small-note" id="bitcChartStatus" role="status" aria-live="polite"></p>
         </div>
