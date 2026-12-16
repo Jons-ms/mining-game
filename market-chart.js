@@ -5,13 +5,13 @@
  * can only stop chart reads and drawing; it cannot stop recording rate changes.
  */
 (function (root, factory) {
-  const history = typeof module === "object" && module.exports
-    ? require("./market-history.js")
-    : root && root.CrypMarketHistory;
-  const api = factory(history);
+  const node = typeof module === "object" && module.exports;
+  const history = node ? require("./market-history.js") : root && root.CrypMarketHistory;
+  const scrub = node ? require("./chart-scrub.js") : root && root.CrypChartScrub;
+  const api = factory(history, scrub);
   if (typeof module === "object" && module.exports) module.exports = api;
   if (root) root.CrypChart = api;
-})(typeof window !== "undefined" ? window : globalThis, function (history) {
+})(typeof window !== "undefined" ? window : globalThis, function (history, scrub) {
   if (!history) throw new Error("market-history.js must load before market-chart.js");
 
   const COLLECTION = history.COLLECTION;
@@ -284,6 +284,16 @@
     const canvas = $("chartCanvas");
     const statusEl = $("chartStatus");
     const readoutEl = $("chartReadout");
+    // One SVG stays in the page; each render replaces only its contents.
+    const svg = doc.createElementNS("http://www.w3.org/2000/svg", "svg");
+    let svgWidth = 320;
+    if (scrub) {
+      scrub.attach(canvas, {
+        document: doc,
+        width: () => svgWidth,
+        onChange: (x) => { hoverX = x; scheduleRender(); }
+      });
+    }
 
     // One combined history document (both currencies).
     function ingest(kind, data) {
@@ -512,22 +522,19 @@
       const x = (time) => margin.left + (time - model.tMin) / Math.max(1, model.tMax - model.tMin) * plotWidth;
       const y = (value) => margin.top + (1 - (value - model.yMin) / (model.yMax - model.yMin)) * plotHeight;
 
-      const svg = svgElement("svg", {
-        viewBox: "0 0 " + width + " " + height,
-        width: "100%",
-        height: String(height),
-        role: "img",
-        "aria-label": "Графік курсів CRYP і Blue"
-      });
+      svgWidth = width;
+      [["viewBox", "0 0 " + width + " " + height], ["width", "100%"], ["height", String(height)],
+        ["role", "img"], ["aria-label", "Графік курсів CRYP і Blue"]].forEach(([key, value]) => svg.setAttribute(key, value));
+      const parts = [];
 
       niceTicks(model.yMin, model.yMax, 4).forEach((value) => {
         const zero = mode === "percent" && Math.abs(value) < 1e-9;
-        svg.appendChild(svgElement("line", {
+        parts.push(svgElement("line", {
           x1: margin.left, x2: width - margin.right,
           y1: y(value), y2: y(value),
           class: zero ? "chart-grid chart-zero" : "chart-grid"
         }));
-        svg.appendChild(svgElement("text", {
+        parts.push(svgElement("text", {
           x: margin.left - 7, y: y(value) + 4, "text-anchor": "end", class: "chart-axis-label"
         }, mode === "percent" ? formatPercent(value, Math.abs(value) < 10 ? 1 : 0) : value.toFixed(value % 1 === 0 ? 0 : 1).replace(".", ",")));
       });
@@ -535,15 +542,15 @@
       timeTicks(model.tMin, model.tMax, PERIODS[period].ms).forEach((time) => {
         const tx = x(time);
         if (tx < margin.left + 14 || tx > width - margin.right - 14) return;
-        svg.appendChild(svgElement("line", {
+        parts.push(svgElement("line", {
           x1: tx, x2: tx, y1: margin.top, y2: margin.top + plotHeight,
           class: "chart-grid chart-grid-v"
         }));
-        svg.appendChild(svgElement("text", {
+        parts.push(svgElement("text", {
           x: tx, y: height - 8, "text-anchor": "middle", class: "chart-axis-label"
         }, formatTime(time)));
       });
-      svg.appendChild(svgElement("text", {
+      parts.push(svgElement("text", {
         x: margin.left - 7, y: margin.top - 3, "text-anchor": "end", class: "chart-axis-unit"
       }, mode === "percent" ? "%" : "₴"));
 
@@ -553,14 +560,14 @@
         const path = points.map((point, index) =>
           (index ? "L" : "M") + x(point.t).toFixed(1) + " " + y(point.v).toFixed(1)
         ).join(" ");
-        svg.appendChild(svgElement("path", {
+        parts.push(svgElement("path", {
           d: path, class: "chart-line chart-line-" + currency, fill: "none"
         }));
         const last = points[points.length - 1];
-        svg.appendChild(svgElement("circle", {
+        parts.push(svgElement("circle", {
           cx: x(last.t), cy: y(last.v), r: 6, class: "chart-pulse chart-pulse-" + currency
         }));
-        svg.appendChild(svgElement("circle", {
+        parts.push(svgElement("circle", {
           cx: x(last.t), cy: y(last.v), r: 3.5, class: "chart-dot chart-dot-" + currency
         }));
       });
@@ -569,19 +576,12 @@
       if (hoverX !== null) {
         const clampedX = Math.max(margin.left, Math.min(width - margin.right, hoverX));
         hoverTime = model.tMin + (clampedX - margin.left) / plotWidth * (model.tMax - model.tMin);
-        svg.appendChild(svgElement("line", {
+        parts.push(svgElement("line", {
           x1: clampedX, x2: clampedX, y1: margin.top, y2: margin.top + plotHeight, class: "chart-cursor"
         }));
       }
-      const move = (event) => {
-        const rect = svg.getBoundingClientRect ? svg.getBoundingClientRect() : { left: 0, width };
-        hoverX = (event.clientX - rect.left) * (width / (rect.width || width));
-        scheduleRender();
-      };
-      svg.addEventListener("pointermove", move);
-      svg.addEventListener("pointerdown", move);
-      svg.addEventListener("pointerleave", () => { hoverX = null; scheduleRender(); });
-      canvas.replaceChildren(svg);
+      svg.replaceChildren(...parts);
+      if (svg.parentNode !== canvas) canvas.replaceChildren(svg);
 
       if (readoutEl) {
         if (hoverTime === null) {
