@@ -175,6 +175,9 @@ function createGame({ firebase = null } = {}) {
       stopChart: () => marketChart.stop(),
       applyBitcRate,
       getBitcMarket: () => ({ ...bitcMarketState, ready: bitcMarketReady }),
+      applyBitcMarketDoc,
+      bitcMarketCount,
+      BITC_MARKET_TAU_MS,
       bitcUnlocked,
       stepFarmField,
       showFarmField,
@@ -288,7 +291,8 @@ test('both rates come from one server-written document (market/rates); the brows
 
   await api.startRatesSync(database, 'synthetic-test-user');
   await otherDevice.startRatesSync(database, 'synthetic-other-device');
-  assert.deepEqual(listeners, ['market/rates', 'market/rates'], 'one listener per tab for both rates');
+  assert.deepEqual(listeners.filter((path) => path !== 'market/bitc'), ['market/rates', 'market/rates'], 'one listener per tab for both rates');
+  assert.deepEqual(listeners.filter((path) => path === 'market/bitc'), ['market/bitc', 'market/bitc'], 'plus one for Bitc on the market');
   assert.equal(api.getBlueMarket().price, 4.25);
   assert.equal(api.getBlueMarket().ready, true);
   assert.equal(api.getCrypMarket().price, 3);
@@ -902,13 +906,17 @@ test('Bitc sale: at most 20 per sale; "all" asks the server for up to 20', async
   });
   server.market.s = 150;
   api.setSellCurrency('bitc');
+  assert.equal(elements.get('sellAllButton').hidden, true, 'no "sell up to 20" button for Bitc');
   elements.get('sellAmount').value = '120';
   api.updateSellPreview();
-  assert.match(elements.get('sellPreview').textContent, /не більше 20 Bitc/);
+  assert.equal(elements.get('sellLimitNote').hidden, false);
+  assert.equal(elements.get('sellLimitNote').textContent, 'За один раз можна продати не більше 20 Bitc.');
+  assert.equal(elements.get('sellPreview').textContent, '—');
   await api.sellCurrency('bitc');
-  assert.equal(server.calls.filter((call) => call.name === 'gameAction').length, 0);
+  assert.equal(server.calls.filter((call) => call.name === 'gameAction').length, 0, 'nothing sold, the amount is not cut to 20');
   elements.get('sellAmount').value = '10';
   api.updateSellPreview();
+  assert.equal(elements.get('sellLimitNote').hidden, true, 'the note goes away at 20 or less');
   assert.match(elements.get('sellPreview').textContent, /^≈ /, 'the sum is an estimate: the rate falls during the sale');
   await api.sellCurrency('bitc', true);
   const sent = server.calls.find((call) => call.name === 'gameAction');
@@ -939,4 +947,36 @@ test('the Bitc rate from initPlayer survives the start of the market/rates subsc
   await api.startRatesSync(database, 'test-user');
   assert.equal(api.getBitcMarket().ready, true, 'Bitc stays shown');
   assert.equal(api.getBitcMarket().price, 1031.4);
+});
+
+test('the limit note never shows for CRYP and Blue, and their "sell all" button stays', () => {
+  const { api, elements } = createGame();
+  for (const currency of ['cryp', 'blue']) {
+    api.setSellCurrency(currency);
+    assert.equal(elements.get('sellAllButton').hidden, false);
+    assert.match(elements.get('sellAllButton').textContent, /^Продати все /);
+    elements.get('sellAmount').value = '5000';
+    api.updateSellPreview();
+    assert.equal(elements.get('sellLimitNote').hidden, true);
+  }
+});
+
+test('Bitc on the market: read from market/bitc and decays with the server tau until the next write', async () => {
+  const bitcMarket = require('../functions/lib/bitc-market.js');
+  const { api, elements } = createGame();
+  assert.equal(api.BITC_MARKET_TAU_MS, bitcMarket.CURVE.tauMs, 'same tau as the server');
+  const now = api.gameNow();
+  const { database, documents } = makeDatabase({ 'market/bitc': { n: 180, nAt: now, s: 2400, rate: 30 } });
+  api.setUID('test-user');
+  await api.startRatesSync(database, 'test-user');
+  assert.equal(api.bitcMarketCount(now), 180);
+  assert.equal(elements.get('bitcMarketCount').textContent, '180 Bitc');
+  assert.ok(Math.abs(api.bitcMarketCount(now + bitcMarket.CURVE.tauMs) - 180 / Math.E) < 1e-9);
+  // A sale on the server: the document changes and the count follows at once.
+  await database.collection('market').doc('bitc').set({ ...documents['market/bitc'], n: 200, nAt: now });
+  assert.equal(api.bitcMarketCount(now), 200);
+  api.applyBitcMarketDoc({ n: 3.24, nAt: now });
+  assert.match(elements.get('bitcMarketCount').textContent, /^3,2 Bitc$/);
+  api.applyBitcMarketDoc(null);
+  assert.equal(elements.get('bitcMarketCount').textContent, '—');
 });
