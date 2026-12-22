@@ -565,10 +565,9 @@
  * the exit, the title and the guide ride with the building (.lab-roofbar), so they are seen over the top floor only. No strip below. */
 .lab-root.flat .lab-exit { left: calc(16px + var(--safe-left)); }
 .lab-root.flat h1 { left: calc(78px + var(--safe-left)); }
-.lab-root.flat .lab-book-icon { right: calc(14px + 66px + var(--safe-right)); }
+.lab-root.flat .lab-book-icon { right: calc(14px + 66px); }
 .lab-root.flat .lab-signs span { left: var(--safe-left); }
 .lab-root.flat .lab-shaft { box-shadow: -10px 0 18px rgba(10, 7, 34, .65); }
-.lab-root.flat .lab-shaft::after { content: ""; position: absolute; left: 66px; top: 0; width: var(--safe-right); height: 1740px; background: #0A0722; pointer-events: none; }
 .lab-root.flat .lab-shaft.off { visibility: hidden; }
 .lab-root.flat .lab-strip { transform: translateY(max(calc(var(--up) * -1), calc(-72px - var(--safe-top)))); }
 .lab-root.flat .lab-note { bottom: calc(16px + var(--safe-bottom)); }
