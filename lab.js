@@ -418,7 +418,10 @@
         if (!PART_TYPES.some((type) => pilesOf(lab, type).length)) return { ...view, body: main(none("Тут лежатимуть чипи з Магазину й деталі, які ти забереш зі станків.", "big")) };
         const filters = ["all"].concat(PART_TYPES).map((type) => `<button type="button" data-do="filter" data-arg="${type}" aria-label="${type === "all" ? "Усі деталі" : PARTS[type][0]}" aria-pressed="${ui.filter === type}">${type === "all" ? "Усі" : sprite(PARTS[type][1])}</button>`).join("");
         const piles = (ui.filter === "all" ? PART_TYPES : [ui.filter]).flatMap((type) => pilesOf(lab, type));
-        return { ...view, body: main(`<div class="lab-filter" role="group" aria-label="Показати">${filters}</div>`, list("parts-" + ui.filter, piles.map((pile) => pileRow(pile)))) };
+        // Keep the list as tall as the full one, so the panel does not jump when a filter hides rows.
+        const rows = PART_TYPES.reduce((sum, type) => sum + pilesOf(lab, type).length, 0);
+        const shelf = list("parts-" + ui.filter, piles.map((pile) => pileRow(pile))).replace('class="lab-list"', `class="lab-list" style="min-height:min(278px, ${rows * 52 + (rows - 1) * 6}px)"`);
+        return { ...view, body: main(`<div class="lab-filter" role="group" aria-label="Показати">${filters}</div>`, shelf) };
       }
       if (ui.step === "card") return { ...cardView(c, ui.view), tabs: null };
       return { ...view, body: cardList(c, "view", none("Тут лежатимуть зібрані карти, які не стоять на сервері.", "big")) };
