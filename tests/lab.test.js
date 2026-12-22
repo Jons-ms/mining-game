@@ -21,8 +21,8 @@ function publicLab(change = () => {}, onServer = []) {
   return JSON.parse(JSON.stringify(engine.publicLab(stored)));
 }
 const context = (value, ui = {}, more = {}) => ({
-  lab: value, cards: [], wait: false, now: NOW, player: { cash: 1000000 }, accounts: { uah: {}, cryp: {} },
-  ui: { floor: 4, ride: null, sel: null, tab: 'make', step: null, filter: 'all', ...ui }, ...more
+  lab: value, cards: [], wait: false, now: NOW, player: { cash: 1000000 }, accounts: { uah: {}, cryp: {} }, tries: () => [],
+  ui: { floor: 4, ride: null, sel: null, tab: 'make', step: null, result: null, filter: 'all', sliders: {}, ...ui }, ...more
 });
 const words = (html) => html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
 
@@ -97,6 +97,44 @@ test('the storage: raw materials, piles of equal parts, the filter', () => {
   assert.match(all, /Чип Bitc від 4 до 12 за годину × 3 Пам’ять приріст швидкості 88 % 88 % × 2 Пам’ять найменша швидкість 0 % × 1 Прошивка без тебе 31 хв 50 % × 1/);
   assert.doesNotMatch(words(lab.panel(context(value, { sel: 'store', tab: 'parts', filter: 'firm' }))), /приріст/);
   assert.match(words(lab.panel(context(publicLab(), { sel: 'store', tab: 'parts' }))), /Тут лежатимуть чипи з Магазину й деталі/);
+});
+
+test('a machine: the recipe, what is missing and where to buy it', () => {
+  const recipe = (change) => words(lab.panel(context(publicLab(change), { sel: 'board' })));
+  assert.match(recipe(), /Станок: плата Рівень 1 · вільний .*Мідь 120 г є 0 г Пластик 250 г є 0 г Кремній 30 г є 0 г Час 60 хв Вийде проста деталь, 0 % Сировини ще немає\. .*Купити сировину в Магазині/);
+  assert.match(recipe((value) => { value.raw = { cu: 120, al: 0, pl: 249, si: 30 }; }), /Сировини не вистачає/);
+  const ready = recipe((value) => { value.raw = { cu: 120, al: 0, pl: 250, si: 30 }; value.machines.board.level = 4; });
+  assert.match(ready, /Час 20 хв .*Виготовити деталь$/);
+});
+
+test('sliders: the time is that of the level, the hidden ones never say more than their place', () => {
+  const value = publicLab((stored) => { stored.machines.cool.level = 3; stored.parts.cool = { 0: 2, 300: 1 }; });
+  const html = lab.panel(context(value, { sel: 'cool', tab: 'up', sliders: { cool: [37, 1, 2, 3] } }));
+  assert.match(words(html), /Час 11,1 хв В’язкість пасти 1 Кут лопатей 2 Щільність радіатора 3 Деталь зі складу проста, 0 % × 2 Останні спроби 0 → Почати покращення/);
+  assert.deepEqual(html.match(/min="\d+" max="\d+" step="1"/g), ['min="10" max="100" step="1"', ...Array(3).fill('min="0" max="100" step="1"')]);
+  assert.match(words(lab.panel(context(publicLab(), { sel: 'cool', tab: 'up' }))), /немає простих деталей .*Спершу виготов деталь/);
+  const log = words(lab.panel(context(value, { sel: 'cool', tab: 'up', step: 'log' }, { tries: () => [[250, 100, 4, 5, 6]] })));
+  assert.match(log, /Останні спроби Станок: охолодження .*62,5 % Час 30 хв · 4 · 5 · 6 Список зберігається лише на цьому пристрої/);
+});
+
+test('a machine that works, that is ready, and the result', () => {
+  const job = { kind: 'improve', startedAt: NOW, endsAt: NOW + 10 * N.MINUTE_MS, sliders: [50, 50, 50, 50] };
+  const value = publicLab((stored) => { stored.machines.power.job = job; });
+  const at = (minutes, ui = {}) => lab.panel(context(value, { sel: 'power', ...ui }, { now: NOW + minutes * N.MINUTE_MS }));
+  assert.match(words(at(4)), /Рівень 1 · працює Покращення живлення 6 хв Станок зайнятий/);
+  assert.match(at(4), /width:40\.0%/);
+  assert.doesNotMatch(at(4), /data-do="take"/);
+  assert.match(words(at(10)), /Рівень 1 · готово Покращення живлення завершено .*Забрати/);
+  assert.match(words(lab.panel(context(publicLab(), { sel: 'power', result: { kind: 'improve', q: 248 } }))), /Вдалість деталі 62 % Споживання карти −31 % Деталь уже на складі\. Відсоток лишається назавжди/);
+  assert.match(words(lab.panel(context(publicLab(), { sel: 'power', result: { kind: 'make', q: 0 } }))), /Вдалість деталі 0 % Проста деталь/);
+});
+
+test('levels: the price, too little money, the last level', () => {
+  const level = (n, cash = 1000000, step = null) => words(lab.panel(context(publicLab((value) => { value.machines.mem.level = n; }), { sel: 'mem', tab: 'level', step }, { player: { cash } })));
+  assert.match(level(1), /60 хв → 45 хв .*Покращити станок · 40\s000 ₴/);
+  assert.match(level(4, 100000), /На рахунку 100\s000 ₴, бракує 250\s000 ₴/);
+  assert.match(level(5), /Повний час роботи 10 хв .*Найвищий рівень$/);
+  assert.match(level(2, 100000, 'level'), /до рівня 3\? Спишеться з твого банку 90\s000 ₴ Залишиться 10\s000 ₴ Назад Покращити/);
 });
 
 test('the Farm loads none of the laboratory but its banner; the files come on the first visit', () => {

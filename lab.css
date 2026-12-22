@@ -142,6 +142,8 @@
 .lab-row .good { color: #4ADE80; }
 .lab-row .get { color: #7BEFA6; }
 .lab-row .bad { color: #FF8A9B; }
+.lab-root .lab-row.link { align-items: center; width: 100%; min-height: 44px; padding: 0 12px; font-size: 19px; line-height: 20px; }
+.lab-row.link b { color: #A5F3FC; }
 .lab-text { color: #C9C0EE; font-size: 18px; line-height: 19px; }
 .lab-text.hot { color: #FDE68A; }
 .lab-warn { padding: 10px 12px; background: #2E1F08; border-left: 3px solid #FBBF24; color: #FDE68A; font-size: 18px; line-height: 19px; }
@@ -164,9 +166,36 @@
 .lab-cells b { display: block; font-size: 24px; font-weight: 600; line-height: 25px; white-space: nowrap; }
 .lab-cells small { display: block; color: #8FE3B0; font-size: 17px; line-height: 18px; }
 .lab-cells small.short { color: #FF9CCB; }
+.lab-cells ~ .lab-text + .lab-btn { margin-top: 12px; }
 .lab-raw { display: grid; grid-template-columns: 14px 1fr auto; align-items: center; gap: 10px; padding: 9px 12px; background: #17113A; }
 .lab-raw i { width: 14px; height: 14px; background: var(--c); }
 .lab-raw b { color: #C9C0EE; font-weight: 500; }
+
+/* Machines: sliders, levels, work, the result and the last attempts. */
+.lab-slides { display: flex; flex-direction: column; gap: 8px; }
+.lab-slide { display: grid; grid-template-columns: 1fr auto; }
+.lab-slide b { color: var(--c); font-weight: 600; }
+.lab-root .lab-slide input { -webkit-appearance: none; appearance: none; grid-column: 1 / 3; width: 100%; height: 28px; margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; cursor: pointer; touch-action: pan-y; }
+.lab-slide input::-webkit-slider-runnable-track { height: 8px; background: #3D2F86; }
+.lab-slide input::-moz-range-track { height: 8px; background: #3D2F86; }
+.lab-slide input::-webkit-slider-thumb { -webkit-appearance: none; width: 18px; height: 24px; margin-top: -8px; border: 0; border-radius: 0; background: #FFE4F1; box-shadow: 3px 3px 0 #B8237A; }
+.lab-slide input::-moz-range-thumb { width: 18px; height: 24px; border: 0; border-radius: 0; background: #FFE4F1; box-shadow: 3px 3px 0 #B8237A; }
+.lab-levels { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+.lab-levels div { padding: 10px 0; background: #17113A; color: #C9C0EE; font-size: 18px; line-height: 19px; text-align: center; }
+.lab-levels .on { background: var(--c); color: #0C0822; }
+.lab-levels b { display: block; font-size: 25px; font-weight: 600; line-height: 26px; }
+.lab-levels span { display: block; }
+.lab-left { display: flex; justify-content: space-between; font-size: 20px; line-height: 22px; }
+.lab-left b { color: #FBBF24; font-weight: 600; }
+.lab-progress { height: 18px; background: #17113A; box-shadow: inset 0 0 0 2px #FBBF24; }
+.lab-progress i { display: block; height: 18px; background: repeating-linear-gradient(90deg, #FBBF24 0 8px, #D9970F 8px 12px); }
+.lab-result { padding: 14px; background: #17113A; box-shadow: inset 0 0 0 2px #4ADE80; text-align: center; }
+.lab-result span { display: block; color: #C9C0EE; }
+.lab-result b { display: block; color: #4ADE80; font-size: 56px; font-weight: 600; line-height: 59px; }
+.lab-tries { display: flex; flex-direction: column; gap: 6px; }
+.lab-root .lab-try { flex: none; display: grid; grid-template-columns: 76px 1fr; align-items: center; gap: 10px; min-height: 52px; padding: 0 12px; background: #17113A; box-shadow: inset 3px 0 0 var(--c); font-size: 18px; line-height: 19px; text-align: left; }
+.lab-try b { font-size: 24px; font-weight: 600; line-height: 25px; white-space: nowrap; }
+.lab-try span { color: #C9C0EE; }
 
 /* Lists: parts and cards. */
 .lab-list { display: flex; flex-direction: column; gap: 6px; max-height: 278px; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; scrollbar-width: thin; scrollbar-color: #6D5FD0 #17113A; }

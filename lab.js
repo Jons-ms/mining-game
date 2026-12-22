@@ -65,11 +65,18 @@
   // ---- What the player reads ----
   const COINS = { cryp: ["CRYP", PINK, "с"], blue: ["Blue", CYAN, "с"], bitc: ["Bitc", "#FFAD3D", "год"] };
   const RAW_COLORS = { cu: "#E08A4A", al: "#B9C6E8", pl: PINK, si: "#6FD6E8" };
-  // [name, picture, colour, "choose ..."]
+  // [name, picture, colour, "choose ...", "improving of ..."]
   const PARTS = {
-    chip: ["Чип", "p_chip", "#A99CF0", "чип"], mem: ["Пам’ять", "p_mem", PINK, "пам’ять"], cool: ["Охолодження", "p_cool", CYAN, "охолодження"],
-    power: ["Живлення", "p_power", GOLD, "живлення"], board: ["Плата", "p_board", GREEN, "плату"], firm: ["Прошивка", "p_firm", "#A48BFF", "прошивку"]
+    chip: ["Чип", "p_chip", "#A99CF0", "чип", ""], mem: ["Пам’ять", "p_mem", PINK, "пам’ять", "пам’яті"], cool: ["Охолодження", "p_cool", CYAN, "охолодження", "охолодження"],
+    power: ["Живлення", "p_power", GOLD, "живлення", "живлення"], board: ["Плата", "p_board", GREEN, "плату", "плати"], firm: ["Прошивка", "p_firm", "#A48BFF", "прошивку", "прошивки"]
   };
+  const SLIDERS = {
+    mem: ["Частота калібрування", "Тиск преса", "Синхронізація шин"], cool: ["В’язкість пасти", "Кут лопатей", "Щільність радіатора"],
+    power: ["Напруга пайки", "Фаза струму", "Пульсація струму"], firm: ["Глибина компіляції", "Ключ шифрування", "Рівень оптимізації"],
+    board: ["Товщина шару", "Температура печі", "Кількість шарів"]
+  };
+  const START_SLIDERS = [50, 50, 50, 50];
+  const TRIES_KEPT = 10;
   const PART_TYPES = ["chip"].concat(MACHINES);
 
   const num = (value, digits = 0) => Number(value).toLocaleString("uk-UA", { maximumFractionDigits: digits });
@@ -237,9 +244,95 @@
     const style = `style="--c:${isChip ? COINS[value][1] : color}"`;
     return act ? `<button type="button" class="lab-part" data-do="${act}" data-arg="${type}:${value}" ${style}>${inner}</button>` : `<div class="lab-part" ${style}>${inner}</div>`;
   }
+  // What an improved part does for a card, in one line of the result.
+  function gainOf(type, q) {
+    const share = q / N.Q_MAX;
+    if (type === "mem") return ["Приріст швидкості", percent(q)];
+    if (type === "cool") return ["Тримає пам’ять", "до " + percent(q)];
+    if (type === "power") return ["Споживання карти", `−${num(share * 50, 1)} %`];
+    if (type === "board") return ["До ремонту", `${num(3 + 9 * share)}–${num(6 + 18 * share)} год`];
+    return ["Працює без тебе", Math.round(1 + 59 * share) + " хв"];
+  }
   const list = (key, items) => `<div class="lab-list" data-key="${key}">${items.join("")}</div>`;
 
+  // ---- Money ----
+  // The button of a purchase; when the bank has too little, it is off and says how much is missing.
+  function offer(c, label, price, step) {
+    const { cash } = c.player;
+    return (cash < price ? text(`На рахунку ${uah(cash)}, бракує ${uah(price - cash)}.`) : "") + button(`${label} · ${uah(price)}`, "step", { arg: step, off: cash < price });
+  }
+  // Every purchase asks once more, with what is left after it.
+  const confirm = (c, title, price, label, act, arg = "") => main(`<h3>${title}</h3>`, row("Спишеться з твого банку", uah(price), "money"), row("Залишиться", uah(c.player.cash - price)),
+    pair(button("Назад", "back", { kind: "sec", wait: c.wait }), button(label, act, { arg, wait: c.wait, off: c.player.cash < price })));
+
+  // ---- Work of a machine (the five machines and the multi-machine) ----
+  const levelCells = (level, times) => `<div class="lab-levels">${times.map((time, i) => `<div class="${i + 1 === level ? "on" : ""}"><b>${i + 1}</b><span>${time} хв</span></div>`).join("")}</div>`;
+  // The question before a start: nothing that has started can be stopped.
+  const askStart = (c, title, time, act, rows = "") => main(`<h3>${title}</h3>`, rows, row("Триватиме", time), text("Запущену роботу скасувати не можна."),
+    pair(button("Назад", "back", { kind: "sec", wait: c.wait }), button("Запустити", act, { wait: c.wait })));
+
+  function jobName(job, type) {
+    if (job.kind === "repair") return "Ремонт карти";
+    if (job.kind === "melt") return "Переплавка " + PARTS[job.part][4];
+    return (job.kind === "make" ? "Виготовлення " : "Покращення ") + PARTS[type][4];
+  }
+  // The machine that works or waits with something ready; null when it is free.
+  function working({ now, wait }, id, { job }, notes) {
+    if (!job) return null;
+    if (job.endsAt <= now) return main(row(jobName(job, id), "завершено", "good"), text(notes.ready), button("Забрати", "take", { kind: "ok", wait }));
+    const done = Math.min(100, Math.max(0, (now - job.startedAt) / (job.endsAt - job.startedAt) * 100));
+    return main(`<div class="lab-left"><span>${jobName(job, id)}</span><b>${timeLeft(job.endsAt - now)}</b></div>`, `<div class="lab-progress"><i style="width:${done.toFixed(1)}%"></i></div>`, text(notes.busy));
+  }
+  const machineSub = ({ level }, state) => `Рівень ${level} · ${{ free: "вільний", busy: "працює", done: "готово" }[state]}`;
+  const bigResult = (label, value) => `<div class="lab-result"><span>${label}</span><b>${value}</b></div>`;
+
   const PANELS = {
+    machine(c) {
+      const { lab, ui, wait } = c;
+      const id = ui.sel, machine = lab.machines[id], color = THINGS[id][3];
+      const view = { title: "Станок: " + THINGS[id][0].toLowerCase(), sub: machineSub(machine, jobOf(machine, c.now)) };
+      if (ui.result) {
+        const { kind, q } = ui.result;
+        const end = kind === "make" ? text("Проста деталь уже на складі. Її можна один раз покращити.") : row(...gainOf(id, q), "good") + text("Деталь уже на складі. Відсоток лишається назавжди.");
+        return { ...view, body: main(bigResult("Вдалість деталі", percent(q)), end, button("Гаразд", "shut")) };
+      }
+      const work = working(c, id, machine, {
+        busy: "Станок зайнятий: одночасно він робить лише одну деталь. Коли закінчить, на табличці з’явиться «Готово».",
+        ready: "Деталь чекає в станку. Забери її, щоб побачити результат і звільнити станок."
+      });
+      if (work) return { ...view, body: work };
+      const full = N.FULL_MINUTES[machine.level - 1];
+      const sliders = ui.sliders[id] || START_SLIDERS;
+      const timeOf = (value) => minutes(N.improveMs(machine.level, value));
+      if (ui.step === "make") return { ...view, body: askStart(c, "Виготовити деталь?", full + " хв", "make") };
+      if (ui.step === "improve") return { ...view, body: askStart(c, "Почати покращення?", timeOf(sliders[0]), "improve") };
+      const tries = c.tries(id);
+      if (ui.step === "log") {
+        const rows = tries.map(([q, ...places], i) => `<button type="button" class="lab-try" data-do="again" data-arg="${i}"><b>${percent(q)}</b><span>Час ${timeOf(places[0])} · ${places.slice(1).join(" · ")}</span></button>`).join("");
+        return { ...view, title: "Останні спроби", sub: view.title, back: true, body: main(rows ? text(`Останні ${TRIES_KEPT} спроб на цьому станку. Натисни, щоб повернути повзунки на ці місця.`) + `<div class="lab-tries">${rows}</div>` : none("Тут з’являться налаштування і результати твоїх покращень."), text("Список зберігається лише на цьому пристрої.")) };
+      }
+      if (ui.step === "level") return { ...view, body: confirm(c, `Покращити станок до рівня ${machine.level + 1}?`, PRICES.levels[machine.level], "Покращити", "upgrade", id) };
+      view.tabs = [["make", "Виготовити"], ["up", "Покращити"], ["level", "Рівень"]];
+      if (ui.tab === "make") {
+        const recipe = RAW.filter((item) => N.RECIPES[id][item]);
+        const enough = (item) => lab.raw[item] >= N.RECIPES[id][item];
+        const cells = recipe.map((item) => `<div style="--c:${RAW_COLORS[item]}"><span>${RAW_NAMES[item]}</span><b>${grams(N.RECIPES[id][item])}</b><small class="${enough(item) ? "" : "short"}">є ${grams(lab.raw[item])}</small></div>`).join("");
+        const next = recipe.every(enough) ? button("Виготовити деталь", "step", { arg: "make" })
+          : text(`${RAW.some((item) => lab.raw[item]) ? "Сировини не вистачає." : "Сировини ще немає."} Її продають у Магазині, у розділі «Лабораторія».`) + button("Купити сировину в Магазині", "shop", { kind: "sec" });
+        return { ...view, body: main(`<div class="lab-cells">${cells}</div>`, row("Час", full + " хв"), row("Вийде", "проста деталь, 0 %"), next) };
+      }
+      if (ui.tab === "up") {
+        const simple = lab.parts[id][0] || 0;
+        const sliderRows = ["Час"].concat(SLIDERS[id]).map((name, i) => `<label class="lab-slide" style="--c:${i ? "#C4B5FD" : color}"><span>${name}</span><b>${i ? sliders[i] : timeOf(sliders[0])}</b><input type="range" min="${i ? 0 : N.TIME_MIN}" max="${N.SLIDER_MAX}" step="1" value="${sliders[i]}" data-slide="${i}"${wait ? " disabled" : ""}></label>`).join("");
+        return { ...view, body: main(`<div class="lab-slides">${sliderRows}</div>`, row("Деталь зі складу", simple ? `проста, 0 % × ${simple}` : "немає простих деталей"),
+          `<button type="button" class="lab-row link" data-do="step" data-arg="log"><span>Останні спроби</span><b>${tries.length} →</b></button>`,
+          simple ? button("Почати покращення", "step", { arg: "improve" }) : button("Спершу виготов деталь", "tab", { arg: "make", kind: "sec" })) };
+      }
+      const last = machine.level === N.MAX_LEVEL;
+      return { ...view, body: main(levelCells(machine.level, N.FULL_MINUTES), row("Повний час роботи", last ? full + " хв" : `${full} хв → ${N.FULL_MINUTES[machine.level]} хв`, "good"),
+        text("Рівень лише пришвидшує станок. На вдалість деталі він не впливає."), last ? none("Найвищий рівень") : offer(c, "Покращити станок", PRICES.levels[machine.level], "level")) };
+    },
+
     soon: () => ({ sub: "Поверх ще закритий", body: main(text("Поверх уже є в будівлі, але світло тут увімкнеться, коли вийде його система. Окремо платити за нього не треба.")) }),
 
     store(c) {
@@ -266,7 +359,7 @@
     const view = { title: THINGS[id][0], sub: "", ...(make ? make(c) : { body: "" }) };
     const back = view.back ? `<button type="button" data-do="back" aria-label="Назад">${icon("back")}</button>` : "";
     return `<div class="lab-head">${back}<div><h2>${view.title}</h2><p>${view.sub}</p></div><button type="button" data-do="shut" aria-label="Закрити">${icon("close")}</button></div>`
-      + `<div class="lab-body" data-key="${id}-${c.ui.tab}-${c.ui.step || ""}">${view.tabs ? tabsOf(c.ui, view.tabs) : ""}${view.body}</div>`;
+      + `<div class="lab-body" data-key="${id}-${c.ui.tab}-${c.ui.step || ""}${c.ui.result ? "-result" : ""}">${view.tabs ? tabsOf(c.ui, view.tabs) : ""}${view.body}</div>`;
   }
 
   // ---- The night outside ----
@@ -342,11 +435,29 @@
     let ui = null;
     let night = null; // the scene outside; null inside the laboratory
     let wait = false; // a request is on the way
+    let tries = null; // the last attempts, read from this device
     let camera = { x: 0, cabin: null };
     let drag = null, moved = false, toastTimer = null, ticker = null, watcher = null, timers = [], skipped = false, leaving = null;
 
-    const context = () => ({ lab, ui, cards, wait, now: host.serverNow(), player: host.player(), accounts: host.accounts() });
-    const freshUi = () => ({ floor: 4, ride: null, sel: null, tab: "", step: null, filter: "all" });
+    const context = () => ({ lab, ui, cards, wait, now: host.serverNow(), player: host.player(), accounts: host.accounts(), tries: (id) => readTries()[id] || [] });
+    const freshUi = () => ({ floor: 4, ride: null, sel: null, tab: "", step: null, result: null, filter: "all", sliders: {} });
+
+    // The last attempts of every machine live on this device only: [[q, time, a, b, c], ...], the newest first.
+    const triesKey = () => "crypLabTries:" + host.uid;
+    function readTries() {
+      if (tries) return tries;
+      tries = {};
+      try {
+        const saved = JSON.parse(localStorage.getItem(triesKey())) || {};
+        const good = (item) => Array.isArray(item) && item.length === 5 && item.every((value, i) => Number.isInteger(value) && value >= 0 && value <= (i ? N.SLIDER_MAX : N.Q_MAX));
+        MACHINES.forEach((id) => { if (Array.isArray(saved[id])) tries[id] = saved[id].filter(good).slice(0, TRIES_KEPT); });
+      } catch (error) { /* no storage: the list is simply empty */ }
+      return tries;
+    }
+    function keepTry(id, q, sliders) {
+      readTries()[id] = [[q, ...sliders]].concat(tries[id] || []).slice(0, TRIES_KEPT);
+      try { localStorage.setItem(triesKey(), JSON.stringify(tries)); } catch (error) { /* the list lives until the page is closed */ }
+    }
     const size = () => ({ width: el.col.clientWidth, height: el.col.clientHeight });
 
     // ---- Time and animation ----
@@ -454,17 +565,30 @@
     // ---- Moving about ----
     function go(id, more = {}) {
       const opened = !ui.sel;
-      ui = { ...freshUi(), filter: ui.filter, floor: THINGS[id][2], sel: id, tab: id === "store" ? "raw" : id === "multi" ? "repair" : "make", ...more };
+      ui = { ...freshUi(), filter: ui.filter, sliders: ui.sliders, floor: THINGS[id][2], sel: id, tab: id === "store" ? "raw" : id === "multi" ? "repair" : "make", ...more };
       render(true, opened);
     }
     function shut() {
       if (!ui.sel) return;
       const x = THINGS[ui.sel][1];
       if (x !== null) camera.x = x - size().width / 2;
-      ui = { ...freshUi(), floor: ui.floor };
+      ui = { ...freshUi(), filter: ui.filter, sliders: ui.sliders, floor: ui.floor };
       render(true);
     }
     const set = (change) => { ui = { ...ui, ...change }; render(); };
+    // An action that ends on the first screen of the panel.
+    const act = async (type, payload, change = {}) => { if (await send(type, payload)) set({ step: null, ...change }); };
+
+    // The finished work. After a lost answer the server repeats the state without the result, so it is read from the storage.
+    async function take() {
+      const id = ui.sel, { job } = id === "multi" ? lab.multi : lab.machines[id], before = lab.parts[id];
+      const data = await send("take", { machine: id });
+      if (!data || !job) return;
+      const result = { ...job, ...data.result };
+      if (!data.result && before) result.q = Number(Object.keys(lab.parts[id]).find((q) => (lab.parts[id][q] || 0) > (before[q] || 0)) || 0);
+      if (result.kind === "improve") keepTry(id, result.q, result.sliders);
+      set({ result });
+    }
 
     const ACTS = {
       exit: () => leave(),
@@ -475,6 +599,12 @@
       tab: (tab) => set({ tab, step: null }),
       filter: (filter) => set({ filter }),
       floor: (floor) => { if (ui.sel) shut(); else { ui = { ...ui, floor: Number(floor) }; render(true); } },
+      step: (step) => set({ step }),
+      make: () => act("make", { machine: ui.sel }),
+      improve: () => act("improve", { machine: ui.sel, sliders: ui.sliders[ui.sel] || START_SLIDERS }),
+      take,
+      upgrade: () => act("upgrade", { machine: ui.sel }),
+      again: (index) => set({ step: null, tab: "up", sliders: { ...ui.sliders, [ui.sel]: readTries()[ui.sel][index].slice(1) } }),
       book: () => {},
       ask: () => { night.step = "ask"; render(); },
       unask: () => { night.step = "buy"; render(); },
@@ -486,6 +616,14 @@
       if (moved) return;
       if (target) { if (!target.disabled && ACTS[target.dataset.do]) ACTS[target.dataset.do](target.dataset.arg, target); }
       else if (ui && ui.sel && event.target.closest(".lab-view")) shut();
+    }
+
+    function onInput(event) {
+      const { slide } = event.target.dataset;
+      if (slide === undefined) return;
+      const sliders = (ui.sliders[ui.sel] || START_SLIDERS).slice();
+      sliders[slide] = Number(event.target.value);
+      set({ sliders: { ...ui.sliders, [ui.sel]: sliders } });
     }
 
     // Sideways: the whole building. Up and down: only the cabin of the lift.
@@ -566,6 +704,7 @@
         signs: find(".lab-signs"), icon: find(".lab-icon-place"), low: find(".lab-low"), panel: find(".lab-panel"), toast: find(".lab-toast"), veil: find(".lab-veil")
       };
       node.addEventListener("click", onClick);
+      node.addEventListener("input", onInput);
       node.addEventListener("focusin", onFocus);
       el.view.addEventListener("pointerdown", onDown);
       el.view.addEventListener("pointermove", onMove);
@@ -582,7 +721,7 @@
       if (el) return;
       session += 1;
       host = next;
-      lab = cards = night = null;
+      lab = cards = night = tries = null;
       wait = skipped = false;
       leaving = null;
       ui = freshUi();
