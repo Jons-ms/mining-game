@@ -141,6 +141,8 @@
 .lab-head p { color: #C9C0EE; font-size: 18px; line-height: 19px; }
 /* The head stays, the rest scrolls when the screen is short; the side padding leaves room for the hard shadows. */
 .lab-body { flex: 0 1 auto; display: flex; flex-direction: column; gap: 14px; min-height: 0; margin: 0 -16px; padding: 0 16px calc(24px + var(--safe-bottom)); overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; scrollbar-width: thin; scrollbar-color: #6D5FD0 transparent; }
+.lab-foot { flex: none; padding-bottom: calc(24px + var(--safe-bottom)); }
+.lab-body:has(+ .lab-foot) { padding-bottom: 0; }
 .lab-panel.night .lab-body { gap: 11px; }
 .lab-panel.night p { color: #C9C0EE; }
 .lab-panel.night ul { display: flex; flex-direction: column; gap: 6px; margin: 0; }
@@ -185,8 +187,8 @@
 .lab-raw b { color: #C9C0EE; font-weight: 500; }
 
 /* Machines: sliders, levels, work, the result and the last attempts. */
-.lab-slides { display: flex; flex-direction: column; gap: 8px; }
-.lab-slide { display: grid; grid-template-columns: 1fr auto; }
+.lab-slides { display: flex; flex-direction: column; gap: 6px; }
+.lab-slide { position: relative; display: grid; grid-template-columns: 1fr auto; padding-bottom: 7px; }
 .lab-slide b { color: var(--c); font-weight: 600; }
 .lab-root .lab-slide input { -webkit-appearance: none; appearance: none; grid-column: 1 / 3; width: 100%; height: 28px; margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; cursor: pointer; touch-action: pan-y; }
 .lab-slide input::-webkit-slider-runnable-track { height: 8px; background: #3D2F86; }
@@ -205,10 +207,33 @@
 .lab-result { padding: 14px; background: #17113A; box-shadow: inset 0 0 0 2px #4ADE80; text-align: center; }
 .lab-result span { display: block; color: #C9C0EE; }
 .lab-result b { display: block; color: #4ADE80; font-size: 56px; font-weight: 600; line-height: 59px; }
-.lab-tries { display: flex; flex-direction: column; gap: 6px; }
-.lab-root .lab-try { flex: none; display: grid; grid-template-columns: 76px 1fr; align-items: center; gap: 10px; min-height: 52px; padding: 0 12px; background: #17113A; box-shadow: inset 3px 0 0 var(--c); font-size: 18px; line-height: 19px; text-align: left; }
-.lab-try b { font-size: 24px; font-weight: 600; line-height: 25px; white-space: nowrap; }
-.lab-try span { color: #C9C0EE; }
+/* The last attempts: a bar for each (green: the best, cyan: the sliders stand like that now) and what was changed in it. */
+.lab-tries { --bar: 47px; display: flex; flex-direction: column; gap: 8px; padding: 10px 10px 12px; background: #17113A; }
+.lab-tries h3 { font-size: 20px; line-height: 21px; }
+.lab-tries .top { display: flex; justify-content: space-between; gap: 12px; }
+.lab-tries .top span, .lab-tries em { color: #7BEFA6; }
+.lab-tries-bars { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 4px; }
+.lab-tries-bars > * { height: calc(27px + var(--bar)); }
+.lab-tries-bars span { border: 2px dashed #3B2F86; }
+.lab-root .lab-tries-bars button { display: flex; flex-direction: column; justify-content: flex-end; gap: 3px; padding: 3px; background: transparent; }
+.lab-root .lab-tries-bars button[aria-pressed="true"] { background: #2A2160; box-shadow: inset 0 0 0 2px #FFFFFF; }
+.lab-tries-bars b { font-size: 18px; font-weight: 600; line-height: 18px; text-align: center; }
+.lab-tries-bars i { height: max(3px, calc(var(--bar) * var(--h))); background: #7C6BE0; }
+.lab-tries-bars [aria-pressed="true"] i { background: #3FE0FF; }
+.lab-tries-bars .best b { color: #7BEFA6; }
+.lab-tries-bars .best i { background: #4ADE80; }
+.lab-tries .note { min-height: 58px; } /* three lines: the sliders below must not jump from one attempt to another */
+.lab-tries .note b { display: block; font-weight: 600; }
+.lab-tries .note p { color: #C9C0EE; font-size: 18px; line-height: 19px; }
+.lab-tries em { font-style: normal; font-weight: 600; }
+.lab-tries .worse { color: #FF9CCB; }
+@media (max-height: 740px) {
+  .lab-tries { --bar: 27px; gap: 6px; padding-bottom: 8px; }
+  .lab-tries .note { min-height: 39px; }
+}
+.lab-best { position: absolute; bottom: 0; width: 12px; height: 8px; background: #4ADE80; clip-path: polygon(33% 0, 67% 0, 67% 25%, 83% 25%, 83% 62%, 100% 62%, 100% 100%, 0 100%, 0 62%, 17% 62%, 17% 25%, 33% 25%); pointer-events: none; }
+.lab-best-key { display: flex; align-items: center; gap: 8px; }
+.lab-best-key .lab-best { position: static; flex: none; }
 
 /* Lists: parts and cards. */
 .lab-list { display: flex; flex-direction: column; gap: 6px; max-height: 278px; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; scrollbar-width: thin; scrollbar-color: #6D5FD0 #17113A; }

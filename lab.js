@@ -236,7 +236,7 @@
     return `<button type="button" class="lab-book-icon ${lab.bookOpened ? "" : "new"}" data-do="book" aria-label="Відкрити посібник лаборанта">${[0, 1, 2, 3].map(page).join("")}${lab.bookOpened ? "" : '<b aria-hidden="true">!</b>'}</button>`;
   };
 
-  // ---- Panels: { title, sub, back, tabs, body }. `ui.step` is the screen inside a panel. ----
+  // ---- Panels: { title, sub, back, tabs, body, foot }. `ui.step` is the screen inside a panel; `foot` never scrolls away. ----
 
   const tabsOf = (ui, list) => `<div class="lab-tabs" role="group" aria-label="Дії">${list.map(([id, name]) => `<button type="button" data-do="tab" data-arg="${id}" aria-pressed="${ui.tab === id}">${name}</button>`).join("")}</div>`;
 
@@ -307,6 +307,44 @@
     const done = Math.min(100, Math.max(0, (now - job.startedAt) / (job.endsAt - job.startedAt) * 100));
     return main(`<div class="lab-left"><span>${jobName(job, id)}</span><b>${timeLeft(job.endsAt - now)}</b></div>`, `<div class="lab-progress"><i style="width:${done.toFixed(1)}%"></i></div>`, text(notes.busy));
   }
+
+  // ---- The last attempts of a machine: [[q, time, a, b, c], ...], the newest first (this device only) ----
+  // Where the sliders stand: as the player left them; before the first touch, as in the last attempt.
+  const slidersOf = (ui, tries) => ui.sliders[ui.sel] || (tries.length ? tries[0].slice(1) : START_SLIDERS);
+  const bestTry = (tries) => tries.reduce((best, item) => (best && best[0] >= item[0] ? best : item), null);
+  // The attempt the sliders repeat now (the pressed one when several are the same); -1 for a new combination.
+  function tryNow(tries, sliders, pressed) {
+    const same = (item) => Boolean(item) && sliders.every((value, i) => value === item[i + 1]);
+    return same(tries[pressed]) ? pressed : tries.findIndex(same);
+  }
+  // Bars from the oldest to the newest: a press puts the sliders where they were. Under them: what was changed and what came of it.
+  function triesBox(tries, sliders, pressed, { names, write, wait }) {
+    if (!tries.length) return `<div class="lab-tries"><h3>Твої спроби</h3>${text("Тут з’являться результати твоїх покращень, щоб їх порівнювати. Список зберігається лише на цьому пристрої.")}</div>`;
+    const best = bestTry(tries), now = tryNow(tries, sliders, pressed);
+    const title = (i) => `Спроба ${tries.length - i} з ${tries.length}: ${percent(tries[i][0])}`;
+    // The number on a bar is rounded down: 99,75 % must not look like 100.
+    const bars = tries.map((item, i) => `<button type="button" class="${item === best ? "best" : ""}" data-do="again" data-arg="${i}" aria-pressed="${i === now}" aria-label="${title(i)}${item === best ? ", найкраща" : ""}"${wait ? " disabled" : ""}><b>${Math.floor(item[0] / 4)}</b><i style="--h:${(item[0] / N.Q_MAX).toFixed(2)}"></i></button>`).reverse();
+    const free = Array(N.TRIES_KEPT - tries.length).fill("<span></span>");
+    let head = "Нова комбінація", note = "Такої у списку ще немає.";
+    if (now >= 0) {
+      const [q, ...places] = tries[now], before = tries[now + 1];
+      head = title(now);
+      if (!before) note = tries.length === 1 ? "Поки що єдина спроба у списку." : "Найдавніша спроба у списку.";
+      else {
+        const moves = names.map((name, i) => (places[i] === before[i + 1] ? "" : `${name} ${write(before[i + 1], i)} → ${write(places[i], i)}`)).filter(Boolean);
+        const gain = q - before[0];
+        note = `${moves.join(", ") || "Повзунки стояли так само"}: <em class="${gain < 0 ? "worse" : ""}">${gain ? `${gain > 0 ? "краще" : "гірше"} на ${percent(Math.abs(gain))}` : "результат той самий"}</em>`;
+      }
+    }
+    return `<div class="lab-tries"><div class="top"><h3>Твої спроби</h3><span>найкраща ${percent(best[0])}</span></div><div class="lab-tries-bars" role="group" aria-label="Натисни спробу, щоб поставити повзунки як тоді">${bars.concat(free).join("")}</div>`
+      + `<div class="note" aria-live="polite"><b>${head}</b><p>${note}</p></div></div>`;
+  }
+  // The green mark under a slider: where it stood in the best attempt. The thumb is 18 px wide.
+  function bestMark(value, min) {
+    const share = Math.min(1, Math.max(0, (value - min) / (N.SLIDER_MAX - min)));
+    return `<i class="lab-best" aria-hidden="true" style="left:calc(${(share * 100).toFixed(1)}% + ${(3 - share * 18).toFixed(1)}px)"></i>`;
+  }
+
   const machineSub = ({ level }, state) => `Рівень ${level} · ${{ free: "вільний", busy: "працює", done: "готово" }[state]}`;
   const bigResult = (label, value) => `<div class="lab-result"><span>${label}</span><b>${value}</b></div>`;
 
@@ -375,15 +413,10 @@
       });
       if (work) return { ...view, body: work };
       const full = N.FULL_MINUTES[machine.level - 1];
-      const sliders = ui.sliders[id] || START_SLIDERS;
+      const tries = c.tries(id), sliders = slidersOf(ui, tries);
       const timeOf = (value) => minutes(N.improveMs(machine.level, value));
       if (ui.step === "make") return { ...view, body: askStart(c, "Виготовити деталь?", full + " хв", "make") };
       if (ui.step === "improve") return { ...view, body: askStart(c, "Почати покращення?", timeOf(sliders[0]), "improve") };
-      const tries = c.tries(id);
-      if (ui.step === "log") {
-        const rows = tries.map(([q, ...places], i) => `<button type="button" class="lab-try" data-do="again" data-arg="${i}"><b>${percent(q)}</b><span>Час ${timeOf(places[0])} · ${places.slice(1).join(" · ")}</span></button>`).join("");
-        return { ...view, title: "Останні спроби", sub: view.title, back: true, body: main(rows ? text(`Останні ${N.TRIES_KEPT} спроб на цьому станку. Натисни, щоб повернути повзунки на ці місця.`) + `<div class="lab-tries">${rows}</div>` : none("Тут з’являться налаштування і результати твоїх покращень."), text("Список зберігається лише на цьому пристрої.")) };
-      }
       if (ui.step === "level") return { ...view, body: confirm(c, `Покращити станок до рівня ${machine.level + 1}?`, PRICES.levels[machine.level], "Покращити", "upgrade", id) };
       view.tabs = [["make", "Виготовити"], ["up", "Покращити"], ["level", "Рівень"]];
       if (ui.tab === "make") {
@@ -396,10 +429,16 @@
       }
       if (ui.tab === "up") {
         const simple = lab.parts[id][0] || 0;
-        const sliderRows = ["Час"].concat(SLIDERS[id]).map((name, i) => `<label class="lab-slide" style="--c:${i ? "#C4B5FD" : color}"><span>${name}</span><b>${i ? sliders[i] : timeOf(sliders[0])}</b><input type="range" min="${i ? 0 : N.TIME_MIN}" max="${N.SLIDER_MAX}" step="1" value="${sliders[i]}" data-slide="${i}"${wait ? " disabled" : ""}></label>`).join("");
-        return { ...view, body: main(`<div class="lab-slides">${sliderRows}</div>`, row("Деталь зі складу", simple ? `проста, 0 % × ${simple}` : "немає простих деталей"),
-          `<button type="button" class="lab-row link" data-do="step" data-arg="log"><span>Останні спроби</span><b>${tries.length} →</b></button>`,
-          simple ? button("Почати покращення", "step", { arg: "improve" }) : button("Спершу виготов деталь", "tab", { arg: "make", kind: "sec" })) };
+        const names = ["Час"].concat(SLIDERS[id]), best = bestTry(tries);
+        const write = (value, i) => (i ? value : timeOf(value));
+        const sliderRows = names.map((name, i) => {
+          const min = i ? 0 : N.TIME_MIN;
+          return `<label class="lab-slide" style="--c:${i ? "#C4B5FD" : color}"><span>${name}</span><b>${write(sliders[i], i)}</b><input type="range" min="${min}" max="${N.SLIDER_MAX}" step="1" value="${sliders[i]}" data-slide="${i}"${wait ? " disabled" : ""}>${best ? bestMark(best[i + 1], min) : ""}</label>`;
+        }).join("");
+        return { ...view, body: main(triesBox(tries, sliders, ui.tried, { names, write, wait }),
+          `<div class="lab-slides">${sliderRows}${best ? '<p class="lab-text lab-best-key"><i class="lab-best" aria-hidden="true"></i>так стояли повзунки в найкращій спробі</p>' : ""}</div>`,
+          row("Деталь зі складу", simple ? `проста, 0 % × ${simple}` : "немає простих деталей")),
+          foot: simple ? button("Почати покращення", "step", { arg: "improve" }) : button("Спершу виготов деталь", "tab", { arg: "make", kind: "sec" }) };
       }
       const last = machine.level === N.MAX_LEVEL;
       return { ...view, body: main(levelCells(machine.level, N.FULL_MINUTES), row("Повний час роботи", last ? full + " хв" : `${full} хв → ${N.FULL_MINUTES[machine.level]} хв`, "good"),
@@ -604,7 +643,7 @@
     const view = { title: THINGS[id][0], sub: "", ...(make ? make(c) : { body: "" }) };
     const back = view.back ? `<button type="button" data-do="back" aria-label="Назад">${icon("back")}</button>` : "";
     return `<div class="lab-head">${back}<div><h2>${view.title}</h2><p>${view.sub}</p></div><button type="button" data-do="shut" aria-label="Закрити">${icon("close")}</button></div>`
-      + `<div class="lab-body" data-key="${id}-${c.ui.tab}-${c.ui.step || ""}${c.ui.result ? "-result" : ""}">${view.tabs ? tabsOf(c.ui, view.tabs) : ""}${view.body}</div>`;
+      + `<div class="lab-body" data-key="${id}-${c.ui.tab}-${c.ui.step || ""}${c.ui.result ? "-result" : ""}">${view.tabs ? tabsOf(c.ui, view.tabs) : ""}${view.body}</div>${view.foot ? `<div class="lab-foot">${view.foot}</div>` : ""}`;
   }
 
   // ---- The night outside ----
@@ -691,9 +730,9 @@
     let drag = null, rider = null, scrub = null, lastView = null, signsTimer = null, moved = false, toastTimer = null, ticker = null, watcher = null, timers = [], skipped = false, leaving = null;
 
     // A card that already stands on a server (put there on another device) is no longer in the storage.
-    const context = () => ({ lab, ui, cards: cards && cards.filter((card) => !lab.field[card.id]), wait, now: host.serverNow(), player: host.player(), accounts: host.accounts(), tries: (id) => readTries()[id] || [] });
+    const context = () => ({ lab, ui, cards: cards && cards.filter((card) => !lab.field[card.id]), wait, now: host.serverNow(), player: host.player(), accounts: host.accounts(), tries: triesOf });
     // What is open. Between two panels only the filter, the sliders and the parts on the table are kept.
-    const freshUi = ({ filter = "all", sliders = {}, table = {} } = {}) => ({ floor: 4, ride: null, sel: null, tab: "", step: null, result: null, pick: null, slot: null, view: null, hand: null, currency: "uah", amount: "", typed: false, all: false, filter, sliders, table });
+    const freshUi = ({ filter = "all", sliders = {}, table = {} } = {}) => ({ floor: 4, ride: null, sel: null, tab: "", step: null, result: null, pick: null, slot: null, view: null, hand: null, currency: "uah", amount: "", typed: false, all: false, tried: null, filter, sliders, table });
 
     // The last attempts of every machine live on this device only: [[q, time, a, b, c], ...], the newest first.
     const triesKey = () => "crypLabTries:" + host.uid;
@@ -707,8 +746,9 @@
       } catch (error) { /* no storage: the list is simply empty */ }
       return tries;
     }
+    function triesOf(id) { return readTries()[id] || []; }
     function keepTry(id, q, sliders) {
-      readTries()[id] = [[q, ...sliders]].concat(tries[id] || []).slice(0, N.TRIES_KEPT);
+      readTries()[id] = [[q, ...sliders]].concat(triesOf(id)).slice(0, N.TRIES_KEPT);
       try { localStorage.setItem(triesKey(), JSON.stringify(tries)); } catch (error) { /* the list lives until the page is closed */ }
     }
     const size = () => ({ width: el.col.clientWidth, height: el.col.clientHeight });
@@ -894,7 +934,7 @@
       floor: (floor) => { if (ui.sel) shut(); else { ui = { ...ui, floor: Number(floor) }; render(true); } },
       step: (step) => set({ step }),
       make: () => start("make", { machine: ui.sel }),
-      improve: () => start("improve", { machine: ui.sel, sliders: ui.sliders[ui.sel] || START_SLIDERS }),
+      improve: () => start("improve", { machine: ui.sel, sliders: slidersOf(ui, triesOf(ui.sel)) }),
       take,
       pick: (type) => set({ step: "pick", pick: type }),
       choose: (value) => { const [type, picked] = value.split(":"); set({ step: null, table: { ...onTable(lab, ui.table), [type]: type === "chip" ? picked : Number(picked) } }); },
@@ -926,7 +966,7 @@
       fill: () => go("vault", { step: "topUp" }),
       autoPay: () => act("autoPay", { on: !lab.electricity.autoPay }),
       upgrade: () => act("upgrade", { machine: ui.sel }),
-      again: (index) => set({ step: null, tab: "up", sliders: { ...ui.sliders, [ui.sel]: readTries()[ui.sel][index].slice(1) } }),
+      again: (index) => set({ tried: Number(index), sliders: { ...ui.sliders, [ui.sel]: triesOf(ui.sel)[index].slice(1) } }),
       book: openBook,
       ask: () => { night.step = "ask"; render(); },
       unask: () => { night.step = "buy"; render(); },
@@ -1037,7 +1077,7 @@
       if (event.target.dataset.amount) { set({ amount: event.target.value, typed: true, all: false }); return; }
       const { slide } = event.target.dataset;
       if (slide === undefined) return;
-      const sliders = (ui.sliders[ui.sel] || START_SLIDERS).slice();
+      const sliders = slidersOf(ui, triesOf(ui.sel)).slice();
       sliders[slide] = Number(event.target.value);
       set({ sliders: { ...ui.sliders, [ui.sel]: sliders } });
     }

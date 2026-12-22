@@ -110,11 +110,48 @@ test('a machine: the recipe, what is missing and where to buy it', () => {
 test('sliders: the time is that of the level, the hidden ones never say more than their place', () => {
   const value = publicLab((stored) => { stored.machines.cool.level = 3; stored.parts.cool = { 0: 2, 300: 1 }; });
   const html = lab.panel(context(value, { sel: 'cool', tab: 'up', sliders: { cool: [37, 1, 2, 3] } }));
-  assert.match(words(html), /Час 11,1 хв В’язкість пасти 1 Кут лопатей 2 Щільність радіатора 3 Деталь зі складу проста, 0 % × 2 Останні спроби 0 → Почати покращення/);
+  assert.match(words(html), /Час 11,1 хв В’язкість пасти 1 Кут лопатей 2 Щільність радіатора 3 Деталь зі складу проста, 0 % × 2 Почати покращення$/);
   assert.deepEqual(html.match(/min="\d+" max="\d+" step="1"/g), ['min="10" max="100" step="1"', ...Array(3).fill('min="0" max="100" step="1"')]);
   assert.match(words(lab.panel(context(publicLab(), { sel: 'cool', tab: 'up' }))), /немає простих деталей .*Спершу виготов деталь/);
-  const log = words(lab.panel(context(value, { sel: 'cool', tab: 'up', step: 'log' }, { tries: () => [[250, 100, 4, 5, 6]] })));
-  assert.match(log, /Останні спроби Станок: охолодження .*62,5 % Час 30 хв · 4 · 5 · 6 Список зберігається лише на цьому пристрої/);
+});
+
+// The newest first, as they are kept: [q, time, a, b, c].
+const TRIES = [[324, 60, 10, 75, 40], [332, 60, 30, 75, 40], [312, 40, 30, 75, 40], [262, 40, 30, 90, 50], [399, 40, 30, 70, 50]];
+const attempts = (ui = {}, tries = TRIES) => lab.panel(context(publicLab((value) => { value.parts.cool = { 0: 1 }; }), { sel: 'cool', tab: 'up', ...ui }, { tries: () => tries }));
+
+test('the last attempts: a bar for each, the oldest on the left, the best and the present one are marked', () => {
+  const html = attempts();
+  const bars = [...html.matchAll(/<button type="button" class="(\w*)" data-do="again" data-arg="(\d)" aria-pressed="(\w+)" aria-label="([^"]+)"><b>(\d+)<\/b>/g)].map((match) => match.slice(1));
+  assert.deepEqual(bars.map(([, arg]) => arg), ['4', '3', '2', '1', '0']);
+  assert.deepEqual(bars.map((bar) => bar[4]), ['99', '65', '78', '83', '81'], 'rounded down: 99,75 % is not 100');
+  assert.deepEqual(bars.map(([best]) => best), ['best', '', '', '', '']);
+  assert.deepEqual(bars.map(([, , pressed]) => pressed), ['false', 'false', 'false', 'false', 'true'], 'before the first touch the sliders stand as in the last attempt');
+  assert.equal(bars[0][3], 'Спроба 1 з 5: 99,75 %, найкраща');
+  assert.equal(html.match(/<span><\/span>/g).length, 5, 'free places up to 10');
+  assert.deepEqual([...html.matchAll(/value="(\d+)" data-slide/g)].map((match) => Number(match[1])), [60, 10, 75, 40]);
+});
+
+test('the last attempts: what was changed and what came of it', () => {
+  const note = (ui, tries) => words(attempts(ui, tries).match(/<div class="note"[^>]*>(.*?)<\/div>/)[1]);
+  const at = (index) => ({ tried: index, sliders: { cool: TRIES[index].slice(1) } });
+  assert.equal(note(), 'Спроба 5 з 5: 81 % В’язкість пасти 30 → 10: гірше на 2 %');
+  assert.equal(note(at(1)), 'Спроба 4 з 5: 83 % Час 24 хв → 36 хв: краще на 5 %');
+  assert.equal(note(at(2)), 'Спроба 3 з 5: 78 % Кут лопатей 90 → 75, Щільність радіатора 50 → 40: краще на 12,5 %');
+  assert.equal(note(at(4)), 'Спроба 1 з 5: 99,75 % Найдавніша спроба у списку.');
+  assert.equal(note({ sliders: { cool: [60, 11, 75, 40] } }), 'Нова комбінація Такої у списку ще немає.');
+  assert.equal(note({}, [TRIES[0]]), 'Спроба 1 з 1: 81 % Поки що єдина спроба у списку.');
+  const twice = [TRIES[0], TRIES[0], TRIES[1]];
+  assert.equal(note({}, twice), 'Спроба 3 з 3: 81 % Повзунки стояли так само: результат той самий');
+  assert.match(note({ tried: 1, sliders: { cool: TRIES[0].slice(1) } }, twice), /^Спроба 2 з 3/, 'of two equal attempts the pressed one is shown');
+});
+
+test('the last attempts: marks under the sliders show the best one; without attempts there is only a hint', () => {
+  const marks = [...attempts().matchAll(/<i class="lab-best" aria-hidden="true" style="left:calc\(([\d.]+)% \+ (-?[\d.]+)px\)/g)].map((match) => [Number(match[1]), Number(match[2])]);
+  assert.deepEqual(marks, [[33.3, -3], [30, -2.4], [70, -9.6], [50, -6]], 'the time slider starts at 10');
+  const empty = attempts({}, []);
+  assert.match(words(empty), /Твої спроби Тут з’являться результати .* лише на цьому пристрої\. Час 30 хв В’язкість пасти 50/);
+  assert.doesNotMatch(empty, /lab-best|data-do="again"/);
+  assert.match(attempts(), /<\/div><div class="lab-foot"><button[^>]*>Почати покращення<\/button><\/div>$/, 'the button does not scroll away');
 });
 
 test('a machine that works, that is ready, and the result', () => {
