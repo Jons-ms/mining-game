@@ -86,11 +86,14 @@
 .lab-ride { position: absolute; right: 62px; top: 52px; padding: 5px 10px; background: #FDE68A; box-shadow: 4px 4px 0 #92400E; color: #3A1E08; font-size: 22px; font-weight: 600; line-height: 24px; white-space: nowrap; }
 .lab-ride.right { right: auto; left: 62px; }
 
-.lab-signs { position: absolute; left: 0; top: 0; pointer-events: none; }
-.lab-signs span { position: absolute; left: 0; padding: 2px 10px 2px 12px; background: #F1EEFF; box-shadow: 3px 3px 0 rgba(12, 8, 34, .7); color: #1A1442; font-size: 17px; font-weight: 600; line-height: 18px; white-space: nowrap; }
+.lab-signs { position: absolute; left: 0; top: 0; pointer-events: none; transition: opacity .2s; }
+.lab-signs.off { opacity: 0; }
+.lab-signs span { position: absolute; left: 12px; padding: 2px 10px 2px 12px; background: #F1EEFF; box-shadow: 3px 3px 0 rgba(12, 8, 34, .7); color: #1A1442; font-size: 17px; font-weight: 600; line-height: 18px; white-space: nowrap; }
 .lab-top { position: absolute; left: 0; top: 0; width: 100%; height: calc(88px + var(--safe-top)); background: linear-gradient(#0A0722 72%, rgba(10, 7, 34, 0)); pointer-events: none; }
 .lab h1 { position: absolute; left: 78px; top: calc(32px + var(--safe-top)); color: #FFE4F1; text-shadow: 0 0 6px #FF4FA8, 3px 3px 0 #B8237A; }
-.lab-map { position: absolute; left: 16px; right: 16px; bottom: calc(18px + var(--safe-bottom)); height: 28px; background: rgba(12, 8, 34, .94); box-shadow: 0 0 0 2px #4C3A9A; pointer-events: none; }
+.lab-map { position: absolute; left: 16px; right: 16px; bottom: calc(18px + var(--safe-bottom)); height: 28px; background: rgba(12, 8, 34, .94); box-shadow: 0 0 0 2px #4C3A9A; cursor: pointer; touch-action: none; }
+.lab-map::before { content: ""; position: absolute; left: -8px; right: -8px; top: -14px; bottom: -14px; } /* a wider target for the finger */
+.lab-map i, .lab-map b { pointer-events: none; }
 .lab-map i { position: absolute; top: 9px; width: 10px; height: 10px; margin-left: -5px; background: #A99CF0; }
 .lab-map i.busy { background: #FBBF24; }
 .lab-map i.done { background: #4ADE80; }
