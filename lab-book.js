@@ -12,6 +12,7 @@
    *  - "start", "Знайомство": read once, in order. Every page is one thought: a picture, a few plain sentences, "Запам'ятай".
    *  - "guide", "Довідник": opened when a number is needed. Every page: a picture or a chart, the numbers, the rules.
    * Every number of the game comes from lab-numbers.js, so a new price changes the books by itself.
+   * On a computer an open book shows two pages at once.
    * lab.js opens the shelf: CrypLabBook.open(place, { pages, calm, onTurn, onHide, onClose }); `pages`: where each book was closed;
    * `onHide(true)`: nothing under the books is seen.
    */
@@ -238,13 +239,14 @@
       dots("За нові поверхи доплачувати не треба."))
   ];
 
-  const BOOKS = { start: { name: "Знайомство", about: "Як працює лабораторія. Прочитай першою.", pages: START }, guide: { name: "Довідник", about: "Усі числа: рецепти, ціни, графіки.", pages: GUIDE } };
+  const BOOKS = { start: { name: "Знайомство", about: "Як працює лабораторія. Прочитай першою.", cover: ["#15141B", "#FF5FAE"], pages: START }, guide: { name: "Довідник", about: "Усі числа: рецепти, ціни, графіки.", cover: ["#15141B", "#FFC53D"], pages: GUIDE } };
+  const ART = "assets/lab/book-";
   const pageOf = (id) => GUIDE.findIndex((page) => page.id === id);
 
-  // The covers are simple for now: the owner chooses their look separately.
-  const coverHtml = (book) => `<div class="cover ${book}"><h1>${BOOKS[book].name}</h1>${picture(book === "start" ? "card" : "store")}</div>`;
-  function pageHtml(book, n) {
-    if (n === 0) return coverHtml(book);
+  // The covers (docs/lab/book-covers): the closed book of the shelf, and the front for a short and a tall page.
+  const coverHtml = (book, art) => ["", "-tall"].map((size) => `<img class="front${size}" src="${art}${book}${size}.png" alt="${BOOKS[book].name}" draggable="false">`).join("");
+  function pageHtml(book, n, art = ART) {
+    if (n === 0) return coverHtml(book, art);
     const { tone, section, title, body, more } = BOOKS[book].pages[n];
     const top = book === "start" ? `<span>${n}</span><button type="button" data-go="guide:${more}">У Довіднику: ${GUIDE[pageOf(more)].title} ›</button>` : `<span>${section || "Довідник"}</span><span>${n}</span>`;
     return `<div class="text ${tone} ${book}"><div class="top">${top}</div><h2>${title}</h2><div class="body">${body}</div></div>`;
@@ -253,74 +255,113 @@
   // ---- The shelf and the open book ----
   const arrow = (d) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
 
-  function open(place, { pages = {}, calm = false, onTurn = () => {}, onHide = () => {}, onClose }) {
+  function open(place, { pages = {}, calm = false, art = ART, onTurn = () => {}, onHide = () => {}, onClose }) {
     let book = null, n = 0, count = 0; // the open book, its page and the number of its leaves; no book: the shelf
     let leaves = [], darkness = [];
+    let wide = false; // two pages at once
     let frame = 0, turning = false, drag = null, moved = false, closing = false;
     const fresh = !pages.start && !pages.guide;
-    const spine = (id) => `<button type="button" class="spine" data-go="${id}">${coverHtml(id)}${id === "start" && fresh ? '<em>Почни тут</em>' : ""}<span>${BOOKS[id].about}</span></button>`;
+    const spine = (id) => `<button type="button" class="spine" data-go="${id}"><img src="${art}${id}-shelf.png" alt="${BOOKS[id].name}" draggable="false">${id === "start" && fresh ? '<em>Почни тут</em>' : ""}<span>${BOOKS[id].about}</span></button>`;
     place.innerHTML = `<div class="lab-book" role="dialog" aria-modal="true" aria-label="Посібник лаборанта"><i class="veil"></i><div class="hold"><div class="fly"><div class="shelf"><h1>Посібник лаборанта</h1><div>${spine("start")}${spine("guide")}</div></div>`
-      + `<div class="bk" hidden><i class="cover-back"></i><i class="edges"></i><div class="stage"><div class="leaves"></div><i class="shade"></i><i class="more-below" aria-hidden="true">${arrow("M6 9l6 6 6-6")}</i><div class="rings" aria-hidden="true">${"<i></i>".repeat(9)}</div></div>`
-      + `<button type="button" class="books" data-book="shelf">${arrow("M15 5l-7 7 7 7")}Книги</button><div class="nav"><button type="button" data-book="prev" aria-label="Попередня сторінка">${arrow("M15 5l-7 7 7 7")}</button><button type="button" data-go="guide:contents"></button><div class="progress"><span></span><i><u></u></i></div><button type="button" data-book="next" aria-label="Наступна сторінка">${arrow("M9 5l7 7-7 7")}</button></div></div>`
+      + `<div class="zoom"><div class="bk" hidden><div class="tome"><i class="cover-back"></i><i class="cover-back left"></i><div class="stage"><div class="leaves"></div><i class="shade"></i><i class="more-below" aria-hidden="true">${arrow("M6 9l6 6 6-6")}</i><div class="rings" aria-hidden="true">${"<i></i>".repeat(9)}</div></div></div>`
+      + `<button type="button" class="books" data-book="shelf">${arrow("M15 5l-7 7 7 7")}Книги</button><div class="nav"><button type="button" data-book="prev" aria-label="Попередня сторінка">${arrow("M15 5l-7 7 7 7")}</button><button type="button" data-go="guide:contents"></button><div class="progress"><span></span><i><u></u></i></div><button type="button" data-book="next" aria-label="Наступна сторінка">${arrow("M9 5l7 7-7 7")}</button></div></div></div>`
       + `<button type="button" class="close" data-book="close" aria-label="Закрити посібник">${arrow("M6 6l12 12M18 6L6 18")}</button></div></div></div>`;
     const root = place.firstElementChild;
     const find = (name) => root.querySelector(name);
-    const [stage, sheets, shade, below, bk, shelf, veil, label, progress, prev, next] = [".stage", ".leaves", ".shade", ".more-below", ".bk", ".shelf", ".veil", ".nav [data-go]", ".progress", "[data-book=prev]", "[data-book=next]"].map(find);
+    const [stage, sheets, shade, below, bk, tome, leftSide, shelf, veil, label, progress, prev, next] = [".stage", ".leaves", ".shade", ".more-below", ".bk", ".tome", ".cover-back.left", ".shelf", ".veil", ".nav [data-go]", ".progress", "[data-book=prev]", "[data-book=next]"].map(find);
 
     // Drawn for 390 x 844. A narrow screen scales it, a short one gets shorter pages: the pictures shrink, the text stays.
+    // A wide screen shows two pages, drawn for 756 x 700.
     function fit() {
-      const { width, height } = root.getBoundingClientRect();
-      const k = Math.min(width / 390, Math.max(1, height / 844)) || 1;
+      const width = root.clientWidth, height = root.clientHeight, before = wide;
+      if (!width) return;
+      wide = width >= 860 && height >= 560 && width > height * 1.1;
+      const k = wide ? Math.min(1.8, width / 756, height / 700) : Math.min(width / 390, Math.max(1, height / 844));
+      const h = wide ? 700 : Math.min(844, height / k);
       root.style.setProperty("--k", k);
-      root.style.setProperty("--h", `${Math.min(844, height / k)}px`);
+      root.style.setProperty("--h", `${h}px`);
+      root.classList.toggle("wide", wide);
+      root.classList.toggle("tall", h > 750);
+      if (wide !== before && book) { cancelAnimationFrame(frame); drag = null; settle(startOf(n)); }
       hint();
     }
     const watcher = new ResizeObserver(fit);
+
+    // `n` is the page on the screen; of two pages it is the left one (odd). The cover (0) is always alone.
+    const startOf = (page) => (wide && page ? page - (page + 1) % 2 : page);
+    const after = () => (wide && n ? n + 2 : n + 1);
+    const before = () => (wide && n > 1 ? n - 2 : n - 1);
     // A page that is still too long says so: an arrow at the bottom until the end is reached.
     function hint() {
       const leaf = leaves[n];
       below.classList.toggle("on", Boolean(leaf) && !turning && leaf.scrollHeight - leaf.clientHeight - leaf.scrollTop > 6);
     }
 
-    // One leaf turns around the rings: t = 0 lies flat, 1 is fully turned over.
-    function pose(leaf, under, t) {
-      leaves[under].style.cssText = "visibility:visible;z-index:1;will-change:transform";
-      shade.style.opacity = 0.55 * (1 - t);
-      leaves[leaf].style.cssText = `visibility:visible;z-index:3;will-change:transform;transform:rotateY(${-t * 100}deg)`;
-      darkness[leaf].style.opacity = 0.42 * Math.sin((Math.min(1, t) * Math.PI) / 2);
+    // Between two views, `from` (the earlier one) and `to`: t = 0 shows the first, 1 the second.
+    const lay = (leaf, z, turn = 0) => { if (leaf) leaf.style.cssText = `visibility:visible;z-index:${z};will-change:transform${turn ? `;transform:rotateY(${turn}deg)` : ""}`; };
+    function pose(from, to, t) {
+      if (!wide) {     // one leaf turns around the rings
+        lay(leaves[to], 1);
+        shade.style.opacity = 0.55 * (1 - t);
+        lay(leaves[from], 3, -t * 100);
+        darkness[from].style.opacity = 0.42 * Math.sin((Math.min(1, t) * Math.PI) / 2);
+        return;
+      }
+      // Two pages: the right one lifts up to the middle, then its other side comes down on the left.
+      const right = from ? from + 1 : 0, up = t < 0.5, dark = 0.5 * Math.sin(Math.min(1, Math.max(0, t)) * Math.PI);
+      if (from) lay(leaves[from], 1);
+      lay(leaves[to + 1], 1);
+      lay(leaves[right], 3, up ? -180 * t : -90);
+      lay(leaves[to], 3, up ? 90 : 180 * (1 - t));
+      leaves[right].style.visibility = up ? "visible" : "hidden";
+      leaves[to].style.visibility = up ? "hidden" : "visible";
+      darkness[right].style.opacity = darkness[to].style.opacity = dark;
+      if (!from) hinge(t);
     }
-    // The open page and its neighbours stay drawn on their own layers, so a turn never shows holes.
+    // The closed book lies in the middle; while its cover opens, the book moves to the right and shows its left side.
+    function hinge(t) {
+      tome.style.transform = wide && t < 1 ? `translateX(${-179 * (1 - t)}px)` : "";
+      leftSide.style.transform = `rotateY(${t < 0.5 ? 90 : 180 * (1 - t)}deg)`;
+      leftSide.style.visibility = t < 0.5 ? "hidden" : "visible";
+    }
+    // The open pages and their neighbours stay drawn on their own layers, so a turn never shows holes.
     function settle(to) {
       n = to;
       turning = false;
       shade.style.opacity = 0;
+      const last = wide && n ? n + 1 : n;
       leaves.forEach((leaf, i) => {
-        leaf.style.cssText = i === n ? "visibility:visible;z-index:1;will-change:transform" : Math.abs(i - n) < 2 ? "will-change:transform" : "";
-        leaf.inert = i !== n;
+        const shown = i >= n && i <= last;
+        leaf.style.cssText = shown ? "visibility:visible;z-index:1;will-change:transform" : i >= n - 2 && i <= last + 2 ? "will-change:transform" : "";
+        leaf.inert = !shown;
         darkness[i].style.opacity = 0;
-        if (i !== n) leaf.scrollTop = 0;
+        if (!shown) leaf.scrollTop = 0;
       });
-      label.textContent = `Зміст · ${n} із ${count - 1}`;
-      progress.firstElementChild.textContent = n ? `${n} із ${count - 1}` : BOOKS[book].name;
-      progress.querySelector("u").style.width = `${n / (count - 1) * 100}%`;
+      hinge(n ? 1 : 0);
+      const shownLast = Math.min(last, count - 1), where = `${shownLast > n ? `${n}–${shownLast}` : n} із ${count - 1}`;
+      label.textContent = n ? `Зміст · ${where}` : "Зміст";
+      progress.firstElementChild.textContent = n ? where : BOOKS[book].name;
+      progress.querySelector("u").style.width = `${shownLast / (count - 1) * 100}%`;
       prev.disabled = n === 0;
-      next.disabled = n === count - 1;
+      next.disabled = after() >= count;
       hint();
       onTurn(book, n);
     }
-    function run(leaf, under, from, to, end) {
-      const time = 120 + 380 * Math.abs(to - from), began = performance.now();
+    function run(from, to, start, stop, end) {
+      const time = (wide ? 200 : 120) + 380 * Math.abs(stop - start), began = performance.now();
       turning = true;
       hint();
       const tick = (now) => {
         const k = Math.max(0, Math.min(1, (now - began) / time));
-        pose(leaf, under, from + (to - from) * (k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2));
+        pose(from, to, start + (stop - start) * (k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2));
         if (k < 1) frame = requestAnimationFrame(tick); else settle(end);
       };
       frame = requestAnimationFrame(tick);
     }
-    function flip(to) {
-      if (!book || turning || closing || to === n || to < 0 || to >= count) return;
+    function flip(page) {
+      if (!book || turning || closing || page < 0 || page >= count) return;
+      const to = startOf(page);
+      if (to === n) return;
       if (calm) settle(to);
       else if (to > n) run(n, to, 0, 1, to);
       else run(to, n, 1, 0, to);
@@ -333,16 +374,17 @@
       const first = page === null && !pages[id];
       book = id;
       count = BOOKS[id].pages.length;
-      sheets.innerHTML = BOOKS[id].pages.map((_, i) => `<article class="${i ? "" : "first"}">${pageHtml(id, i)}<i class="dark"></i></article>`).join("");
+      sheets.innerHTML = BOOKS[id].pages.map((_, i) => `<article class="${i ? (i % 2 ? "odd" : "even") : "first even"}">${pageHtml(id, i, art)}<i class="dark"></i></article>`).join("") + (count % 2 ? "" : `<article class="even blank">${picture(id === "start" ? "card" : "store")}<i class="dark"></i></article>`);
       leaves = [...sheets.children];
       darkness = leaves.map((leaf) => leaf.lastElementChild);
       leaves.forEach((leaf) => leaf.addEventListener("scroll", hint, { passive: true }));
       shelf.hidden = true;
       bk.hidden = false;
       bk.dataset.open = id;
-      settle(first && !calm ? 0 : Math.max(1, Math.min(count - 1, Math.round(page ?? pages[id]) || 1)));
+      ["--cover", "--line"].forEach((name, i) => bk.style.setProperty(name, BOOKS[id].cover[i])); // the binding around the pages
+      settle(first && !calm ? 0 : startOf(Math.max(1, Math.min(count - 1, Math.round(page ?? pages[id]) || 1))));
       if (calm) return;
-      bk.animate([{ transform: "scale(.7)", opacity: 0 }, { transform: "none", opacity: 1 }], { duration: 260, easing: "cubic-bezier(.2,.75,.25,1)" });
+      find(".zoom").animate([{ transform: "scale(.7)", opacity: 0 }, { transform: "none", opacity: 1 }], { duration: 260, easing: "cubic-bezier(.2,.75,.25,1)" });
       if (first) { clearTimeout(opening); opening = setTimeout(() => { if (book === id && n === 0 && !drag) flip(1); }, 620); }
     }
     let opening = 0;
@@ -390,24 +432,24 @@
       if (!drag.dir) {
         if (Math.abs(shift) < 8 || Math.abs(shift) < Math.abs(event.clientY - drag.y)) return;
         const dir = shift < 0 ? 1 : -1;
-        if (n + dir < 0 || n + dir >= count) return;
+        if (dir > 0 ? after() >= count : n === 0) return;
         drag.dir = dir;
         moved = true;
         stage.setPointerCapture(event.pointerId);
       }
-      drag.t = Math.max(0, Math.min(1, (-shift * drag.dir) / 300));
+      drag.t = Math.max(0, Math.min(1, (-shift * drag.dir) / (wide ? 640 * root.clientHeight / 700 : 300)));
       if (calm) return;
-      if (drag.dir > 0) pose(n, n + 1, drag.t); else pose(n - 1, n, 1 - drag.t);
+      if (drag.dir > 0) pose(n, after(), drag.t); else pose(before(), n, 1 - drag.t);
     });
     const drop = (event) => {
       if (!drag || drag.id !== event.pointerId) return;
       const { dir, t } = drag;
       drag = null;
       if (!dir) return;
-      const to = t > 0.16 ? n + dir : n;
+      const other = dir > 0 ? after() : before(), to = t > 0.16 ? other : n;
       if (calm) settle(to);
-      else if (dir > 0) run(n, n + 1, t, to === n ? 0 : 1, to);
-      else run(n - 1, n, 1 - t, to === n ? 1 : 0, to);
+      else if (dir > 0) run(n, other, t, to === n ? 0 : 1, to);
+      else run(other, n, 1 - t, to === n ? 1 : 0, to);
     };
     stage.addEventListener("pointerup", drop);
     stage.addEventListener("pointercancel", drop);
@@ -420,7 +462,7 @@
         take(id, name ? pageOf(name) : null);
       } else if (target.dataset.book === "close") close();
       else if (target.dataset.book === "shelf") toShelf();
-      else flip(n + (target.dataset.book === "next" ? 1 : -1));
+      else flip(target.dataset.book === "next" ? after() : before());
     });
 
     fit();
@@ -431,7 +473,7 @@
     }
     const cover = setTimeout(() => onHide(true), calm ? 0 : 520);
     find(".spine").focus({ preventScroll: true });
-    return { close, destroy, turn: (dir) => flip(n + dir) };
+    return { close, destroy, turn: (dir) => flip(dir > 0 ? after() : before()) };
   }
 
   return { BOOKS, pageOf, pageHtml, open };
