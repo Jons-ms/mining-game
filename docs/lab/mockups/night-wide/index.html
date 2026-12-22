@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<title>Фон входу в лабораторію</title>
+<meta name="claude:search" content="Preview of five animated pixel-art night backgrounds for the entry scene of a laboratory in a browser game: neon city, cable bridge, snowy mountains with aurora, port with a power station, spaceport with a rocket. Pick a version, watch it move and play the entry flight into the lift, full screen or in the page. Dark neon look, interface in Ukrainian.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Handjet:wght@500;600;700&family=Press+Start+2P&display=swap">
+<style>
+:root{color-scheme:dark;--bg:#0A0722;--panel:#17113A;--ink:#F1EEFF;--soft:#C9C0EE;--pink:#FF4FA8;--cyan:#3FE0FF}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;background:var(--bg)}
+body{color:var(--ink);font:500 20px/1.3 Handjet,"Pixelify Sans",ui-monospace,monospace;overflow-x:clip;padding-bottom:40px}
+main{max-width:1280px;margin:0 auto;padding:20px 16px 0}
+h1{margin:0 0 14px;font:400 clamp(15px,2.4vw,24px)/1.4 "Press Start 2P",monospace}
+button{font:inherit;color:inherit;border:0;border-radius:0;cursor:pointer;touch-action:manipulation}
+button:focus-visible{outline:3px solid #FDE68A;outline-offset:3px}
+#stage{position:relative;width:100%;aspect-ratio:16/9;overflow:hidden;background:#0A0722;box-shadow:inset 0 0 0 1px #2A2168}
+#stage.full{position:fixed;inset:0;z-index:9;width:100vw;height:100vh;height:100dvh;aspect-ratio:auto}
+#fit{position:absolute;left:50%;top:0;width:390px;height:844px;transform-origin:0 0}
+#scene{position:absolute;inset:0;transform-origin:277px 428px}
+#scene canvas,#scene img{position:absolute;top:0;height:844px;max-width:none;image-rendering:pixelated}
+#scene canvas{left:-1000px;width:2390px}
+#scene img{left:0;width:390px}
+#neon{mix-blend-mode:screen}
+#sign{position:absolute;left:60px;top:84px;width:240px;color:#FFE4F1;font:400 17px/34px "Press Start 2P",monospace;text-align:center;text-shadow:0 0 6px #FFF,0 0 14px #FF4FA8,0 0 30px #FF4FA8}
+#inside{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:right center;transform-origin:92.4% 61.1%;image-rendering:auto}
+#veil{position:absolute;inset:0;opacity:0;pointer-events:none;background:#0A0722}
+#veil.light{background:radial-gradient(circle at 50% 50%,#F0CB74,#C08A38 70%,#8A5A22)}
+#close{position:absolute;right:12px;top:12px;height:44px;padding:0 14px;background:#0C0822;box-shadow:inset 0 0 0 2px var(--pink)}
+[hidden]{display:none!important}
+#bar{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center;margin:16px 0 26px}
+#bar p{flex:1 1 320px;margin:0;color:var(--soft);min-height:2.6em}
+#bar b{color:var(--ink);font-weight:700;font-size:24px}
+#play,#wide{height:48px;padding:0 20px;font-weight:600;font-size:21px}
+#play{background:var(--pink);color:#1A0514;box-shadow:4px 4px 0 #B8237A}
+#wide{background:#1A1442;color:#A5F3FC;box-shadow:inset 0 0 0 2px var(--cyan),4px 4px 0 #1689B8}
+#picks{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;margin:0;padding:0;list-style:none}
+#picks button{display:block;width:100%;height:100%;vertical-align:top;padding:0;background:var(--panel);text-align:left}
+#picks li{display:grid}#picks button{align-content:start}#picks img{display:block;width:100%;aspect-ratio:16/9;object-fit:cover}
+#picks span{display:block;padding:9px 12px 11px;font-weight:600;font-size:21px;line-height:1.15}
+#picks [aria-pressed=true]{box-shadow:0 0 0 3px var(--pink)}
+#picks [aria-pressed=true] span{background:var(--pink);color:#1A0514}
+@media(max-width:620px){#picks{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}#play,#wide{flex:1 1 auto}#picks span{font-size:19px}}
+</style>
+</head>
+<body>
+<main>
+<h1>Фон входу в лабораторію</h1>
+<div id="stage">
+  <div id="fit"><div id="scene"><canvas id="view"></canvas><img id="lab" src="lab-4.png" alt=""><img id="neon" src="night-neon.png" alt=""><div id="sign">ЛАБОРАТОРІЯ</div></div></div>
+  <img id="inside" src="inside.jpg" alt="" hidden>
+  <div id="veil"></div>
+  <button id="close" type="button" hidden>Закрити</button>
+</div>
+<div id="bar"><p><b id="name"></b><br><span id="text">Завантажую картинки…</span></p><button id="play" type="button">Показати вхід</button><button id="wide" type="button">На весь екран</button></div>
+<ul id="picks"></ul>
+</main>
+<script src="night-wide.js"></script>
+<script>
+{
+const LIST = [
+  ["city", "1. Неонове місто", "Хмарочоси, вивіски CRYP, Blue і Bitc. Їде поїзд, літають авто, блимають вікна."],
+  ["bridge", "2. Міст", "Два вантові мости за лабораторією. Їдуть машини, по тросах біжить світло, над водою Чумацький Шлях."],
+  ["peaks", "3. Гори й сяйво", "Засніжені вершини, північне сяйво, вітряки крутяться, з хатинок іде дим, падає сніг."],
+  ["port", "4. Порт і електростанція", "Кран носить контейнери, над градирнями пара, на трубах блимають вогні."],
+  ["space", "5. Космодром", "Під час входу ракета з Bitc злітає. Зліва планета, обсерваторія й антени."],
+  ["now", "Як зараз", "Теперішній вигляд на комп’ютері, для порівняння."]
+];
+const $ = (id) => document.getElementById(id);
+const stage = $("stage"), veil = $("veil"), scene = $("scene"), inside = $("inside"), view = $("view");
+const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const art = {};
+let data, night = null, name = "", timers = [], busy = false;
+
+$("picks").innerHTML = LIST.map(([id, title]) => `<li><button type="button" id="pick-${id}" data-id="${id}" aria-pressed="false"><img src="thumb-${id}.jpg" alt=""><span>${title}</span></button></li>`).join("");
+
+const at = (ms, what) => timers.push(setTimeout(what, ms));
+const play = (node, frames, options) => node.animate(frames, { fill: "forwards", ...options });
+const zoom = (big, dx, dy, ease, out) => Array.from({ length: 41 }, (_, i) => {
+  const t = ease(i / 40), u = out ? 1 - t : t;
+  return { transform: `translate(${dx * u}px,${dy * u}px) scale(${Math.exp(u * Math.log(big))})` };
+});
+function fit() {
+  const scale = stage.clientHeight / 844;
+  $("fit").style.transform = `scale(${scale}) translateX(-195px)`;
+  return scale;
+}
+function calm() { // back to the night outside
+  timers.forEach(clearTimeout); timers = []; busy = false;
+  [scene, veil, inside].forEach((node) => node.getAnimations().forEach((a) => a.cancel()));
+  inside.hidden = true; veil.className = "";
+}
+function begin() {
+  if (night) night.stop();
+  night = null;
+  view.hidden = name === "now";
+  $("lab").src = name === "now" ? "night-4.png" : "lab-4.png";
+  if (name === "now") return;
+  night = NightWide.createNight(view, name, art, data);
+  if (still) night.draw(1.5); else night.start();
+}
+function pick(id) {
+  if (!LIST.some((row) => row[0] === id)) id = "city";
+  calm();
+  name = id;
+  const row = LIST.find((item) => item[0] === id);
+  $("name").textContent = row[1]; $("text").textContent = row[2];
+  document.querySelectorAll("#picks button").forEach((node) => node.setAttribute("aria-pressed", String(node.dataset.id === id)));
+  begin();
+}
+// The same steps and times as in the game: a dip to dark, the night, the flight into the lift, the laboratory.
+function enter() {
+  calm(); busy = true;
+  const long = 1500;
+  play(veil, [{ opacity: 0 }, { opacity: 1 }], { duration: 200, easing: "ease-in" });
+  at(215, () => { begin(); if (night) { if (still) night.start(); night.enter(); } });
+  at(275, () => play(veil, [{ opacity: 1 }, { opacity: 0 }], { duration: 320, easing: "ease-out" }));
+  at(1500, () => {
+    const scale = fit();
+    veil.className = "light";
+    play(scene, zoom(24, -82, stage.clientHeight / 2 / scale - 428, (t) => Math.pow(t, 1.7)), { duration: long, easing: "linear" });
+    play(veil, [{ opacity: 0 }, { opacity: 0, offset: .55, easing: "ease-in-out" }, { opacity: 1, offset: .96 }, { opacity: 1 }], { duration: long });
+  });
+  at(1500 + long, () => {
+    inside.hidden = false;
+    const w = stage.clientWidth, h = stage.clientHeight;
+    play(inside, zoom(12, w * (.5 - .924), h * (.5 - .611), (t) => 1 - Math.pow(1 - t, 3), true), { duration: 1400, easing: "linear" });
+    play(veil, [{ opacity: 1 }, { opacity: 0 }], { duration: 850, delay: 80, easing: "ease-in-out" });
+  });
+  at(6300, () => { veil.className = ""; play(veil, [{ opacity: 0 }, { opacity: 1 }], { duration: 260 }); });
+  at(6600, () => { calm(); begin(); play(veil, [{ opacity: 1 }, { opacity: 0 }], { duration: 360 }); });
+}
+function big(on) {
+  stage.classList.toggle("full", on); $("close").hidden = !on; fit();
+  if (on && stage.requestFullscreen) stage.requestFullscreen().catch(() => {});
+  if (!on && document.fullscreenElement) document.exitFullscreen().catch(() => {});
+}
+$("picks").addEventListener("click", (event) => {
+  const node = event.target.closest("button");
+  if (!node) return;
+  history.replaceState(null, "", "#" + node.dataset.id); pick(node.dataset.id);
+  const top = stage.getBoundingClientRect().top;
+  if (top < 0) stage.scrollIntoView({ behavior: still ? "auto" : "smooth" });
+});
+$("play").addEventListener("click", enter);
+$("wide").addEventListener("click", () => { big(true); at(500, enter); });
+$("close").addEventListener("click", () => big(false));
+stage.addEventListener("click", (event) => { if (event.target.id !== "close" && !busy) enter(); });
+document.addEventListener("fullscreenchange", () => { if (!document.fullscreenElement) big(false); });
+document.addEventListener("keydown", (event) => { if (event.key === "Escape") big(false); });
+document.addEventListener("visibilitychange", () => { if (night && !still) { if (document.hidden) night.stop(); else night.start(); } });
+addEventListener("hashchange", () => pick(location.hash.slice(1)));
+const watcher = new ResizeObserver(fit); watcher.observe(stage);
+fit();
+const load = (id) => new Promise((done, fail) => { const image = new Image(); image.onload = () => { art[id] = image; done(); }; image.onerror = fail; image.src = id + ".png"; });
+Promise.all([fetch("data.json").then((answer) => answer.json()).then((value) => { data = value; }), ...["city", "bridge", "peaks", "port", "space", "peaks-sky", "rocket"].map(load)])
+  .then(() => { pick(location.hash.slice(1) || "city"); window.preview = { pick, enter, night: () => night }; })
+  .catch(() => { $("text").textContent = "Картинки не завантажились. Онови сторінку."; });
+}
+</script>
+</body>
+</html>

@@ -28,6 +28,7 @@
 .lab-scene, .lab-scene img { position: absolute; left: 0; top: 0; width: 390px; height: 844px; }
 .lab-scene { transform-origin: 277px 428px; }
 .lab-scene img { max-width: none; image-rendering: pixelated; transition: opacity .24s ease-out; }
+.lab-scene .lab-city { position: absolute; left: -1000px; top: 0; width: 2390px; height: 844px; image-rendering: pixelated; }
 .lab-scene .lab-neon { mix-blend-mode: screen; transition: none; }
 .lab-sign { position: absolute; left: 60px; top: 84px; width: 240px; color: #54478F; font: 400 17px/34px "Press Start 2P", monospace; text-align: center; }
 .lab-sign.lit { color: #FFE4F1; text-shadow: 0 0 6px #FFFFFF, 0 0 14px #FF4FA8, 0 0 30px #FF4FA8; }
