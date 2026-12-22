@@ -10,7 +10,7 @@
   /*
    * "Посібник лаборанта": 25 pages that turn around the rings. The texts are approved by the owner (docs/lab/DESIGN.md,
    * section 5); every number of the game comes from lab-numbers.js, so a new price changes the book by itself.
-   * lab.js opens it: CrypLabBook.open(place, { page, onTurn, onHide, onClose }); `onHide(true)`: nothing under the book is seen.
+   * lab.js opens it: CrypLabBook.open(place, { page, intro, onIntro, onTurn, onHide, onClose }); `intro`: the switch of the entry animation. `onHide(true)`: nothing under the book is seen.
    */
   const { CHIP_IDS, RAW, MACHINES, PRICES, CHIPS, CHIP_NAMES, RAW_NAMES } = N;
   const num = (value) => value.toLocaleString("uk-UA");
@@ -144,10 +144,11 @@
   const COUNT = PAGES.length;
   const arrow = (d) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
 
-  function open(place, { page: start = 0, calm = false, onTurn = () => {}, onHide = () => {}, onClose }) {
+  function open(place, { page: start = 0, calm = false, intro = true, onIntro = () => {}, onTurn = () => {}, onHide = () => {}, onClose }) {
     let n = Math.max(0, Math.min(COUNT - 1, Math.round(start) || 0));
     let frame = 0, turning = false, drag = null, moved = false, closing = false;
     place.innerHTML = `<div class="lab-book" role="dialog" aria-modal="true" aria-label="Посібник лаборанта"><i class="veil"></i><div class="hold"><div class="bk"><i class="cover-back"></i><i class="edges"></i><div class="stage">${PAGES.map((_, i) => `<article class="${i ? "" : "first"}">${pageHtml(i)}<i class="dark"></i></article>`).join("")}<i class="shade"></i><div class="rings" aria-hidden="true">${"<i></i>".repeat(9)}</div></div>`
+      + `<button type="button" class="intro" data-book="intro" aria-pressed="${intro}"><span>Анімація входу</span><i aria-hidden="true"></i></button>`
       + `<button type="button" class="close" data-book="close" aria-label="Закрити посібник">${arrow("M6 6l12 12M18 6L6 18")}</button><div class="nav"><button type="button" data-book="prev" aria-label="Попередня сторінка">${arrow("M15 5l-7 7 7 7")}</button><button type="button" data-page="1"></button><button type="button" data-book="next" aria-label="Наступна сторінка">${arrow("M9 5l7 7-7 7")}</button></div></div></div></div>`;
     const root = place.firstElementChild;
     const find = (name) => root.querySelector(name);
@@ -260,6 +261,11 @@
       if (!target || (moved && stage.contains(target))) return;
       if (target.dataset.page) flip(Number(target.dataset.page));
       else if (target.dataset.book === "close") close();
+      else if (target.dataset.book === "intro") {
+        intro = !intro;
+        target.setAttribute("aria-pressed", String(intro));
+        onIntro(intro);
+      }
       else flip(n + (target.dataset.book === "next" ? 1 : -1));
     });
 

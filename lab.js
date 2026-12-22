@@ -683,7 +683,7 @@
     let book = null; // the open guide
     let made = null; // the card that has just been assembled, shown over everything
     let camera = { x: 0, cabin: null };
-    let drag = null, rider = null, scrub = null, moved = false, toastTimer = null, ticker = null, watcher = null, timers = [], skipped = false, leaving = null;
+    let drag = null, rider = null, scrub = null, lastView = null, signsTimer = null, moved = false, toastTimer = null, ticker = null, watcher = null, timers = [], skipped = false, leaving = null;
 
     // A card that already stands on a server (put there on another device) is no longer in the storage.
     const context = () => ({ lab, ui, cards: cards && cards.filter((card) => !lab.field[card.id]), wait, now: host.serverNow(), player: host.player(), accounts: host.accounts(), tries: (id) => readTries()[id] || [] });
@@ -770,13 +770,25 @@
       if (animated !== null) {
         const ease = animated && !calm() ? "transform .45s cubic-bezier(.3,.7,.2,1)" : "none";
         el.world.style.transition = el.cabin.style.transition = ease;
+        el.signs.style.transition = ease === "none" ? "opacity .3s" : ease + ", opacity .3s";
       }
       if (ui.sel) {
         const [, x, floor] = THINGS[ui.sel], k = 1.55;
         const y = WORLD.tops[floor] + (floor === 5 ? 150 : 140);
         el.world.style.transform = `translate(${width / 2 - (x ?? camera.x + width / 2) * k}px,${238 - y * k}px) scale(${k})`;
       } else el.world.style.transform = `translate(${-camera.x}px,${-up}px) scale(1)`;
+      el.signs.style.transform = `translateY(${-up}px)`;
       el.signs.classList.toggle("off", Boolean(ui.sel));
+      // The names of the floors are seen only while the building moves, and fade a moment after it stops.
+      const view = el.world.style.transform + el.cabin.style.transform;
+      if (view !== lastView) {
+        if (lastView !== null && !ui.sel) {
+          el.signs.classList.add("on");
+          clearTimeout(signsTimer);
+          signsTimer = setTimeout(() => el && el.signs.classList.remove("on"), 900);
+        }
+        lastView = view;
+      }
       el.cabin.style.transform = `translateY(${cabin + 6}px)`;
       const frame = el.low.querySelector(".lab-map b");
       if (frame) {
@@ -984,12 +996,16 @@
 
     // The guide opens where it was closed; its page is remembered on this device.
     const pageKey = () => "crypLabPage:" + host.uid;
+    // The flight into the lift on every visit can be turned off in the guide; remembered on this device.
+    const introKey = () => "crypLabIntro:" + host.uid;
+    function introOn() { try { return localStorage.getItem(introKey()) !== "off"; } catch (error) { return true; } }
+    function setIntro(on) { try { localStorage.setItem(introKey(), on ? "on" : "off"); } catch (error) { /* until the page is closed */ } }
     function openBook() {
       if (book || !window.CrypLabBook) return;
       let page = 0;
       try { page = Number(localStorage.getItem(pageKey())) || 0; } catch (error) { /* from the cover */ }
       book = window.CrypLabBook.open(el.book, {
-        page, calm: calm(),
+        page, calm: calm(), intro: introOn(), onIntro: setIntro,
         onTurn: (n) => { try { localStorage.setItem(pageKey(), String(n)); } catch (error) { /* remembered until the page is closed */ } },
         onHide: (hidden) => { if (el) el.lab.classList.toggle("lab-rest", hidden); },
         onClose: () => { book = null; const button = el && el.icon.querySelector("button"); if (button) button.focus({ preventScroll: true }); }
@@ -1106,8 +1122,8 @@
       node.setAttribute("aria-label", "Лабораторія");
       node.innerHTML = `<div class="lab-col"><div class="lab-night" hidden></div><div class="lab away" hidden><div class="lab-view"><div class="lab-world"><div class="lab-art"></div><div class="lab-plates"></div>`
         + `<nav class="lab-shaft" aria-label="Ліфт"><img src="${ART}lift-shaft.png" alt="" draggable="false">${FLOORS.map((name, floor) => `<button type="button" class="${floor < 3 ? "dim" : ""}" data-do="floor" data-arg="${floor}" aria-label="Викликати ліфт: ${name.slice(4)}" style="top:${WORLD.tops[floor]}px"><span>${name[0]}</span></button>`).join("")}`
-        + `<div class="lab-cabin"><i></i><button type="button"><img src="${ART}lift-cabin.png" alt="" draggable="false"></button><div class="lab-ride-place"></div></div></nav>`
-        + `<div class="lab-signs">${FLOORS.map((name, floor) => `<span style="top:${WORLD.tops[floor] - 20}px">${name}</span>`).join("")}</div></div></div>`
+        + `<div class="lab-cabin"><i></i><button type="button"><img src="${ART}lift-cabin.png" alt="" draggable="false"></button><div class="lab-ride-place"></div></div></nav></div>`
+        + `<div class="lab-signs">${FLOORS.map((name, floor) => `<span style="top:${WORLD.tops[floor] - 20}px">${name}</span>`).join("")}</div></div>`
         + `<div class="lab-top"></div><button type="button" class="lab-exit" data-do="exit" aria-label="Вийти з лабораторії">${icon("back")}</button><h1 class="lab-title">ЛАБОРАТОРІЯ</h1><div class="lab-icon-place"></div>`
         + `<div class="lab-alerts"></div><div class="lab-low"></div><section class="lab-panel" hidden></section></div><div class="lab-made-place"></div><div class="lab-book-place"></div><div class="lab-toast" role="status"></div></div><div class="lab-veil" aria-hidden="true"></div>`;
       const find = (selector) => node.querySelector(selector);
@@ -1163,6 +1179,8 @@
       stopTimers();
       clearInterval(ticker);
       clearTimeout(toastTimer);
+      clearTimeout(signsTimer);
+      lastView = null;
       watcher.disconnect();
       window.removeEventListener("popstate", out);
       document.removeEventListener("keydown", onKey);
@@ -1211,15 +1229,16 @@
     async function enter() {
       const mine = session;
       const again = Boolean(night);
-      night = { step: "light", stage: 4, lit: true, sale: false };
-      skipped = false;
+      const quick = !introOn(); // straight into the laboratory: no night and no flight
+      night = quick ? null : { step: "light", stage: 4, lit: true, sale: false };
+      skipped = quick;
       const load = async () => {
         const { lab: loaded } = await host.request("state");
         // Only cards may be left in the storage: the shelf is drawn full only if they are known.
         const stored = isStoreEmpty(loaded, null) ? (await host.request("cards")).result.cards : null;
         if (mine === session) { lab = loaded; cards = stored; note = placed(lab).some((item) => item.card.worn); }
       };
-      const loading = Promise.all([load(), buildingPictures(), new Promise((resolve) => setTimeout(resolve, calm() ? 0 : 760))]);
+      const loading = Promise.all([load(), buildingPictures(), new Promise((resolve) => setTimeout(resolve, calm() || quick ? 0 : 760))]);
       if (again) render(); else dip(() => { el.root.classList.add("on"); render(); });
       try {
         await loading;
@@ -1228,7 +1247,7 @@
         if (skipped) arrive(); else fly();
       } catch (error) {
         if (mine !== session) return;
-        night = { ...night, step: "failed", error: error.message };
+        night = { step: "failed", stage: 4, lit: true, sale: false, error: error.message };
         render();
       }
     }
