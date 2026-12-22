@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#10131d">
   <title>Майнінг-гра</title>
-  <link rel="stylesheet" href="style.css?v=20261222-1">
+  <link rel="stylesheet" href="style.css?v=20261222-6">
   <script>
     // Diagnostics for login issues, including browser-native form validation.
     window.addEventListener("error", function (event) {
@@ -52,7 +52,7 @@
   <script src="bank-transfer.js?v=20261215-1" defer></script>
   <script src="bank-deposit.js?v=20261215-1" defer></script>
   <script src="bank-request.js?v=20261215-1" defer></script>
-  <script src="game.js?v=20261222-5" defer></script>
+  <script src="game.js?v=20261222-6" defer></script>
 </head>
 <body>
 
@@ -502,6 +502,11 @@
           <article class="profile-stat blue-profile-stat"><span>Курс Blue</span><strong id="infoBluePrice">4,25 ₴</strong></article>
           <article class="profile-stat bitc-profile-stat bitc-only" hidden><span>Баланс Bitc</span><strong id="infoBitc">0,0000 Bitc</strong></article>
           <article class="profile-stat bitc-profile-stat bitc-only" hidden><span>Курс Bitc</span><strong id="infoBitcPrice">—</strong></article>
+        </div>
+        <div class="lab-settings" id="labSettings" hidden>
+          <h3>Лабораторія</h3>
+          <label class="setting-row"><span><strong>Анімація входу</strong><small>Нічна будівля й політ у ліфт щоразу, коли заходиш у лабораторію</small></span><input type="checkbox" role="switch" id="labIntroSwitch"></label>
+          <label class="setting-row"><span><strong>Анімації в лабораторії</strong><small>Вимкни, щоб не навантажувати пристрій: станки, ліфт, панелі й переходи стоять нерухомо</small></span><input type="checkbox" role="switch" id="labMotionSwitch"></label>
         </div>
         <div class="danger-zone">
           <button type="button" class="danger-button" id="deleteAccountMenuButton" aria-expanded="false" aria-controls="deleteAccountPanel">Видалити акаунт</button>

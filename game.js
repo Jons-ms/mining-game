@@ -490,7 +490,7 @@
   // the old per-currency documents for the tab (functions/lib/market-clock.js, legacyMirror).
   const CLIENT_VERSION = 2;
   // The laboratory (lab.js, lab-book.js, lab.css) is loaded only when the player goes in; this version is its cache key.
-  const LAB_VERSION = "20261222-5";
+  const LAB_VERSION = "20261222-6";
   const labNumbers = window.CrypLabNumbers || null;
   let actionBusy = false;
   let stateEpoch = 0;
@@ -1102,6 +1102,7 @@
 
   function setLabOpen(open) {
     labOpen = open;
+    renderLabSettings();
     // The banner uses the laboratory's own fonts; the pictures of the laboratory are not loaded on the Farm.
     if (open && !$("labFonts")) {
       const link = document.createElement("link");
@@ -1170,6 +1171,28 @@
   function labWasOpen(uid) {
     try { return window.localStorage.getItem(LAB_WAS_OPEN_KEY + uid) === "1"; } catch (error) { return false; }
   }
+
+  // Settings of the laboratory on the Info page. They live on this device only (lab.js reads the same keys); no progress.
+  const LAB_PREF_KEYS = { intro: "crypLabIntro:", calm: "crypLabCalm:" };
+  function labPref(name) {
+    try { return currentUserUID ? window.localStorage.getItem(LAB_PREF_KEYS[name] + currentUserUID) : null; } catch (error) { return null; }
+  }
+  function setLabPref(name, value) {
+    try { if (currentUserUID) window.localStorage.setItem(LAB_PREF_KEYS[name] + currentUserUID, value); } catch (error) { /* storage blocked */ }
+  }
+  function renderLabSettings() {
+    const box = $("labSettings");
+    if (!box) return;
+    box.hidden = !labOpen;
+    const intro = labPref("intro") !== "off", motion = labPref("calm") !== "on";
+    $("labIntroSwitch").checked = intro;
+    $("labIntroSwitch").setAttribute("aria-checked", String(intro));
+    $("labIntroSwitch").disabled = !motion; // without animations there is no flight either
+    $("labMotionSwitch").checked = motion;
+    $("labMotionSwitch").setAttribute("aria-checked", String(motion));
+  }
+  $("labIntroSwitch").addEventListener("change", (event) => { setLabPref("intro", event.target.checked ? "on" : "off"); renderLabSettings(); });
+  $("labMotionSwitch").addEventListener("change", (event) => { setLabPref("calm", event.target.checked ? "off" : "on"); renderLabSettings(); });
 
   async function openLab() {
     const banner = $("labBanner");
@@ -1609,6 +1632,7 @@
     });
     if (pageName === "shop") renderShop();
     if (pageName === "farm") renderFarm();
+    if (pageName === "info") renderLabSettings();
     syncChartVisibility();
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
