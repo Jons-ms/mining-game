@@ -60,6 +60,9 @@
   const cabinAt = (floor) => WORLD.tops[floor] + (floor === 5 ? 122 : 116);
   const LIFT_TOP = cabinAt(0), LIFT_BOTTOM = cabinAt(5);
   const scrollUp = (c, height) => Math.max(0, WORLD.height - height) * (c - LIFT_TOP) / (LIFT_BOTTOM - LIFT_TOP);
+  // A wide screen (a computer) shows every floor whole: the picture (1666 px with the shaft) is scaled to the width.
+  const FULL_WIDTH = 1666, WIDE = 760;
+  const fitOf = (width) => (width >= WIDE ? Math.min(2, width / FULL_WIDTH) : 1);
   const FLOOR_STEP = WORLD.tops[1] - WORLD.tops[0], LIFT_PULL = 90; // one floor of the lift for 90 px of the finger
   const nearestFloor = (c) => WORLD.tops.reduce((best, _, floor) => (Math.abs(cabinAt(floor) - c) < Math.abs(cabinAt(best) - c) ? floor : best), 0);
 
@@ -746,7 +749,7 @@
       patch(el.ride, ui.ride === null ? "" : `<span class="lab-ride ${WORLD.lift - camera.x < 170 ? "right" : ""}">${FLOORS[ui.ride]}</span>`);
       patch(el.icon, bookIcon(c));
       patch(el.made, made ? madeScreen(made) : "");
-      patch(el.low, ui.sel ? "" : minimap(c));
+      patch(el.low, ui.sel || size().width >= WIDE ? "" : minimap(c)); // a wide screen shows the floor whole
       patch(el.alerts, ui.sel ? "" : alerts(c, note));
       el.panel.hidden = !ui.sel;
       if (ui.sel) {
@@ -762,22 +765,32 @@
     const fitMade = (height) => el.made.style.setProperty("--k", Math.max(0.5, Math.min(1, (height - 330) / 400)));
 
     // Puts the camera and the cabin. `animated`: true glides, false jumps, null keeps the running movement.
+    // Where the building is drawn: `k` its scale, `ox` its left edge, `up` how far it is moved up (screen px).
+    function frameOf(width, height, cabin) {
+      const k = fitOf(width), wide = width >= WIDE;
+      if (wide) camera.x = 0;
+      else camera.x = Math.max(0, Math.min(WORLD.width - width, camera.x));
+      return { k, wide, ox: wide ? Math.max(0, (width - FULL_WIDTH * k) / 2) : 0, up: scrollUp(cabin, height / k) * k };
+    }
     function place(animated) {
       const { width, height } = size();
       fitMade(height);
-      camera.x = Math.max(0, Math.min(WORLD.width - width, camera.x));
-      const cabin = camera.cabin ?? cabinAt(ui.floor), up = scrollUp(cabin, height);
+      const cabin = camera.cabin ?? cabinAt(ui.floor), { k: fit, wide, ox, up } = frameOf(width, height, cabin);
+      el.lab.classList.toggle("wide", wide);
       if (animated !== null) {
         const ease = animated && !calm() ? "transform .45s cubic-bezier(.3,.7,.2,1)" : "none";
         el.world.style.transition = el.cabin.style.transition = ease;
         el.signs.style.transition = ease === "none" ? "opacity .3s" : ease + ", opacity .3s";
       }
       if (ui.sel) {
-        const [, x, floor] = THINGS[ui.sel], k = 1.55;
+        const [, x, floor] = THINGS[ui.sel], k = (wide ? 1.35 : 1.55) * fit;
         const y = WORLD.tops[floor] + (floor === 5 ? 150 : 140);
-        el.world.style.transform = `translate(${width / 2 - (x ?? camera.x + width / 2) * k}px,${238 - y * k}px) scale(${k})`;
-      } else el.world.style.transform = `translate(${-camera.x}px,${-up}px) scale(1)`;
-      el.signs.style.transform = `translateY(${-up}px)`;
+        let tx = width / 2 - (x ?? camera.x + width / 2 / fit) * k, ty = (wide ? height * 0.3 : 238) - y * k;
+        // On a wide screen the zoomed building still covers the whole window: nothing beyond its walls is shown.
+        if (wide) { tx = Math.min(0, Math.max(width - FULL_WIDTH * k, tx)); ty = Math.min(0, Math.max(height - WORLD.height * k, ty)); }
+        el.world.style.transform = `translate(${tx}px,${ty}px) scale(${k})`;
+      } else el.world.style.transform = `translate(${ox - camera.x * fit}px,${-up}px) scale(${fit})`;
+      el.signs.style.transform = `translate(${ox}px,${-up}px) scale(${fit})`;
       el.signs.classList.toggle("off", Boolean(ui.sel));
       // The names of the floors are seen only while the building moves, and fade a moment after it stops.
       const view = el.world.style.transform + el.cabin.style.transform;
@@ -801,7 +814,7 @@
     // The night picture is 390 x 844; on a bigger screen it grows to cover the column.
     function fitNight() {
       const { width, height } = size();
-      const scale = Math.max(1, width / 390, height / 844);
+      const scale = width >= WIDE ? height / 844 : Math.max(1, width / 390, height / 844);
       const fit = el.night.querySelector(".lab-night-fit");
       if (fit) fit.style.transform = `scale(${scale}) translateX(-195px)`;
       return { width, height, scale };
@@ -1038,7 +1051,7 @@
       const dx = event.clientX - drag.x, dy = event.clientY - drag.y;
       if (!drag.way) {
         if (drag.lift && Math.abs(dy) > 6 && Math.abs(dy) >= Math.abs(dx)) drag.way = "lift";
-        else if (Math.abs(dx) > 7) drag.way = "side";
+        else if (Math.abs(dx) > 7 && size().width < WIDE) drag.way = "side";
         else return;
         moved = true;
         el.view.setPointerCapture(event.pointerId);
@@ -1092,6 +1105,20 @@
     }
     function onScrubMove(event) { if (scrub === event.pointerId) scrubTo(event, false); }
     function onScrubUp(event) { if (scrub === event.pointerId) scrub = null; }
+    // The wheel: sideways on a phone-sized window; on a wide screen the floor is whole, so it rides the lift.
+    let wheelSum = 0, wheelAt = 0;
+    function onWheel(event) {
+      if (ui.sel) return;
+      if (size().width < WIDE) { camera.x += event.deltaX || event.deltaY; place(false); return; }
+      const now = performance.now();
+      if (now - wheelAt > 250) wheelSum = 0;
+      wheelAt = now;
+      wheelSum += event.deltaY;
+      if (Math.abs(wheelSum) < 60) return;
+      const floor = Math.max(0, Math.min(5, ui.floor + Math.sign(wheelSum)));
+      wheelSum = 0;
+      if (floor !== ui.floor) { ui = { ...ui, floor }; render(true); }
+    }
     function onKey(event) {
       if (book && ["ArrowLeft", "ArrowRight"].includes(event.key)) book.turn(event.key === "ArrowLeft" ? -1 : 1);
       if (event.key === "Escape") {
@@ -1143,7 +1170,7 @@
       el.low.addEventListener("pointermove", onScrubMove);
       el.low.addEventListener("pointerup", onScrubUp);
       el.low.addEventListener("pointercancel", onScrubUp);
-      el.view.addEventListener("wheel", (event) => { if (!ui.sel) { camera.x += event.deltaX || event.deltaY; place(false); } }, { passive: true });
+      el.view.addEventListener("wheel", onWheel, { passive: true });
       el.view.addEventListener("scroll", () => { el.view.scrollLeft = el.view.scrollTop = 0; }); // the browser must not scroll to a focused button
       document.body.append(node);
       watcher = new ResizeObserver(() => { if (night) fitNight(); if (lab) place(false); });
@@ -1303,8 +1330,8 @@
       play(el.night.querySelector(".lab-scene"), zoom(24, -82, height / 2 / scale - 428, (t) => Math.pow(t, 1.7)), { duration: long, easing: "linear" });
       play(el.veil, [{ opacity: 0 }, { opacity: 0, offset: .55, easing: "ease-in-out" }, { opacity: 1, offset: .96 }, { opacity: 1 }], { duration: long });
       at(long, () => {
-        const cabin = cabinAt(ui.floor);
-        const x = width - 65, y = cabin + 19 - scrollUp(cabin, height); // the middle of the cabin
+        const cabin = cabinAt(ui.floor), { k, ox, up } = frameOf(width, height, cabin);
+        const x = ox + (WORLD.lift + 33 - camera.x) * k, y = (cabin + 19) * k - up; // the middle of the cabin
         el.lab.style.transformOrigin = `${x}px ${y}px`;
         play(el.lab, zoom(12, width / 2 - x, height / 2 - y, (t) => 1 - Math.pow(1 - t, 3), true), { duration: 1400, easing: "linear", fill: "backwards" });
         play(el.veil, [{ opacity: 1 }, { opacity: 0 }], { duration: 850, delay: 80, easing: "ease-in-out" });
