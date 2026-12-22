@@ -85,15 +85,21 @@ function createStore(db, FieldValue) {
    * S, once an hour: the Bitc held by the players who have Bitc (the third field; nobody else can hold Bitc, because the
    * Bitc card needs it). One query of those players and one write. Mining, transfers, the card price and the transfer fee
    * reach S only here; a sale also lowers S at once (N and S move together along the curve).
+   * The Bitc in the vaults of the laboratories (labs/{uid}.vault.bitc) count too. `hidden`: accounts left out of S
+   * (labConfig/access.hidden).
    * A sale that lands between the query and the write is counted at the next hour.
    */
-  async function recountHeld(nowMs = Date.now()) {
-    const players = await db.collection("players").where("hasThirdField", "==", true).get();
+  async function recountHeld(nowMs = Date.now(), { hidden = new Set() } = {}) {
+    const [players, labs] = await Promise.all([
+      db.collection("players").where("hasThirdField", "==", true).get(), db.collection("labs").get()
+    ]);
     let held = 0;
-    players.docs.forEach((doc) => {
-      const value = Number(doc.data().bitc);
+    const add = (list, bitcOf) => list.docs.forEach((doc) => {
+      const value = hidden.has(doc.id) ? 0 : Number(bitcOf(doc.data()));
       if (Number.isFinite(value) && value > 0) held += value;
     });
+    add(players, (data) => data.bitc);
+    add(labs, (data) => data.vault && data.vault.bitc);
     held = Math.round(held * 1e6) / 1e6;
     const secret = await key();
     await db.runTransaction(async (transaction) => {

@@ -314,7 +314,8 @@
       bitc: 0,
       hasThirdField: false,
       thirdSlots: Array(THIRD_SLOT_COUNT).fill(null),
-      thirdUnlockedSlots: Array(THIRD_SLOT_COUNT).fill(false)
+      thirdUnlockedSlots: Array(THIRD_SLOT_COUNT).fill(false),
+      hasLab: false
     };
   }
 
@@ -488,6 +489,9 @@
   // Tells the server this tab reads market/rates and the combined chart history; without it the server keeps writing
   // the old per-currency documents for the tab (functions/lib/market-clock.js, legacyMirror).
   const CLIENT_VERSION = 2;
+  // The laboratory (lab.js, lab-book.js, lab.css) is loaded only when the player goes in; this version is its cache key.
+  const LAB_VERSION = "20261222-1";
+  const labNumbers = window.CrypLabNumbers || null;
   let actionBusy = false;
   let stateEpoch = 0;
   let heartbeatTimer = null;
@@ -525,7 +529,17 @@
     return (error && error.message) || "Операція не виконана.";
   }
 
-  // Sends one action. The same opId is reused on a retry, so a lost response can never apply an action twice.
+  // The same request (with its opId) is sent once more after a lost response, so an action can never be applied twice.
+  async function callServer(call, request) {
+    try {
+      return (await call(request)).data;
+    } catch (error) {
+      if (!isRetryableError(error)) throw error;
+      return (await call(request)).data;
+    }
+  }
+
+  // Sends one action. The browser sends what the player wants, never a balance.
   async function serverAction(type, payload = {}) {
     const functions = functionsClient();
     if (!functions || !serverReady) {
@@ -537,18 +551,10 @@
       return null;
     }
     actionBusy = true;
-    const call = functions.httpsCallable("gameAction");
-    const request = { type, payload, opId: makeOpId() };
     try {
-      let response;
-      try {
-        response = await call(request);
-      } catch (error) {
-        if (!isRetryableError(error)) throw error;
-        response = await call(request);
-      }
-      applyServerState(response.data);
-      return response.data;
+      const data = await callServer(functions.httpsCallable("gameAction"), { type, payload, opId: makeOpId() });
+      applyServerState(data);
+      return data;
     } catch (error) {
       console.error("Серверна операція не виконана:", error);
       if (type === "sellCurrency" && String(error && error.code).endsWith("aborted")) {
@@ -569,7 +575,10 @@
     try {
       const response = await functions.httpsCallable("heartbeat")({ client: CLIENT_VERSION });
       // An action finished while this request was in flight: its state is newer, keep it.
-      if (epoch === stateEpoch && !actionBusy) applyServerState(response.data);
+      if (epoch === stateEpoch && !actionBusy) {
+        applyServerState(response.data);
+        if (window.CrypLab && response.data && response.data.lab) window.CrypLab.receive(response.data.lab);
+      }
       else if (response.data && response.data.bitcRate) applyBitcRate(response.data.bitcRate);
       // Money requests changed (a new one to me, mine declined or expired): bank-request.js asks for the lists again.
       if (window.CrypRequests && response.data) window.CrypRequests.noteInbox(response.data.bankInboxAt);
@@ -1078,6 +1087,197 @@
     });
     els.shop.appendChild(farmFieldShopCard());
     if (bitcMarketReady || state.hasThirdField) els.shop.appendChild(thirdFieldShopCard());
+    if (labOpen && labNumbers) els.shop.appendChild(labShopGroup());
+  }
+
+  // ---- The laboratory: the banner on the Farm, the section in the Shop and the way in. The rest is in lab.js. ----
+  let labOpen = false; // the server lets this account see the laboratory (labConfig/access)
+  let labLoading = null;
+  let labShopAsk = null; // the item whose purchase waits for a confirmation
+  const labKilograms = { cu: 1, al: 1, pl: 1, si: 1 };
+  let bankAccounts = {};
+  if (window.CrypBank && window.CrypBank.subscribe) window.CrypBank.subscribe((next) => { bankAccounts = next; });
+
+  const wholeMoney = (value) => Number(value).toLocaleString("uk-UA", { maximumFractionDigits: 2 }) + " ₴";
+
+  function setLabOpen(open) {
+    labOpen = open;
+    // The banner uses the laboratory's own fonts; the pictures of the laboratory are not loaded on the Farm.
+    if (open && !$("labFonts")) {
+      const link = document.createElement("link");
+      link.id = "labFonts";
+      link.rel = "stylesheet";
+      link.href = "assets/lab/fonts/fonts.css";
+      document.head.appendChild(link);
+    }
+  }
+
+  function renderLabBanner() {
+    const banner = $("labBanner");
+    if (!banner) return;
+    banner.hidden = !labOpen || !labNumbers;
+    if (banner.hidden) return;
+    const look = state.hasLab ? "own" : state.hasThirdField ? "sale" : "locked";
+    const price = wholeMoney(labNumbers.PRICES.lab);
+    banner.className = "lab-banner " + look;
+    banner.setAttribute("aria-label", look === "own" ? "Лабораторія" : look === "sale" ? "Відкрити лабораторію за " + price : "Лабораторія, закрито");
+    $("labBannerLine").hidden = look === "own";
+    $("labBannerChip").textContent = look === "sale" ? price : "закрито";
+    $("labBannerGo").hidden = look !== "sale";
+  }
+
+  function loadLab() {
+    if (labLoading) return labLoading;
+    const add = (tag, attributes) => new Promise((resolve, reject) => {
+      const node = Object.assign(document.createElement(tag), attributes);
+      node.onload = resolve;
+      node.onerror = () => { node.remove(); reject(new Error("Лабораторія не завантажилась. Перевір з'єднання і спробуй ще раз.")); };
+      document.head.appendChild(node);
+    });
+    labLoading = Promise.all([
+      add("link", { rel: "stylesheet", href: "lab.css?v=" + LAB_VERSION }),
+      add("script", { src: "lab.js?v=" + LAB_VERSION }),
+      add("script", { src: "lab-book.js?v=" + LAB_VERSION })
+    ]).catch((error) => { labLoading = null; throw error; });
+    return labLoading;
+  }
+
+  // One request of the laboratory. Throws an Error with a text for the player.
+  async function labRequest(type, payload = {}) {
+    const functions = functionsClient();
+    if (!functions || !serverReady) throw new Error("Сервер ще не підключений. Спробуй за кілька секунд.");
+    if (actionBusy) throw new Error("Зачекай, попередня операція ще виконується.");
+    actionBusy = true;
+    try {
+      const data = await callServer(functions.httpsCallable("labAction"), { type, payload, opId: makeOpId() });
+      stateEpoch += 1; // a heartbeat still in flight is older than this answer
+      applyServerState(data);
+      return data;
+    } catch (error) {
+      console.error("Дія лабораторії не виконана:", error);
+      throw new Error(errorMessage(error));
+    } finally {
+      actionBusy = false;
+    }
+  }
+
+  async function openLab() {
+    const banner = $("labBanner");
+    if (banner.disabled) return;
+    banner.disabled = true;
+    try {
+      await loadLab();
+      window.CrypLab.open({
+        uid: currentUserUID, player: () => state, accounts: () => bankAccounts, serverNow, request: labRequest,
+        toShop: () => { showPage("shop"); if ($("labShop")) $("labShop").scrollIntoView(); },
+        toBank: () => showPage("bank")
+      });
+    } catch (error) {
+      showToast(error.message);
+    } finally {
+      banner.disabled = false;
+    }
+  }
+  $("labBanner").addEventListener("click", openLab);
+
+  async function buyForLab(type, payload, done) {
+    labShopAsk = null;
+    try {
+      await labRequest(type, payload);
+      showToast(done);
+    } catch (error) {
+      showToast(error.message);
+    }
+    renderShop();
+  }
+
+  // One raw material (with the number of kilograms) or one chip. Buying asks once more, like every purchase for the laboratory.
+  function labShopCard(id, sprite, name, details, price, buy) {
+    const make = (tag, className, text) => {
+      const node = document.createElement(tag);
+      node.className = className;
+      if (text !== undefined) node.textContent = text;
+      return node;
+    };
+    const button = (className, text, run) => {
+      const node = make("button", className, text);
+      node.type = "button";
+      node.addEventListener("click", run);
+      return node;
+    };
+    const item = make("div", "shop-item");
+    const icon = make("span", "lab-shop-icon");
+    const picture = make("span", "");
+    picture.style.cssText = labNumbers.spriteStyle(sprite);
+    icon.setAttribute("aria-hidden", "true");
+    icon.append(picture);
+    const info = make("div", "shop-info");
+    info.append(make("strong", "", name));
+    if (id === "cryp") info.append(make("em", "lab-new", "Нове покоління"));
+    info.append(make("span", "", details));
+    const total = price * (labKilograms[id] || 1);
+    const side = make("div", "lab-shop-side");
+    if (id in labKilograms) {
+      const step = (change) => () => {
+        labKilograms[id] = Math.min(labNumbers.MAX_RAW_KG, Math.max(1, labKilograms[id] + change));
+        renderShop();
+      };
+      const input = make("input", "");
+      input.type = "text";
+      input.inputMode = "numeric";
+      input.value = String(labKilograms[id]);
+      input.setAttribute("aria-label", name + ", кілограмів");
+      input.addEventListener("change", () => {
+        labKilograms[id] = Math.min(labNumbers.MAX_RAW_KG, Math.max(1, Math.floor(Number(input.value)) || 1));
+        renderShop();
+      });
+      const less = button("", "−", step(-1));
+      const more = button("", "+", step(1));
+      less.setAttribute("aria-label", name + ": менше на кілограм");
+      more.setAttribute("aria-label", name + ": більше на кілограм");
+      [less, input, more].forEach((node) => { node.disabled = !state.hasLab; });
+      const kilograms = make("div", "lab-kg");
+      kilograms.append(less, input, make("span", "", "кг"), more);
+      side.append(kilograms);
+    }
+    const open = button("shop-buy", wholeMoney(total), () => { labShopAsk = id; renderShop(); });
+    open.disabled = !state.hasLab || state.cash < total;
+    side.append(open);
+    item.append(icon, info, side);
+    if (labShopAsk === id && !open.disabled) {
+      const ask = make("div", "lab-shop-ask");
+      const yes = button("shop-buy", "Купити", () => { yes.disabled = true; buy(labKilograms[id] || 1); });
+      ask.append(make("span", "", "Спишеться " + wholeMoney(total) + ", залишиться " + wholeMoney(state.cash - total)),
+        button("secondary-button", "Назад", () => { labShopAsk = null; renderShop(); }), yes);
+      item.append(ask);
+    }
+    return item;
+  }
+
+  function labShopGroup() {
+    const group = document.createElement("section");
+    group.className = "shop-currency-group lab-shop-group";
+    group.id = "labShop";
+    const heading = document.createElement("h3");
+    heading.className = "shop-currency-heading lab-shop-heading";
+    heading.textContent = "Лабораторія";
+    group.appendChild(heading);
+    if (!state.hasLab) {
+      const note = document.createElement("p");
+      note.className = "small-note";
+      note.textContent = "🔒 Спершу відкрий лабораторію";
+      group.appendChild(note);
+    }
+    const { PRICES, CHIPS, RAW_NAMES, CHIP_NAMES } = labNumbers;
+    ["pl", "al", "cu", "si"].forEach((id) => group.appendChild(labShopCard(id, id, RAW_NAMES[id], wholeMoney(PRICES.raw[id]) + " за 1 кг", PRICES.raw[id],
+      (kg) => buyForLab("buyRaw", { item: id, kg }, RAW_NAMES[id] + ", " + kg + " кг: уже на складі лабораторії."))));
+    labNumbers.CHIP_IDS.forEach((id) => {
+      const { min, max, per } = CHIPS[id];
+      const speed = (value) => value.toLocaleString("uk-UA", { maximumFractionDigits: 3 });
+      group.appendChild(labShopCard(id, "ch_" + id, "Чип " + CHIP_NAMES[id], "Карта з ним майнить від " + speed(min) + " до " + speed(max) + " " + CHIP_NAMES[id] + (per === "h" ? "/год" : "/с"),
+        PRICES.chips[id], () => buyForLab("buyChip", { chip: id }, "Чип " + CHIP_NAMES[id] + " уже на складі лабораторії.")));
+    });
+    return group;
   }
 
   function renderInventory() {
@@ -1403,6 +1603,7 @@
 
   function render() {
     renderStats();
+    renderLabBanner();
     renderFarm();
     renderInventory();
     renderShop();
@@ -1903,6 +2104,9 @@
       if (window.CrypTransfers) window.CrypTransfers.stop();
       if (window.CrypDeposits) window.CrypDeposits.stop();
       if (window.CrypRequests) window.CrypRequests.stop();
+      if (window.CrypLab) window.CrypLab.stop();
+      labOpen = false;
+      labShopAsk = null;
       stopHeartbeat();
       uahCardModal.hidden = true;
       $("uahCardMessage").textContent = "";
@@ -1928,6 +2132,7 @@
         // Signed out or switched account while initPlayer was pending: this callback has started nothing yet,
         // so it just stops here without applying the old player's state.
         if (isStale()) return;
+        setLabOpen(Boolean(init.data && init.data.labOpen));
         applyServerState(init.data);
         serverReady = true;
         startHeartbeat();

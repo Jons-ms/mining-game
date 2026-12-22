@@ -246,6 +246,7 @@ test("list: one read, statuses from the clock, matured count for the badge, hist
 
 test("each operation is one transaction with two writes (player + deposits)", async () => {
   const { db, open, service } = setup();
+  await open("uah", "d1", 10); // the very first call on an empty database also creates the Bitc noise key, once
   const before = { ...db.counts };
   const { id } = await open("uah", "d1", 10);
   await service.withdraw("u1", id);

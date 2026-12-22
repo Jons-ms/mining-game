@@ -679,3 +679,39 @@ body.electricity-open { overflow: hidden; }
 .chart-carousel-tabs button.active { color: #081a15; background: var(--accent); border-color: var(--accent); }
 .chart-carousel-tabs button[data-chart-slide="1"].active { color: #2a1604; background: #f39a2c; border-color: #f39a2c; }
 .bank-card-bitc { --c1: #5a2c06; --c2: #b8620f; --c3: #ffb347; --glow: rgba(214, 120, 20, .5); --s1: rgba(255, 200, 120, .5); --s2: rgba(255, 170, 80, .45); --s3: rgba(255, 225, 170, .3); }
+
+/* Laboratory: the banner on the Farm (its own pixel look) and the section in the Shop. The laboratory itself: lab.css. */
+.lab-banner { position: relative; display: block; width: 100%; height: 96px; margin: 0 0 16px; padding: 0; overflow: hidden; border: 2px solid #FF4FA8; border-radius: 16px; background: #0A0722; box-shadow: 0 0 22px rgba(255, 79, 168, .28); text-align: left; }
+.lab-banner[hidden] { display: none; }
+.lab-banner:focus-visible { outline: 3px solid #FDE68A; outline-offset: 2px; }
+.lab-banner:disabled { cursor: progress; }
+.lab-banner-art, .lab-banner-art::before { position: absolute; right: 0; top: 0; width: 366px; height: 92px; }
+.lab-banner-art::before { content: ""; background: url(assets/lab/banner.png) 0 0 / 366px 92px; image-rendering: pixelated; }
+.lab-banner-art::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, rgba(10, 7, 34, .96) 34%, rgba(10, 7, 34, .72) 58%, rgba(10, 7, 34, .05) 88%); }
+.lab-banner-title { position: absolute; left: 16px; top: 17px; color: #FFE4F1; font: 400 15px/18px "Press Start 2P", monospace; text-shadow: 0 0 10px #FF4FA8, 2px 2px 0 #B8237A; }
+.lab-banner-line { position: absolute; left: 16px; bottom: 15px; display: flex; align-items: center; gap: 8px; color: #E6E0FB; font: 600 20px/22px "Handjet", monospace; }
+.lab-banner-line[hidden], .lab-banner-line [hidden] { display: none; }
+.lab-banner-line b { padding: 2px 8px; background: #FBBF24; color: #2A1503; font-weight: 600; }
+.lab-banner.sale .lab-banner-art::before { filter: brightness(.8); }
+.lab-banner.own .lab-banner-title { top: 37px; }
+.lab-banner.locked { border-color: #3A3468; box-shadow: none; }
+.lab-banner.locked .lab-banner-art::before { filter: grayscale(.7) brightness(.45); }
+.lab-banner.locked .lab-banner-title { color: #B8AEE0; text-shadow: none; }
+.lab-banner.locked .lab-banner-line b { background: #2A2160; color: #D9D2F7; }
+
+.shop-list > .lab-shop-group { margin-top: 18px; scroll-margin-top: 12px; }
+.lab-shop-heading { color: #FF9CCB; }
+.lab-shop-group .shop-item { flex-wrap: wrap; border-color: #5b3a78; background: linear-gradient(145deg, rgba(48, 26, 74, .78), rgba(18, 14, 32, .96)); }
+.lab-shop-icon { display: grid; place-items: center; flex: 0 0 53px; height: 42px; border: 1px solid rgba(255, 79, 168, .4); border-radius: 9px; background: #0A0722; }
+.lab-shop-group .shop-info { flex: 1 1 90px; }
+.lab-new { display: inline-block; margin-top: 5px; padding: 2px 7px; border-radius: 6px; background: #FF4FA8; color: #1A0514; font-size: 10px; font-style: normal; font-weight: 800; }
+.lab-shop-side { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
+.lab-kg { display: flex; align-items: center; gap: 2px; color: var(--muted); font-size: 11px; }
+.lab-kg button { width: 32px; height: 36px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel-soft); color: var(--text); font-size: 17px; font-weight: 800; }
+.lab-kg input { width: 38px; padding: 8px 2px; border: 0; background: transparent; font-size: 16px; font-weight: 800; text-align: right; }
+.lab-kg span { margin-right: 6px; }
+.lab-kg :disabled { opacity: .45; }
+.lab-shop-ask { display: flex; align-items: center; flex: 1 0 100%; gap: 8px; padding-top: 9px; border-top: 1px solid rgba(255, 255, 255, .1); }
+.lab-shop-ask span { flex: 1; color: var(--text); font-size: 12px; }
+.lab-shop-ask .secondary-button { padding: 9px 11px; font-size: 12px; }
+@media (max-width: 430px) { .lab-shop-side { flex-direction: column; align-items: flex-end; gap: 6px; } }

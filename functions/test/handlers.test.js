@@ -8,7 +8,6 @@
  */
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
-const Module = require("node:module");
 const path = require("node:path");
 const { afterEach, mock, test } = require("node:test");
 const engine = require("../lib/engine.js");
@@ -19,150 +18,7 @@ const ROOT = path.join(__dirname, "..", "..");
 const read = (file) => fs.readFileSync(path.join(ROOT, file), "utf8");
 const clone = (value) => JSON.parse(JSON.stringify(value));
 
-// ---- in-memory stand-ins for Firestore and the Firebase SDK ----
-// The composite indexes the project declares: a query with orderBy must match one exactly (equality fields, then the order).
-const INDEXES = JSON.parse(read("firestore.indexes.json")).indexes;
-function requireIndex(collection, filters, order) {
-  const want = [...filters.map(([field]) => field + ":ASCENDING"), order[0] + ":" + (order[1] === "desc" ? "DESCENDING" : "ASCENDING")].join(",");
-  const found = INDEXES.some((index) => index.collectionGroup === collection
-    && index.fields.map((field) => field.fieldPath + ":" + field.order).join(",") === want);
-  if (!found) {
-    const error = new Error("FAILED_PRECONDITION: The query requires an index.");
-    error.code = 9;
-    throw error;
-  }
-}
-function makeFirestore() {
-  const docs = new Map();
-  const snapshot = (docPath) => ({
-    exists: docs.has(docPath),
-    id: docPath.split("/")[1],
-    data: () => clone(docs.get(docPath))
-  });
-  // Like Firestore: set with { merge: true } merges nested maps field by field.
-  const isMap = (value) => value && typeof value === "object" && !Array.isArray(value) && !(value instanceof Date);
-  const deepMerge = (target, source) => {
-    const result = { ...target };
-    for (const [key, value] of Object.entries(source)) {
-      result[key] = isMap(value) && isMap(result[key]) ? deepMerge(result[key], value) : value;
-    }
-    return result;
-  };
-  const writeCount = { value: 0 };
-  const queryReads = { value: 0 };
-  const apply = (writes) => {
-    for (const { docPath, data, merge, remove } of writes) {
-      writeCount.value += 1;
-      if (remove) { docs.delete(docPath); continue; }
-      docs.set(docPath, merge ? deepMerge(docs.get(docPath) || {}, clone(data)) : clone(data));
-    }
-  };
-  const ref = (docPath) => ({
-    path: docPath,
-    get: async () => snapshot(docPath),
-    set: async (data, options) => apply([{ docPath, data, merge: Boolean(options && options.merge) }])
-  });
-  return {
-    docs,
-    collection: (name) => ({
-      doc: (id) => ref(`${name}/${id}`),
-      // A whole collection (the Podium reads bankDeposits this way).
-      get: async () => {
-        const list = [...docs.keys()].filter((key) => key.startsWith(name + "/")).map(snapshot);
-        queryReads.value += list.length;
-        return { docs: list, size: list.length };
-      },
-      // A query: where(...).where(...).orderBy(field, "desc").limit(n).get(). Without an index in
-      // firestore.indexes.json, a query that combines where with orderBy fails like the real Firestore.
-      where: function where(field, operator, value) {
-        const query = (filters, order, max) => ({
-          where: (f, op, v) => query([...filters, [f, op, v]], order, max),
-          orderBy: (f, direction) => query(filters, [f, direction || "asc"], max),
-          limit: (n) => query(filters, order, n),
-          get: async () => {
-            if (order) requireIndex(name, filters, order);
-            const match = (data) => filters.every(([f, op, v]) => {
-              assert.ok(op === "==" || op === ">=", op);
-              return op === "==" ? data[f] === v : data[f] >= v;
-            });
-            let keys = [...docs.keys()].filter((key) => key.startsWith(name + "/") && match(docs.get(key)));
-            if (order) keys.sort((a, b) => (docs.get(a)[order[0]] - docs.get(b)[order[0]]) * (order[1] === "desc" ? -1 : 1));
-            if (max !== undefined) keys = keys.slice(0, max);
-            queryReads.value += keys.length;
-            const list = keys.map(snapshot);
-            return { docs: list, size: list.length };
-          }
-        });
-        return query([[field, operator, value]], null, undefined);
-      }
-    }),
-    batch: () => {
-      const writes = [];
-      return {
-        set: (target, data, options) => writes.push({ docPath: target.path, data, merge: Boolean(options && options.merge) }),
-        commit: async () => apply(writes)
-      };
-    },
-    writeCount,
-    queryReads,
-    runTransaction: async (callback) => {
-      const writes = [];
-      const transaction = {
-        // A document, or a query (like the real Firestore, a transaction may read a query too).
-        get: async (target) => (target.path ? snapshot(target.path) : target.get()),
-        set: (target, data, options) => writes.push({ docPath: target.path, data, merge: Boolean(options && options.merge) }),
-        delete: (target) => writes.push({ docPath: target.path, remove: true })
-      };
-      const result = await callback(transaction);
-      apply(writes);
-      return result;
-    },
-    put: (docPath, data) => docs.set(docPath, clone(data)),
-    read: (docPath) => (docs.has(docPath) ? clone(docs.get(docPath)) : undefined)
-  };
-}
-
-function loadFunctions(db, preexistingApps = []) {
-  const calls = { initializeApp: 0, globalOptions: null };
-  // Like the real Admin SDK: apps have names, and getFirestore() needs the DEFAULT app.
-  const apps = preexistingApps.map((name) => ({ name }));
-  class HttpsError extends Error {
-    constructor(code, message) { super(message); this.code = code; }
-  }
-  const mark = (fn) => Object.assign(fn, { __endpoint: { platform: "gcfv2" } });
-  const stubs = {
-    "firebase-functions/v2/https": { HttpsError, onCall: (handler) => mark((request) => handler(request)) },
-    "firebase-functions/v2/scheduler": { onSchedule: (options, handler) => Object.assign(mark(() => handler({})), { __options: options }) },
-    "firebase-functions/v2": { setGlobalOptions: (options) => { calls.globalOptions = options; } },
-    "firebase-admin/app": {
-      getApps: () => apps.slice(),
-      initializeApp: () => {
-        if (apps.some((app) => app.name === "[DEFAULT]")) throw Object.assign(new Error("duplicate app"), { code: "app/duplicate-app" });
-        calls.initializeApp += 1;
-        apps.push({ name: "[DEFAULT]" });
-      }
-    },
-    "firebase-admin/firestore": {
-      getFirestore: () => {
-        if (!apps.some((app) => app.name === "[DEFAULT]")) throw Object.assign(new Error("The default Firebase app does not exist."), { code: "app/no-app" });
-        return db;
-      },
-      FieldValue: { serverTimestamp: () => ({ __serverTimestamp: true }) }
-    }
-  };
-  const originalLoad = Module._load;
-  Module._load = function patched(request, ...rest) {
-    return Object.prototype.hasOwnProperty.call(stubs, request) ? stubs[request] : originalLoad.call(this, request, ...rest);
-  };
-  const entry = require.resolve("../index.js");
-  delete require.cache[entry];
-  try {
-    return { exports: require(entry), calls };
-  } finally {
-    Module._load = originalLoad;
-    delete require.cache[entry];
-  }
-}
+const { makeFirestore, loadFunctions, INDEXES } = require("./support/firestore.js");
 
 const NOW = Date.UTC(2026, 10, 29, 12, 0, 0);
 let clock = NOW;
@@ -204,10 +60,10 @@ test("a callable works when firebase-functions already created its own named app
   assert.equal(calls.initializeApp, 1);
 });
 
-test("exports exactly the ten deployable functions the workflow publishes, in the region the browser uses", () => {
+test("exports exactly the eleven deployable functions the workflow publishes, in the region the browser uses", () => {
   const { exports: fns, calls } = setup();
   const deployable = Object.keys(fns).filter((name) => fns[name].__endpoint).sort();
-  assert.deepEqual(deployable, ["bankDeposit", "bankTransfer", "deleteAccount", "gameAction", "heartbeat", "hourlyPodium", "initPlayer", "marketClock", "marketTick", "openBankAccount"]);
+  assert.deepEqual(deployable, ["bankDeposit", "bankTransfer", "deleteAccount", "gameAction", "heartbeat", "hourlyPodium", "initPlayer", "labAction", "marketClock", "marketTick", "openBankAccount"]);
   const region = /app\.functions\("([a-z0-9-]+)"\)/.exec(read("firebase-config.js"))[1];
   assert.equal(calls.globalOptions.region, region, "functions region == region in firebase-config.js");
 });
@@ -216,7 +72,7 @@ test("every function the browser calls exists, and every action type it sends is
   const { exports: fns } = setup();
   const source = read("game.js") + "\n" + read("bank.js") + "\n" + read("bank-transfer.js") + "\n" + read("bank-deposit.js") + "\n" + read("bank-request.js");
   const called = [...new Set([...source.matchAll(/httpsCallable\("([A-Za-z]+)"\)/g)].map((match) => match[1]))].sort();
-  assert.deepEqual(called, ["bankDeposit", "bankTransfer", "deleteAccount", "gameAction", "heartbeat", "initPlayer", "openBankAccount"]);
+  assert.deepEqual(called, ["bankDeposit", "bankTransfer", "deleteAccount", "gameAction", "heartbeat", "initPlayer", "labAction", "openBankAccount"]);
   for (const name of called) assert.equal(typeof fns[name], "function", name);
   const sent = [...new Set([...read("game.js").matchAll(/serverAction\("([A-Za-z]+)"/g)].map((match) => match[1]))].sort();
   // payElectricity stays on the server for pages cached before the prepaid screen; the new screen sends topUpElectricity.
@@ -227,7 +83,7 @@ test("every function the browser calls exists, and every action type it sends is
 
 test("every function refuses a caller who is not signed in", async () => {
   const { exports: fns } = setup();
-  for (const name of ["initPlayer", "gameAction", "heartbeat", "openBankAccount", "marketTick", "bankTransfer", "bankDeposit", "deleteAccount"]) {
+  for (const name of ["initPlayer", "gameAction", "heartbeat", "openBankAccount", "marketTick", "bankTransfer", "bankDeposit", "deleteAccount", "labAction"]) {
     await rejects(fns[name]({ data: {} }), "unauthenticated");
   }
 });
@@ -235,7 +91,8 @@ test("every function refuses a caller who is not signed in", async () => {
 test("initPlayer: a new player gets the start state; the response has the shape the browser reads", async () => {
   const { db, exports: fns } = setup();
   const response = await fns.initPlayer(as("u1"));
-  assert.deepEqual(Object.keys(response).sort(), ["bitcRate", "serverNow", "state"]);
+  assert.deepEqual(Object.keys(response).sort(), ["bitcRate", "labOpen", "serverNow", "state"]);
+  assert.equal(response.labOpen, false, "no labConfig/access: nobody sees the laboratory");
   assert.ok(response.bitcRate.price >= 600 && response.bitcRate.price <= 1400, "the Bitc rate comes with the login");
   assert.equal(response.bitcRate.at, NOW);
   assert.equal(response.serverNow, NOW);

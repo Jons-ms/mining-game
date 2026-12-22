@@ -15,6 +15,7 @@
 const engine = require("./engine.js");
 const bank = require("./bank.js");
 const rules = require("./transfers.js");
+const labService = require("./lab-service.js");
 
 const fail = (code, message) => { throw new engine.GameError(code, message); };
 const HISTORY_SIZE = 30;
@@ -27,6 +28,7 @@ function createService(db, FieldValue) {
   const requestRef = (id) => db.collection("moneyRequests").doc(id);
   const inboxRef = (uid) => db.collection("bankInbox").doc(uid);
   const nameOf = (data) => String((data && data.playerName) || "Гравець").slice(0, 20);
+  const labs = labService.serviceFor(db, FieldValue);
 
   async function countLookup(uid) {
     await db.runTransaction(async (transaction) => {
@@ -102,6 +104,7 @@ function createService(db, FieldValue) {
     if (!/^[A-Za-z0-9_-]{8,64}$/.test(opId)) fail("invalid-argument", "Відсутній ідентифікатор операції.");
     const id = uid + "_" + opId;
     await countLookup(uid);
+    const loaded = await labs.ready();
     return db.runTransaction(async (transaction) => {
       const get = (ref) => transaction.get(ref);
       const existing = await get(transferRef(id));
@@ -115,7 +118,9 @@ function createService(db, FieldValue) {
       if (request && found.to !== request.from) fail("failed-precondition", "Запит не знайдено.");
       if (found.limits.pending) fail("failed-precondition", "Попередній переказ ще виконується.");
       if (Number(input.fee) !== found.fee) fail("aborted", "Комісія змінилася. Перевір переказ ще раз.");
-      const { state, nowMs } = found;
+      const { nowMs } = found;
+      const entered = await labs.enter(transaction, uid, found.state, nowMs, loaded);
+      const { state } = entered;
       const key = found.rule.balanceKey;
       if (found.amount > state[key]) fail("failed-precondition", "Недостатньо коштів.");
       // The fee is paid from the card only when asked and only when the card holds amount + fee; otherwise, as before,
@@ -126,6 +131,7 @@ function createService(db, FieldValue) {
       const receive = feeFromCard ? found.amount : found.receive;
       state[key] = rules.addBalance(input.currency, state[key], -charged);
       const executeAt = nowMs + rules.HOLD_MS;
+      entered.commit(transaction);
       transaction.set(player(uid), { ...state, serverManaged: true, schema: 2, updatedAt: FieldValue.serverTimestamp() });
       transaction.set(transferRef(id), {
         from: uid, to: found.to, currency: input.currency, amount: found.amount, fee: found.fee, receive, charged,

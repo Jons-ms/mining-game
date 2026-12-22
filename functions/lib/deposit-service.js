@@ -15,6 +15,7 @@
 const engine = require("./engine.js");
 const bank = require("./bank.js");
 const rules = require("./deposits.js");
+const labService = require("./lab-service.js");
 
 const fail = (code, message) => { throw new engine.GameError(code, message); };
 const COLLECTION = "bankDeposits";
@@ -23,6 +24,7 @@ function createService(db, FieldValue) {
   const player = (uid) => db.collection("players").doc(uid);
   const depositsRef = (uid) => db.collection(COLLECTION).doc(uid);
   const account = (uid, currency) => db.collection("bankAccounts").doc(bank.accountId(uid, currency));
+  const labs = labService.serviceFor(db, FieldValue);
 
   function checkPlayer(snapshot) {
     if (!snapshot.exists || snapshot.data().serverManaged !== true) fail("failed-precondition", "Перезавантаж гру.");
@@ -39,6 +41,7 @@ function createService(db, FieldValue) {
     rules.currencyOf(input.currency);
     rules.termOf(input.term);
     const currency = input.currency;
+    const loaded = await labs.ready();
     return db.runTransaction(async (transaction) => {
       const [sender, stored, own] = await Promise.all([
         transaction.get(player(uid)), transaction.get(depositsRef(uid)), transaction.get(account(uid, currency))
@@ -54,7 +57,8 @@ function createService(db, FieldValue) {
       if (current.items.length >= rules.MAX_ACTIVE) {
         fail("failed-precondition", `Не більше ${rules.MAX_ACTIVE} депозитів одночасно. Забери або зніми один із них.`);
       }
-      const state = engine.settleMining(engine.normalizeState(sender.data(), nowMs), nowMs).state;
+      const entered = await labs.enter(transaction, uid, engine.normalizeState(sender.data(), nowMs), nowMs, loaded);
+      const state = engine.settleMining(entered.state, nowMs).state;
       const key = rules.CURRENCIES[currency].balanceKey;
       const amount = rules.checkAmount(currency, input.amount, state[key]);
       state[key] = Math.max(0, rules.addBalance(currency, state[key], -amount));
@@ -63,6 +67,7 @@ function createService(db, FieldValue) {
         uid, items: current.items.concat(item), history: current.history,
         ops: current.ops.concat(opId).slice(-rules.OPS_SIZE)
       };
+      entered.commit(transaction);
       transaction.set(player(uid), { ...state, serverManaged: true, schema: 2, updatedAt: FieldValue.serverTimestamp() });
       transaction.set(depositsRef(uid), { ...next, updatedAt: FieldValue.serverTimestamp() });
       return { duplicate: false, id: opId, state, ...rules.summary(next, nowMs) };

@@ -70,5 +70,18 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // The laboratory (labs/{uid} and the cards in its storage) holds secrets: the right places of the sliders and the moment
+    // a card breaks down. The browser gets only what the Cloud Function labAction returns. labConfig/access says who may
+    // see the laboratory; the owner edits it in the Firebase console.
+    match /labs/{uid} {
+      allow read, write: if false;
+      match /cards/{cardId} {
+        allow read, write: if false;
+      }
+    }
+    match /labConfig/{docId} {
+      allow read, write: if false;
+    }
+
   }
 }
