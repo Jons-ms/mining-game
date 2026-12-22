@@ -1159,20 +1159,19 @@
       set({ step: null, view: null });
     }
 
-    // The guide opens where it was closed; its page is remembered on this device.
-    const pageKey = () => "crypLabPage:" + host.uid;
-    // The flight into the lift on every visit can be turned off in the guide; remembered on this device.
+    // Each book of the guide opens where it was closed: { start: page, guide: page }, remembered on this device.
+    const pagesKey = () => "crypLabBooks:" + host.uid;
+    function readPages() { try { return JSON.parse(localStorage.getItem(pagesKey())) || {}; } catch (error) { return {}; } }
+    // The flight into the lift on every visit can be turned off on the Info page; remembered on this device.
     const introKey = () => "crypLabIntro:" + host.uid;
     function introOn() { try { return localStorage.getItem(introKey()) !== "off"; } catch (error) { return true; } }
     function calmOn() { try { return localStorage.getItem("crypLabCalm:" + host.uid) === "on"; } catch (error) { return false; } }
-    function setIntro(on) { try { localStorage.setItem(introKey(), on ? "on" : "off"); } catch (error) { /* until the page is closed */ } }
     function openBook() {
       if (book || !window.CrypLabBook) return;
-      let page = 0;
-      try { page = Number(localStorage.getItem(pageKey())) || 0; } catch (error) { /* from the cover */ }
+      const pages = readPages();
       book = window.CrypLabBook.open(el.book, {
-        page, calm: calm(), intro: introOn(), onIntro: setIntro,
-        onTurn: (n) => { try { localStorage.setItem(pageKey(), String(n)); } catch (error) { /* remembered until the page is closed */ } },
+        pages, calm: calm(),
+        onTurn: (id, n) => { pages[id] = n; try { localStorage.setItem(pagesKey(), JSON.stringify(pages)); } catch (error) { /* remembered until the page is closed */ } },
         onHide: (hidden) => { if (el) el.lab.classList.toggle("lab-rest", hidden); },
         onClose: () => { book = null; const button = el && el.icon.querySelector("button"); if (button) button.focus({ preventScroll: true }); }
       });
