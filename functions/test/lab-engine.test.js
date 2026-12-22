@@ -1,0 +1,457 @@
+"use strict";
+/* Laboratory engine (functions/lib/lab-engine.js): time, light, debt, actions and what the browser sees. */
+const assert = require("node:assert/strict");
+const test = require("node:test");
+const R = require("../lib/lab-rules.js");
+const L = require("../lib/lab-engine.js");
+const { newState } = require("../lib/engine.js");
+
+const H = 3600000;
+const M = 60000;
+const DAY = Date.UTC(2026, 11, 22);
+const clock = (hours, minutes = 0) => DAY + hours * H + minutes * M; // whole hours, like Kyiv's
+const near = (actual, expected, tolerance = 1e-6) => assert.ok(Math.abs(actual - expected) <= tolerance, `${actual} != ${expected}`);
+
+let ids = 0;
+const opId = () => "op-test-" + (ids += 1);
+const cardOf = (over = {}) => ({ id: "c" + (ids += 1), chip: "bitc", parts: [0, 0, 0, 0, 0], limitMs: 1000 * H, workedMs: 0, worn: false, madeAt: 1, ...over });
+
+// A laboratory with the given cards on server 1, settled at `at`.
+function labWith(cards = [], { at = clock(14), ...over } = {}) {
+  const lab = L.normalizeLab({ openedAt: at, settledAt: at, secret: Object.fromEntries(R.MACHINES.map((id) => [id, [70, 30, 90]])), ...over });
+  cards.forEach((card, slot) => { lab.field[card.id] = card; lab.servers[0].slots[slot] = card.id; });
+  return lab;
+}
+
+const player = (over = {}) => ({ ...newState(clock(14)), cash: 10000000, hasThirdField: true, hasLab: true, ...over });
+
+// Applies one action and returns everything it gave.
+function act(world, type, payload = {}, ctx = {}) {
+  const at = ctx.nowMs || world.lab && world.lab.settledAt || clock(14);
+  return L.applyLabAction(world, { type, payload, opId: ctx.opId || opId() }, { nowMs: at, randomInt: (min) => min, newId: () => "card-" + (ids += 1), hasAccount: true, ...ctx });
+}
+const refuses = (run, pattern) => assert.throws(run, (error) => error.constructor.name === "GameError" && pattern.test(error.message));
+
+// ---- Time and bills: the examples of docs/lab/PLAN.md ----
+
+const FIRM_FULL = [0, 0, 0, 0, 400];
+const bills = (lab) => lab.electricity.bills.map((bill) => [new Date(bill.hour).getUTCHours(), bill.amount, bill.status, new Date(bill.dueAt).getUTCHours()]);
+
+test("away with firmware 0 %: the card works one more minute; the bill waits until the next hour after the return", () => {
+  const lab = L.settleLab(labWith([cardOf()]), { seenAt: clock(14, 40), nowMs: clock(18, 20) });
+  near(lab.vault.bitc, 2.733333);
+  assert.deepEqual(bills(lab), [[14, 1093.33, "unpaid", 19]]);
+  assert.equal(lab.electricity.debt, 0);
+});
+
+test("away with firmware 100 %: sixty more minutes, two bills, both until 19:00", () => {
+  const lab = L.settleLab(labWith([cardOf({ parts: FIRM_FULL })]), { seenAt: clock(14, 40), nowMs: clock(18, 20) });
+  near(lab.vault.bitc, 6.666667);
+  assert.deepEqual(bills(lab), [[14, 1600, "unpaid", 19], [15, 1066.67, "unpaid", 19]]);
+  assert.equal(lab.electricity.debt, 0);
+});
+
+test("a bill issued before leaving becomes debt at its time and stops the field", () => {
+  const old = { id: "old", hour: clock(13), kwh: 80, amount: 800, paid: 0, dueAt: clock(15), status: "unpaid" };
+  const lab = labWith([cardOf({ parts: FIRM_FULL })]);
+  lab.electricity.bills.push(old);
+  const after = L.settleLab(lab, { seenAt: clock(14, 40), nowMs: clock(18, 20) });
+  near(after.vault.bitc, 4);
+  assert.deepEqual(bills(after), [[13, 800, "debt", 15], [14, 1600, "unpaid", 19]]);
+  assert.equal(after.electricity.debt, 800);
+});
+
+test("in the game with every bill paid: the card breaks down at the exact moment", () => {
+  let world = { lab: labWith([cardOf({ limitMs: 3 * H + 10 * M })], { vault: { uah: 100000 } }), state: player() };
+  for (let at = clock(15); at <= clock(18); at += H) {
+    world.lab = L.settleLab(world.lab, { seenAt: at, nowMs: at });
+    if (L.lightOwed(world.lab) > 0) world = act(world, "pay", { all: true });
+  }
+  near(world.lab.vault.bitc, 12.666667);
+  const [card] = Object.values(world.lab.field);
+  assert.deepEqual([card.worn, card.workedMs], [true, 3 * H + 10 * M]);
+  assert.deepEqual(world.lab.electricity.bills.map((bill) => bill.amount), [1600, 1600, 1600, 266.67]);
+});
+
+test("one settle over the whole span gives the same coins and bills as many small ones", () => {
+  const start = labWith([cardOf({ parts: [352, 296, 248, 204, 360] }), cardOf({ chip: "cryp", parts: [100, 40, 0, 0, 0], limitMs: 50 * M })]);
+  const whole = L.settleLab(start, { seenAt: clock(15, 30), nowMs: clock(15, 30) });
+  let small = start;
+  for (let at = clock(14, 7); at < clock(15, 30); at += 7 * M) small = L.settleLab(small, { seenAt: at, nowMs: at });
+  small = L.settleLab(small, { seenAt: clock(15, 30), nowMs: clock(15, 30) });
+  near(small.vault.bitc, whole.vault.bitc, 1e-5);
+  near(small.vault.cryp, whole.vault.cryp, 1e-5);
+  assert.deepEqual(bills(small), bills(whole));
+  assert.equal(Object.values(small.field)[1].worn, true);
+});
+
+test("in the game and nothing paid: the first bill becomes debt at 16:00, the second at 17:00", () => {
+  const lab = L.settleLab(labWith([cardOf()]), { seenAt: clock(18), nowMs: clock(18) });
+  near(lab.vault.bitc, 8);
+  assert.equal(lab.electricity.debt, 3200);
+  assert.equal(lab.fund, 0);
+  assert.deepEqual(bills(lab), [[14, 1600, "debt", 16], [15, 1600, "debt", 17]]);
+  assert.equal(L.bitcRatePerHour(lab), 0);
+});
+
+test("auto-pay gives what the vault has, the rest is debt at once, 30 % goes to the Fund", () => {
+  const start = labWith([cardOf()], { vault: { uah: 500 }, electricity: { autoPay: true } });
+  let world = { lab: L.settleLab(start, { seenAt: clock(15), nowMs: clock(15) }), state: player() };
+  assert.deepEqual([world.lab.vault.uah, world.lab.fund, world.lab.electricity.debt], [0, 150, 1100]);
+  assert.equal(L.bitcRatePerHour(world.lab), 0, "the field stands");
+  world.lab.vault.uah = 5000;
+  world = act(world, "pay", { amount: 1000 });
+  assert.deepEqual([world.lab.fund, world.lab.electricity.debt, L.bitcRatePerHour(world.lab)], [450, 100, 0]);
+  world = act(world, "pay", { amount: 100 });
+  assert.deepEqual([world.lab.fund, world.lab.electricity.debt, L.bitcRatePerHour(world.lab)], [480, 0, 4]);
+  assert.equal(world.lab.electricity.bills[0].status, "paid");
+});
+
+test("auto-pay with enough money leaves no debt", () => {
+  const lab = L.settleLab(labWith([cardOf()], { vault: { uah: 2000 }, electricity: { autoPay: true } }), { seenAt: clock(15, 1), nowMs: clock(15, 1) });
+  assert.deepEqual([lab.vault.uah, lab.fund, lab.electricity.debt, lab.electricity.bills[0].status], [400, 480, 0, "paid"]);
+});
+
+test("during a debt nothing mines, takes light or wears out, but the workshop goes on", () => {
+  const lab = labWith([cardOf(), cardOf({ chip: "cryp" })], { vault: { uah: 5 } });
+  lab.electricity.debt = 10;
+  lab.electricity.bills.push({ id: "x", hour: clock(12), kwh: 1, amount: 10, paid: 0, dueAt: clock(14), status: "debt" });
+  lab.machines.mem.job = { kind: "make", startedAt: clock(14), endsAt: clock(15) };
+  const after = L.settleLab(lab, { seenAt: clock(16), nowMs: clock(16) });
+  assert.deepEqual([after.vault.bitc, after.vault.cryp, after.electricity.meterKwMs, after.electricity.bills.length], [0, 0, 0, 1]);
+  assert.ok(Object.values(after.field).every((card) => card.workedMs === 0));
+  assert.equal(act({ lab: after, state: player() }, "take", { machine: "mem" }).result.q, 0);
+});
+
+test("a card with a CRYP chip pays for the light too", () => {
+  const lab = L.settleLab(labWith([cardOf({ chip: "cryp" })]), { seenAt: clock(15), nowMs: clock(15) });
+  assert.equal(lab.electricity.bills[0].amount, 300);
+  near(lab.vault.cryp, 72);
+});
+
+test("a silence of up to 90 seconds is still the game, a longer one is not", () => {
+  const start = labWith([cardOf({ chip: "cryp" })]);
+  near(L.settleLab(start, { seenAt: clock(14, 10), nowMs: clock(14, 10) + 90000 }).vault.cryp, 0.02 * 690);
+  near(L.settleLab(start, { seenAt: clock(14, 10), nowMs: clock(14, 10) + 90001 }).vault.cryp, 0.02 * 660);
+});
+
+test("eight hours away give only each card's own time without the player", () => {
+  const cards = [cardOf({ chip: "cryp", parts: FIRM_FULL }), cardOf({ chip: "blue", parts: [0, 0, 0, 0, 200] })];
+  const lab = L.settleLab(labWith(cards), { seenAt: clock(14), nowMs: clock(22) });
+  near(lab.vault.cryp, 0.02 * 3600);
+  near(lab.vault.blue, 0.015 * 30.5 * 60);
+});
+
+test("two tabs: the second settle of the same time adds nothing", () => {
+  const start = labWith([cardOf()]);
+  const first = L.settleLab(start, { seenAt: clock(14, 5), nowMs: clock(14, 5) });
+  assert.deepEqual(L.settleLab(first, { seenAt: clock(14, 5), nowMs: clock(14, 5) }), first);
+  assert.deepEqual(L.settleLab(first, { seenAt: clock(14, 5), nowMs: clock(14, 4) }), first, "the clock never goes back");
+});
+
+test("a worn card stands: no coins, no light, no rate", () => {
+  const lab = L.settleLab(labWith([cardOf({ worn: true, limitMs: 5, workedMs: 5 })]), { seenAt: clock(17), nowMs: clock(17) });
+  assert.deepEqual([lab.vault.bitc, lab.electricity.bills.length, L.bitcRatePerHour(lab)], [0, 0, 0]);
+});
+
+test("the bill history is 24 bills long, but an unpaid one is never dropped", () => {
+  const lab = labWith([cardOf()], { vault: { uah: 1e6 }, electricity: { autoPay: true } });
+  lab.electricity.bills.push({ id: "late", hour: clock(1), kwh: 1, amount: 10, paid: 0, dueAt: clock(14) + 60 * H, status: "unpaid" });
+  const after = L.settleLab(lab, { seenAt: clock(14) + 40 * H, nowMs: clock(14) + 40 * H });
+  assert.equal(after.electricity.bills.length, 24);
+  assert.equal(after.electricity.bills[0].id, "late");
+});
+
+test("a heartbeat stores the laboratory only when something happened", () => {
+  const lab = labWith([cardOf({ limitMs: 5 * M })], { at: clock(14, 20) });
+  const due = (minutes, seen, over = lab) => L.settleDue(over, { seenAt: clock(14, seen), nowMs: clock(14, minutes) });
+  assert.equal(due(21, 20), false);
+  assert.equal(due(25, 24), true, "a card has worked its time");
+  assert.equal(due(22, 20), true, "a break longer than 90 s");
+  const calm = labWith([cardOf()], { at: clock(14, 20) });
+  assert.equal(due(29, 28, calm), false);
+  assert.equal(due(30, 29, calm), true, "ten minutes");
+  assert.equal(L.settleDue(labWith([], { at: clock(14, 59) }), { seenAt: clock(14, 59), nowMs: clock(15) }), true, "a new hour");
+  const late = labWith([], { at: clock(14, 20) });
+  late.electricity.bills.push({ id: "x", hour: clock(12), kwh: 1, amount: 10, paid: 0, dueAt: clock(14, 21), status: "unpaid" });
+  assert.equal(due(21, 20, late), true, "an overdue bill");
+});
+
+// ---- Actions ----
+
+test("buying the laboratory: third field, 500 000 UAH, once; what comes with it", () => {
+  refuses(() => act({ lab: null, state: player({ hasLab: false, hasThirdField: false }) }, "buy"), /поле Bitc/);
+  refuses(() => act({ lab: null, state: player({ hasLab: false, cash: 499999.99 }) }, "buy"), /Недостатньо/);
+  refuses(() => act({ lab: null, state: player() }, "buy"), /вже куплено/);
+  refuses(() => act({ lab: null, state: player({ hasLab: false }) }, "buyRaw", { item: "cu", kg: 1 }), /ще не куплено/);
+  const seen = [];
+  const { lab, state } = act({ lab: null, state: player({ hasLab: false, cash: 500000 }) }, "buy", {}, { randomInt: (min, max) => { seen.push([min, max]); return seen.length; } });
+  assert.deepEqual([state.cash, state.hasLab], [0, true]);
+  assert.deepEqual(lab.secret, { mem: [1, 2, 3], cool: [4, 5, 6], power: [7, 8, 9], board: [10, 11, 12], firm: [13, 14, 15] });
+  assert.ok(seen.every(([min, max]) => min === 0 && max === 101));
+  assert.deepEqual(lab.servers, [{ columns: 1, slots: Array(6).fill(null) }, null, null]);
+  assert.equal(lab.multi, null);
+  assert.ok(R.MACHINES.every((id) => lab.machines[id].level === 1 && lab.machines[id].job === null));
+});
+
+test("raw material: whole kilograms from 1 to 100, for the player's own money", () => {
+  const world = { lab: labWith(), state: player({ cash: 100000 }) };
+  const { lab, state } = act(world, "buyRaw", { item: "si", kg: 1 });
+  assert.deepEqual([lab.raw.si, state.cash], [1000, 40000]);
+  for (const kg of [0, -1, 1.5, 101, "2", null]) refuses(() => act(world, "buyRaw", { item: "pl", kg }), /цілими кілограмами/);
+  refuses(() => act(world, "buyRaw", { item: "gold", kg: 1 }), /Невідома/);
+  refuses(() => act(world, "buyRaw", { item: "constructor", kg: 1 }), /Невідома/);
+  refuses(() => act(world, "buyRaw", { item: "si", kg: 2 }), /Недостатньо/);
+});
+
+test("chips", () => {
+  const { lab, state } = act({ lab: labWith(), state: player({ cash: 100000 }) }, "buyChip", { chip: "bitc" });
+  assert.deepEqual([lab.chips.bitc, state.cash], [1, 0]);
+  refuses(() => act({ lab: labWith(), state: player({ cash: 1999 }) }, "buyChip", { chip: "cryp" }), /Недостатньо/);
+});
+
+test("make: takes the recipe, works the full time, waits for \"take\"", () => {
+  let world = { lab: labWith([], { raw: { cu: 1000, al: 0, pl: 1000, si: 1000 } }), state: player() };
+  world = act(world, "make", { machine: "mem" });
+  assert.deepEqual(world.lab.raw, { cu: 940, al: 0, pl: 960, si: 850 });
+  assert.equal(world.lab.machines.mem.job.endsAt - world.lab.machines.mem.job.startedAt, 60 * M);
+  refuses(() => act(world, "make", { machine: "mem" }), /зайнятий/);
+  refuses(() => act(world, "take", { machine: "mem" }, { nowMs: clock(15) - 1 }), /ще не закінчилась/);
+  refuses(() => act(world, "make", { machine: "cool" }), /сировини/);
+  refuses(() => act(world, "take", { machine: "firm" }), /немає роботи/);
+  refuses(() => act(world, "make", { machine: "multi" }), /Невідомий станок/);
+  world.lab = L.settleLab(world.lab, { seenAt: clock(14), nowMs: clock(20) });
+  assert.ok(world.lab.machines.mem.job, "the finished part waits in the machine");
+  const taken = act(world, "take", { machine: "mem" });
+  assert.deepEqual(taken.result, { kind: "make", machine: "mem", q: 0 });
+  assert.deepEqual([taken.lab.parts.mem, taken.lab.machines.mem.job], [{ 0: 1 }, null]);
+});
+
+test("improve: needs a simple part, once, honest time, exact percent", () => {
+  let world = { lab: labWith([], { parts: { mem: { 0: 1 } }, machines: { mem: { level: 3 } } }), state: player() };
+  world = act(world, "improve", { machine: "mem", sliders: [50, 70, 30, 85] });
+  assert.deepEqual(world.lab.parts.mem, {});
+  assert.equal(world.lab.machines.mem.job.endsAt - clock(14), 15 * M);
+  const taken = act(world, "take", { machine: "mem" }, { nowMs: clock(14, 15) });
+  assert.deepEqual(taken.result, { kind: "improve", machine: "mem", q: 340, sliders: [50, 70, 30, 85] });
+  assert.deepEqual(taken.lab.parts.mem, { 340: 1 });
+  refuses(() => act({ lab: taken.lab, state: player() }, "improve", { machine: "mem", sliders: [50, 0, 0, 0] }), /простої деталі немає/);
+});
+
+test("improve: whole sliders inside their limits", () => {
+  const world = { lab: labWith([], { parts: { mem: { 0: 1 } } }), state: player() };
+  for (const sliders of [[9, 0, 0, 0], [101, 0, 0, 0], [10, -1, 0, 0], [10, 0, 0, 101], [10.5, 0, 0, 0], [10, 0, 0], [10, 0, 0, 0, 0], ["10", 0, 0, 0], null]) {
+    refuses(() => act(world, "improve", { machine: "mem", sliders }), /повзунки/);
+  }
+});
+
+test("levels: one by one, 40 / 90 / 180 / 350 thousand, a running job keeps its time", () => {
+  let world = { lab: labWith([], { raw: { cu: 60, pl: 40, si: 150 } }), state: player({ cash: 660000 }) };
+  world = act(world, "make", { machine: "mem" });
+  for (const cash of [620000, 530000, 350000, 0]) {
+    world = act(world, "upgrade", { machine: "mem" });
+    assert.equal(world.state.cash, cash);
+  }
+  assert.equal(world.lab.machines.mem.level, 5);
+  assert.equal(world.lab.machines.cool.level, 1);
+  assert.equal(world.lab.machines.mem.job.endsAt, clock(15));
+  refuses(() => act(world, "upgrade", { machine: "mem" }), /найвищий/);
+  refuses(() => act(world, "upgrade", { machine: "multi" }), /ще не куплено/);
+});
+
+const fullStock = () => ({ chips: { cryp: 1, blue: 0, bitc: 1 }, parts: { mem: { 352: 1 }, cool: { 296: 2 }, power: { 248: 1 }, board: { 204: 1, 0: 1 }, firm: { 360: 1 } } });
+
+test("assemble: six parts from the storage become one card with a random time before its repair", () => {
+  const world = { lab: labWith([], fullStock()), state: player() };
+  const parts = { mem: 352, cool: 296, power: 248, board: 204, firm: 360 };
+  const asked = [];
+  const done = act(world, "assemble", { chip: "bitc", parts }, { newId: () => "new-card", randomInt: (min, max) => { asked.push(min, max); return max - 1; } });
+  assert.deepEqual(asked, [Math.round(7.59 * H), Math.round(15.18 * H) + 1]);
+  assert.deepEqual(done.saved, [{ id: "new-card", chip: "bitc", parts: [352, 296, 248, 204, 360], limitMs: Math.round(15.18 * H), workedMs: 0, worn: false, madeAt: clock(14) }]);
+  assert.deepEqual([done.lab.chips.bitc, done.lab.parts], [0, { mem: {}, cool: { 296: 1 }, power: {}, board: { 0: 1 }, firm: {} }]);
+  assert.equal(done.result.card.rating, 73);
+  refuses(() => act({ lab: done.lab, state: player() }, "assemble", { chip: "cryp", parts }), /немає на складі/);
+  refuses(() => act(world, "assemble", { chip: "blue", parts }), /чипа/);
+  for (const bad of [{ ...parts, mem: undefined }, { ...parts, mem: "352" }, { ...parts, mem: 401 }, { ...parts, mem: 1.5 }]) refuses(() => act(world, "assemble", { chip: "bitc", parts: bad }), /Невірна деталь/);
+  refuses(() => act(world, "assemble", { chip: "bitc" }), /6 деталей/);
+});
+
+test("servers: free placing and removing, closed and occupied slots", () => {
+  const card = cardOf();
+  let world = { lab: labWith(), state: player() };
+  const placed = act(world, "install", { cardId: card.id, server: 0, slot: 2 }, { card });
+  assert.deepEqual([placed.dropped, placed.saved, placed.lab.servers[0].slots[2]], [[card.id], [], card.id]);
+  assert.equal(L.bitcRatePerHour(placed.lab), 4);
+  assert.equal(placed.state.cash, world.state.cash);
+  refuses(() => act({ lab: placed.lab, state: player() }, "install", { cardId: "x", server: 0, slot: 2 }, { card: cardOf() }), /зайнятий/);
+  refuses(() => act(world, "install", { cardId: card.id, server: 0, slot: 3 }, { card }), /закритий/);
+  refuses(() => act(world, "install", { cardId: card.id, server: 1, slot: 0 }, { card }), /не куплено/);
+  refuses(() => act(world, "install", { cardId: card.id, server: 0, slot: 6 }, { card }), /Невірний слот/);
+  refuses(() => act(world, "install", { cardId: card.id, server: 0, slot: 0 }), /немає на складі/);
+  world = act({ lab: placed.lab, state: player() }, "remove", { server: 0, slot: 2 });
+  assert.deepEqual([world.saved.map((item) => item.id), world.lab.field, world.lab.servers[0].slots], [[card.id], {}, Array(6).fill(null)]);
+  refuses(() => act(world, "remove", { server: 0, slot: 2 }), /немає карти/);
+});
+
+test("taking a card off and putting it back resets neither its wear nor the time without the player", () => {
+  const card = cardOf({ chip: "cryp", limitMs: 90 * M });
+  let world = { lab: L.settleLab(labWith([card]), { seenAt: clock(14, 50), nowMs: clock(14, 50) }), state: player() };
+  world = act(world, "remove", { server: 0, slot: 0 });
+  assert.equal(world.saved[0].workedMs, 50 * M);
+  world = act(world, "install", { cardId: card.id, server: 0, slot: 1 }, { card: world.saved[0] });
+  const later = L.settleLab(world.lab, { seenAt: clock(14, 50), nowMs: clock(17) });
+  assert.equal(later.field[card.id].workedMs, 51 * M);
+  assert.equal(later.field[card.id].limitMs, 90 * M);
+});
+
+test("servers 2 and 3 and the second columns", () => {
+  let world = { lab: labWith(), state: player({ cash: 3100000 }) };
+  refuses(() => act(world, "buyColumn", { server: 2 }), /не куплено/);
+  refuses(() => act(world, "buyServer", { server: 0 }), /уже куплено/);
+  refuses(() => act(world, "buyServer", { server: 3 }), /Невідомий/);
+  const steps = [["buyServer", 1, 600000], ["buyServer", 2, 900000], ["buyColumn", 0, 300000], ["buyColumn", 1, 500000], ["buyColumn", 2, 800000]];
+  for (const [type, server, price] of steps) {
+    const before = world.state.cash;
+    world = act(world, type, { server });
+    assert.equal(before - world.state.cash, price, type + server);
+  }
+  assert.ok(world.lab.servers.every((server) => server.columns === 2));
+  refuses(() => act(world, "buyColumn", { server: 0 }), /уже куплено/);
+  const card = cardOf();
+  assert.equal(act(world, "install", { cardId: card.id, server: 2, slot: 5 }, { card }).lab.servers[2].slots[5], card.id);
+});
+
+test("multi-machine: repairs only a worn card from the storage and starts its time anew", () => {
+  const card = cardOf({ worn: true, limitMs: 4 * H, workedMs: 4 * H, parts: [0, 0, 0, 400, 0] });
+  let world = { lab: labWith([], { raw: { cu: 36, pl: 75, si: 9 } }), state: player({ cash: 150000 }) };
+  refuses(() => act(world, "repair", { cardId: card.id }, { card }), /Мультистанок ще не куплено/);
+  world = act(world, "buyMulti");
+  assert.equal(world.state.cash, 0);
+  refuses(() => act(world, "buyMulti"), /уже куплено/);
+  refuses(() => act(world, "repair", { cardId: card.id }, { card: { ...card, worn: false } }), /ще працює/);
+  refuses(() => act(world, "repair", { cardId: card.id }), /немає на складі/);
+  world = act(world, "repair", { cardId: card.id }, { card });
+  assert.deepEqual(world.lab.raw, { cu: 0, al: 0, pl: 0, si: 0 });
+  assert.equal(world.lab.multi.job.endsAt - clock(14), 30 * M);
+  refuses(() => act(world, "install", { cardId: card.id, server: 0, slot: 0 }, { card }), /у ремонті/);
+  assert.equal(L.neededCardId(world.lab, { type: "take", payload: { machine: "multi" } }), card.id);
+  const done = act(world, "take", { machine: "multi" }, { nowMs: clock(14, 30), card, randomInt: (min, max) => (min + max - 1) / 2 });
+  assert.deepEqual(done.saved, [{ ...card, worn: false, workedMs: 0, limitMs: 18 * H }]);
+  assert.equal(done.result.card.rating, 20);
+  assert.equal(done.lab.multi.job, null);
+});
+
+test("multi-machine: melting any part returns 30 % of its material; a chip cannot be melted", () => {
+  let world = { lab: labWith([], { multi: { level: 5 }, parts: { board: { 204: 2 } } }), state: player() };
+  world = act(world, "melt", { part: "board", q: 204 });
+  assert.deepEqual([world.lab.parts.board, world.lab.multi.job.endsAt - clock(14)], [{ 204: 1 }, 2 * M]);
+  refuses(() => act(world, "melt", { part: "board", q: 204 }), /зайнятий/);
+  refuses(() => act(world, "melt", { part: "chip", q: 0 }), /не можна переплавити/);
+  const done = act(world, "take", { machine: "multi" }, { nowMs: clock(14, 2) });
+  assert.deepEqual(done.lab.raw, { cu: 36, al: 0, pl: 75, si: 9 });
+  assert.deepEqual(done.result, { kind: "melt", machine: "multi", part: "board", q: 204, raw: { cu: 36, al: 0, pl: 75, si: 9 } });
+  refuses(() => act({ lab: done.lab, state: player() }, "melt", { part: "mem", q: 0 }), /немає на складі/);
+});
+
+test("top-up: 100 000 UAH a day free, then 5 % of the excess out of the amount; a new Kyiv day starts anew", () => {
+  let world = { lab: labWith([], { topUp: { day: "2026-12-22", uah: 90000 } }), state: player({ cash: 30000 }) };
+  world = act(world, "topUp", { amount: 20000 });
+  assert.deepEqual(world.result, { amount: 20000, fee: 500, receive: 19500 });
+  world = act(world, "topUp", { amount: 10000 });
+  assert.deepEqual(world.result, { amount: 10000, fee: 500, receive: 9500 });
+  assert.deepEqual([world.state.cash, world.lab.vault.uah, world.lab.topUp.uah], [0, 29000, 120000]);
+  const tomorrow = act({ lab: world.lab, state: player() }, "topUp", { amount: 100000 }, { nowMs: clock(23) });
+  assert.deepEqual([tomorrow.result.fee, tomorrow.lab.topUp], [0, { day: "2026-12-23", uah: 100000 }]);
+  for (const amount of [0, 0.001, -5, "x", null]) refuses(() => act(world, "topUp", { amount }), /Введи суму/);
+  refuses(() => act({ lab: labWith(), state: player() }, "topUp", { amount: 1.234 }), /2 знаків/);
+  refuses(() => act({ lab: labWith(), state: player({ cash: 5 }) }, "topUp", { amount: 6 }), /Недостатньо/);
+});
+
+test("withdraw: no fee without a debt, 25 % during one, only with a card of the currency", () => {
+  const vault = { uah: 100.5, cryp: 100, blue: 3, bitc: 1.234567 };
+  const world = { lab: labWith([], { vault }), state: player({ cash: 1, cryp: 0, bitc: 0 }) };
+  refuses(() => act(world, "withdraw", { currency: "bitc", all: true }, { hasAccount: false }), /картку Bitc/);
+  const all = act(world, "withdraw", { currency: "bitc", all: true });
+  assert.deepEqual([all.state.bitc, all.lab.vault.bitc, all.result.fee], [1.234567, 0, 0]);
+  assert.deepEqual([act(world, "withdraw", { currency: "uah", amount: 100.5 }).state.cash], [101.5]);
+  refuses(() => act(world, "withdraw", { currency: "cryp", amount: 100.1 }), /недостатньо/);
+  refuses(() => act(world, "withdraw", { currency: "cryp", amount: 0 }), /Введи суму/);
+  refuses(() => act(world, "withdraw", { currency: "gold", amount: 1 }), /Невідома/);
+  world.lab.electricity.debt = 1;
+  const taxed = act(world, "withdraw", { currency: "cryp", amount: 100 });
+  assert.deepEqual([taxed.state.cryp, taxed.lab.vault.cryp, taxed.result.fee], [75, 0, 25]);
+});
+
+test("pay: the debt first, then the bills from the oldest; not more than is owed or than the vault has", () => {
+  const bill = (id, amount, status) => ({ id, hour: clock(1), kwh: 1, amount, paid: 0, dueAt: clock(23), status });
+  const lab = labWith([], { vault: { uah: 1000 }, electricity: { debt: 100, bills: [bill("a", 50, "unpaid"), bill("b", 100, "debt"), bill("c", 70, "unpaid")] } });
+  const world = { lab, state: player() };
+  const paid = act(world, "pay", { amount: 160 }).lab;
+  assert.deepEqual(paid.electricity.bills.map((item) => [item.id, item.paid, item.status]), [["a", 50, "paid"], ["b", 100, "paid"], ["c", 10, "unpaid"]]);
+  assert.deepEqual([paid.electricity.debt, paid.vault.uah, paid.fund], [0, 840, 48]);
+  refuses(() => act(world, "pay", { amount: 220.01 }), /більша/);
+  const poor = { lab: { ...lab, vault: { ...lab.vault, uah: 30 } }, state: player() };
+  refuses(() => act(poor, "pay", { amount: 31 }), /недостатньо/);
+  assert.equal(act(poor, "pay", { all: true }).lab.electricity.debt, 70);
+  refuses(() => act({ lab: labWith(), state: player() }, "pay", { all: true }), /Немає/);
+});
+
+test("auto-pay switch and the book", () => {
+  const world = { lab: labWith(), state: player() };
+  assert.equal(world.lab.electricity.autoPay, false);
+  assert.equal(act(world, "autoPay", { on: true }).lab.electricity.autoPay, true);
+  refuses(() => act(world, "autoPay", { on: "yes" }), /автооплати/);
+  assert.equal(act(world, "bookOpened").lab.bookOpened, true);
+});
+
+test("the same operation twice changes nothing the second time; bad requests are refused", () => {
+  const world = { lab: labWith(), state: player({ cash: 10000 }) };
+  const first = act(world, "buyRaw", { item: "pl", kg: 1 }, { opId: "same-operation" });
+  const second = act(first, "buyRaw", { item: "pl", kg: 1 }, { opId: "same-operation" });
+  assert.deepEqual([second.duplicate, second.lab, second.state], [true, first.lab, first.state]);
+  assert.equal(world.lab.raw.pl, 0, "the input is never changed");
+  refuses(() => L.applyLabAction(world, { type: "buyRaw", payload: { item: "pl", kg: 1 } }, {}), /ідентифікатор/);
+  refuses(() => L.applyLabAction(world, { type: "toString", opId: opId() }, {}), /Невідома дія/);
+  let many = world;
+  for (let i = 0; i < 40; i += 1) many = act(many, "autoPay", { on: true });
+  assert.equal(many.lab.ops.length, 30);
+});
+
+// ---- Secrets ----
+
+const SECRET_KEYS = ["secret", "ops", "dRate", "limitMs", "workedMs"];
+function keysOf(value, found = new Set()) {
+  if (value && typeof value === "object") Object.entries(value).forEach(([key, inner]) => { if (!Array.isArray(value)) found.add(key); keysOf(inner, found); });
+  return found;
+}
+
+test("the browser never gets a secret, neither in the laboratory nor in a result", () => {
+  const card = cardOf({ workedMs: 12345, limitMs: 67890 });
+  const lab = { ...labWith([card], { raw: { cu: 5000, pl: 5000, si: 5000 }, multi: { level: 1 }, ...fullStock() }), dRate: 4, ops: ["op-secret-1"] };
+  lab.multi.job = { kind: "repair", cardId: "z", startedAt: 1, endsAt: 2 };
+  lab.machines.mem.job = { kind: "improve", sliders: [50, 1, 2, 3], startedAt: 1, endsAt: 2 };
+  const world = { lab, state: player() };
+  const stored = cardOf({ id: "z", worn: true });
+  const answers = [
+    L.publicLab(lab), L.publicCard(card),
+    act(world, "take", { machine: "mem" }), act(world, "take", { machine: "multi" }, { card: stored }),
+    act(world, "assemble", { chip: "bitc", parts: { mem: 352, cool: 296, power: 248, board: 204, firm: 360 } })
+  ].map((answer) => (answer.lab ? [L.publicLab(answer.lab), answer.result] : answer));
+  for (const answer of answers) {
+    const keys = keysOf(answer);
+    SECRET_KEYS.forEach((key) => assert.ok(!keys.has(key), key));
+    assert.ok(!JSON.stringify(answer).includes("67890") && !JSON.stringify(answer).includes("12345"));
+  }
+  const shown = L.publicLab(lab);
+  assert.deepEqual([shown.field[card.id].repairFrom, shown.field[card.id].repairTo], [3, 6]);
+  assert.deepEqual(shown.multi.job, { kind: "repair", cardId: "z", startedAt: 1, endsAt: 2 });
+});
+
+test("a stored document survives normalizing unchanged", () => {
+  let world = act({ lab: null, state: player({ hasLab: false }) }, "buy", {}, { randomInt: () => 50 });
+  world = act(world, "buyRaw", { item: "cu", kg: 3 });
+  world.lab.field.a = cardOf({ id: "a" });
+  world.lab.servers[0].slots[1] = "a";
+  const settled = L.settleLab(world.lab, { seenAt: clock(16, 5), nowMs: clock(16, 5) });
+  assert.deepEqual(L.normalizeLab(JSON.parse(JSON.stringify(settled))), settled);
+});

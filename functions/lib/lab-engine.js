@@ -1,0 +1,540 @@
+"use strict";
+/*
+ * Laboratory engine: the whole state of a laboratory, as pure functions (no Firebase). The rules are in docs/lab/RULES.md,
+ * the numbers in lab-rules.js, the Firestore side in lab-service.js.
+ *
+ *  - settleLab() counts the time that passed, on the server clock only. Every settle moves settledAt forward, so the same
+ *    seconds are never paid twice, whichever tab or device asks.
+ *  - ACTIONS change the laboratory and, when money moves, the player's own state (cash and coins).
+ *  - publicLab() is the only thing the browser ever gets. The document also holds secrets: the right places of the sliders
+ *    and the moment a card breaks down. Never return or log `secret`, `ops`, `dRate`, `limitMs`, `workedMs`.
+ */
+const engine = require("./engine.js");
+const rules = require("./lab-rules.js");
+const { dayKey } = require("./transfers.js");
+
+const { MACHINES, RAW, CHIP_IDS, PRICES, HOUR_MS, MINUTE_MS, Q_MAX } = rules;
+const { GameError, roundCash, roundCoin, hourStart } = engine;
+const CURRENCIES = {
+  uah: { balanceKey: "cash", digits: 2, label: "₴" },
+  cryp: { balanceKey: "cryp", digits: 6, label: "CRYP" },
+  blue: { balanceKey: "blue", digits: 6, label: "Blue" },
+  bitc: { balanceKey: "bitc", digits: 6, label: "Bitc" }
+};
+const MAX_OPS = 30;
+const SETTLE_EVERY_MS = 10 * MINUTE_MS; // a heartbeat stores the laboratory at least this often while cards mine
+const READ_ACTIONS = ["state", "cards"]; // change nothing, so they need no operation id
+
+const fail = (code, message) => { throw new GameError(code, message); };
+const count = (value) => { const number = Math.floor(Number(value)); return Number.isFinite(number) && number > 0 ? number : 0; };
+const amountOf = (value) => { const number = Number(value); return Number.isFinite(number) && number > 0 ? number : 0; };
+const clone = (value) => JSON.parse(JSON.stringify(value));
+const mapOf = (keys, value) => Object.fromEntries(keys.map((key) => [key, value(key)]));
+const own = (object, key) => typeof key === "string" && Object.prototype.hasOwnProperty.call(object, key);
+
+// ---- Shape ----
+
+// `randomInt(min, max)`: a whole number from min to max - 1, like crypto.randomInt.
+function newLab(nowMs, randomInt) {
+  return normalizeLab({
+    openedAt: nowMs, settledAt: nowMs,
+    secret: mapOf(MACHINES, () => Array.from({ length: rules.HIDDEN_SLIDERS }, () => randomInt(0, rules.SLIDER_MAX + 1)))
+  });
+}
+
+function normalizeMachine(source) {
+  const machine = source && typeof source === "object" ? source : {};
+  return { level: Math.min(rules.MAX_LEVEL, Math.max(1, count(machine.level))), job: machine.job && typeof machine.job === "object" ? machine.job : null };
+}
+
+function normalizeCard(card) {
+  return {
+    id: String(card.id),
+    chip: CHIP_IDS.includes(card.chip) ? card.chip : "cryp",
+    parts: MACHINES.map((_, index) => Math.min(Q_MAX, count(card.parts && card.parts[index]))),
+    limitMs: count(card.limitMs),
+    workedMs: count(card.workedMs),
+    worn: card.worn === true,
+    madeAt: count(card.madeAt)
+  };
+}
+
+function normalizeServer(source, index) {
+  if (!source || typeof source !== "object") return index === 0 ? { columns: 1, slots: Array(rules.SLOTS_PER_SERVER).fill(null) } : null;
+  return {
+    columns: count(source.columns) >= 2 ? 2 : 1,
+    slots: Array.from({ length: rules.SLOTS_PER_SERVER }, (_, slot) => (Array.isArray(source.slots) && source.slots[slot] ? String(source.slots[slot]) : null))
+  };
+}
+
+function normalizeLab(saved) {
+  const lab = saved && typeof saved === "object" ? saved : {};
+  const e = lab.electricity || {};
+  const settledAt = count(lab.settledAt);
+  const parts = (type) => Object.fromEntries(Object.entries((lab.parts && lab.parts[type]) || {})
+    .filter(([q, amount]) => /^\d{1,3}$/.test(q) && Number(q) <= Q_MAX && count(amount) > 0).map(([q, amount]) => [q, count(amount)]));
+  return {
+    schema: 1,
+    openedAt: count(lab.openedAt), settledAt,
+    machines: mapOf(MACHINES, (id) => normalizeMachine(lab.machines && lab.machines[id])),
+    multi: lab.multi ? normalizeMachine(lab.multi) : null,
+    servers: Array.from({ length: rules.SERVER_COUNT }, (_, index) => normalizeServer(lab.servers && lab.servers[index], index)),
+    raw: mapOf(RAW, (item) => count(lab.raw && lab.raw[item])),
+    chips: mapOf(CHIP_IDS, (chip) => count(lab.chips && lab.chips[chip])),
+    parts: mapOf(MACHINES, parts),
+    field: Object.fromEntries(Object.entries(lab.field || {}).map(([id, card]) => [id, normalizeCard({ ...card, id })])),
+    vault: { uah: roundCash(amountOf(lab.vault && lab.vault.uah)), ...mapOf(CHIP_IDS, (chip) => roundCoin(amountOf(lab.vault && lab.vault[chip]))) },
+    fund: roundCash(amountOf(lab.fund)),
+    electricity: {
+      meterHour: count(e.meterHour) || hourStart(settledAt), meterKwMs: Math.round(amountOf(e.meterKwMs)), autoPay: e.autoPay === true,
+      bills: Array.isArray(e.bills) ? e.bills : [], debt: roundCash(amountOf(e.debt))
+    },
+    dRate: amountOf(lab.dRate),
+    topUp: { day: String((lab.topUp && lab.topUp.day) || ""), uah: roundCash(amountOf(lab.topUp && lab.topUp.uah)) },
+    bookOpened: lab.bookOpened === true,
+    secret: lab.secret || {},
+    ops: Array.isArray(lab.ops) ? lab.ops.map(String).slice(-MAX_OPS) : []
+  };
+}
+
+// ---- Time ----
+
+const statsOf = (card) => rules.cardStats(card.chip, card.parts);
+const offlineMs = (card) => Math.round(statsOf(card).offlineMin * MINUTE_MS);
+
+// A payment for the light: 30 % of it goes to the Fund. The debt is paid first, then the bills from the oldest.
+function payLight(lab, amount) {
+  const e = lab.electricity;
+  let left = amount;
+  for (const status of ["debt", "unpaid"]) {
+    e.bills.forEach((bill) => {
+      if (left <= 0 || bill.status !== status) return;
+      const part = roundCash(Math.min(left, bill.amount - bill.paid));
+      bill.paid = roundCash(bill.paid + part);
+      left = roundCash(left - part);
+      if (status === "debt") e.debt = roundCash(Math.max(0, e.debt - part));
+      if (bill.paid >= bill.amount) bill.status = "paid";
+    });
+  }
+  lab.vault.uah = roundCash(lab.vault.uah - amount);
+  lab.fund = roundCash(lab.fund + roundCash(amount * rules.FUND_RATE));
+}
+
+const lightOwed = (lab) => roundCash(lab.electricity.bills.reduce((sum, bill) => sum + (bill.status === "paid" ? 0 : bill.amount - bill.paid), 0));
+
+/*
+ * The clock reaches `atMs`: the finished hour closes into a bill, then the bills past their time become debt.
+ * `dueAt`: until when a bill issued at this moment can be paid.
+ */
+function closeHour(lab, atMs, dueAt) {
+  const e = lab.electricity;
+  const hour = hourStart(atMs);
+  if (e.meterHour < hour) {
+    const amount = roundCash(e.meterKwMs * rules.LIGHT_PRICE / HOUR_MS);
+    if (amount > 0) {
+      const bill = { id: String(e.meterHour), hour: e.meterHour, kwh: roundCoin(e.meterKwMs / HOUR_MS), amount, paid: 0, dueAt, status: "unpaid" };
+      e.bills.push(bill);
+      if (e.autoPay) {
+        // Auto-pay takes what the vault has; the missing part becomes debt at once.
+        const part = roundCash(Math.min(lab.vault.uah, amount));
+        if (part > 0) {
+          bill.paid = part;
+          lab.vault.uah = roundCash(lab.vault.uah - part);
+          lab.fund = roundCash(lab.fund + roundCash(part * rules.FUND_RATE));
+        }
+        bill.status = bill.paid >= amount ? "paid" : "debt";
+        if (bill.status === "debt") e.debt = roundCash(e.debt + amount - bill.paid);
+      }
+    }
+    e.meterKwMs = 0;
+    e.meterHour = hour;
+  }
+  e.bills.forEach((bill) => {
+    if (bill.status !== "unpaid" || bill.dueAt > atMs) return;
+    bill.status = "debt";
+    e.debt = roundCash(e.debt + bill.amount - bill.paid);
+  });
+  // The history is 24 bills long, but nothing unpaid is ever dropped.
+  for (let extra = e.bills.length - rules.MAX_BILLS; extra > 0; extra -= 1) {
+    const oldest = e.bills.findIndex((bill) => bill.status === "paid");
+    if (oldest < 0) break;
+    e.bills.splice(oldest, 1);
+  }
+}
+
+/*
+ * Counts the time from lab.settledAt to nowMs and returns the new laboratory. `seenAt`: when the player was last in the
+ * game. A silence of up to 90 s counts as being in the game; after a longer one the player was in the game until seenAt,
+ * and from then on every card worked for its own time without the player.
+ * Goes from event to event: an hour boundary, the due time of a bill, a breakdown, the end of a card's time, nowMs.
+ */
+function settleLab(source, { seenAt, nowMs }) {
+  const lab = clone(source);
+  const e = lab.electricity;
+  let at = lab.settledAt;
+  if (!(nowMs > at)) return lab;
+  const online = nowMs - seenAt <= rules.ONLINE_GAP_MS;
+  const returnDue = hourStart(nowMs) + HOUR_MS; // for a bill issued while the player was away
+  const cards = Object.values(lab.field).map((card) => {
+    const stats = statsOf(card);
+    return { card, stats, perMs: rules.speedPerMs(card.chip, stats.speed), until: online ? nowMs : Math.min(nowMs, seenAt + offlineMs(card)) };
+  });
+  const mined = mapOf(CHIP_IDS, () => 0);
+  while (at < nowMs) {
+    const working = e.debt > 0 ? [] : cards.filter(({ card, until }) => !card.worn && at < until);
+    let next = nowMs;
+    if (working.length || e.meterKwMs > 0) next = Math.min(next, hourStart(at) + HOUR_MS);
+    e.bills.forEach((bill) => { if (bill.status === "unpaid" && bill.dueAt > at) next = Math.min(next, bill.dueAt); });
+    working.forEach(({ card, until }) => { next = Math.min(next, until, at + Math.max(1, card.limitMs - card.workedMs)); });
+    const ms = next - at;
+    let kw = 0;
+    working.forEach(({ card, stats, perMs }) => {
+      mined[card.chip] += perMs * ms;
+      kw += stats.kw;
+      card.workedMs += ms;
+      if (card.workedMs >= card.limitMs) card.worn = true;
+    });
+    e.meterKwMs += Math.round(kw * ms); // whole kW x ms, like the farm's meter
+    at = next;
+    closeHour(lab, at, online || at <= seenAt ? hourStart(at) + HOUR_MS : returnDue);
+  }
+  CHIP_IDS.forEach((chip) => { lab.vault[chip] = roundCoin(lab.vault[chip] + mined[chip]); });
+  lab.settledAt = nowMs;
+  return lab;
+}
+
+// Whether a heartbeat has something to store. In between it only marks that the player is here.
+function settleDue(lab, { seenAt, nowMs }) {
+  const passed = nowMs - lab.settledAt;
+  if (nowMs - seenAt > rules.ONLINE_GAP_MS || passed >= SETTLE_EVERY_MS || hourStart(nowMs) > hourStart(lab.settledAt)) return true;
+  if (lab.electricity.bills.some((bill) => bill.status === "unpaid" && bill.dueAt <= nowMs)) return true;
+  return lab.electricity.debt <= 0 && Object.values(lab.field).some((card) => !card.worn && card.workedMs + passed >= card.limitMs);
+}
+
+// Bitc per hour of the cards that can work now: on a server, not worn, no debt. Whether the player is in does not matter.
+function bitcRatePerHour(lab) {
+  if (lab.electricity.debt > 0) return 0;
+  return roundCoin(Object.values(lab.field).reduce((sum, card) => sum + (card.chip === "bitc" && !card.worn ? statsOf(card).speed : 0), 0));
+}
+
+// ---- Actions ----
+
+function spend(state, price, message = "Недостатньо гривень на балансі.") {
+  if (state.cash < price) fail("failed-precondition", message);
+  state.cash = roundCash(state.cash - price);
+}
+
+function takeRaw(lab, recipe) {
+  if (RAW.some((item) => lab.raw[item] < recipe[item])) fail("failed-precondition", "Не вистачає сировини.");
+  RAW.forEach((item) => { lab.raw[item] -= recipe[item]; });
+}
+
+const addRaw = (lab, grams) => RAW.forEach((item) => { lab.raw[item] += grams[item]; });
+
+function addPart(lab, type, q) {
+  lab.parts[type][q] = (lab.parts[type][q] || 0) + 1;
+}
+
+function takePart(lab, type, q) {
+  const left = lab.parts[type][q] || 0;
+  if (left < 1) fail("failed-precondition", "Такої деталі немає на складі.");
+  if (left === 1) delete lab.parts[type][q];
+  else lab.parts[type][q] = left - 1;
+}
+
+const qualityOf = (value) => (Number.isInteger(value) && value >= 0 && value <= Q_MAX ? value : fail("invalid-argument", "Невірна деталь."));
+const machineOf = (lab, id) => (own(lab.machines, id) ? lab.machines[id] : fail("invalid-argument", "Невідомий станок."));
+// A machine or the multi-machine.
+const anyMachineOf = (lab, id) => (id === "multi" ? lab.multi || fail("failed-precondition", "Мультистанок ще не куплено.") : machineOf(lab, id));
+
+function start(machine, job, ms, nowMs) {
+  machine.job = { ...job, startedAt: nowMs, endsAt: nowMs + ms };
+}
+
+const requireFree = (machine) => { if (machine.job) fail("failed-precondition", "Станок зайнятий."); };
+
+function serverOf(lab, value) {
+  if (!Number.isInteger(value) || value < 0 || value >= rules.SERVER_COUNT) fail("invalid-argument", "Невідомий сервер.");
+  return lab.servers[value] || fail("failed-precondition", "Цей сервер ще не куплено.");
+}
+
+function slotOf(server, value) {
+  if (!Number.isInteger(value) || value < 0 || value >= rules.SLOTS_PER_SERVER) fail("invalid-argument", "Невірний слот.");
+  if (value >= server.columns * rules.SLOTS_PER_COLUMN) fail("failed-precondition", "Цей слот ще закритий.");
+  return value;
+}
+
+// How long a card works before its next repair: a random moment between the two ends shown to the player.
+function randomLimit(card, randomInt) {
+  const { repairFrom, repairTo } = statsOf(card);
+  return randomInt(Math.round(repairFrom * HOUR_MS), Math.round(repairTo * HOUR_MS) + 1);
+}
+
+// The card of the action, from the storage. A card in repair stays there too, but it is not free.
+function storedCard(lab, ctx) {
+  if (!ctx.card) fail("not-found", "Цієї карти немає на складі.");
+  if (lab.multi && lab.multi.job && lab.multi.job.cardId === ctx.card.id) fail("failed-precondition", "Ця карта зараз у ремонті.");
+  return normalizeCard(ctx.card);
+}
+
+function moneyAmount(value, digits, minimum) {
+  const amount = Number(value);
+  if (!Number.isFinite(amount) || amount < minimum) fail("invalid-argument", "Введи суму.");
+  if (Math.abs(engine.round(amount, digits) - amount) > 1e-9) fail("invalid-argument", `Не більше ${digits} знаків після коми.`);
+  return engine.round(amount, digits);
+}
+
+/*
+ * Each action gets (lab, state, payload, ctx) and changes copies. ctx: { nowMs, randomInt, newId, card (the stored card of
+ * the payload), hasAccount (a bank card of the withdrawn currency), save(card), drop(id) }. The returned value is `result`.
+ */
+const ACTIONS = {
+  buyRaw(lab, state, { item, kg }) {
+    if (!own(PRICES.raw, item)) fail("invalid-argument", "Невідома сировина.");
+    if (!Number.isInteger(kg) || kg < 1 || kg > rules.MAX_RAW_KG) fail("invalid-argument", `Сировину продають цілими кілограмами, від 1 до ${rules.MAX_RAW_KG}.`);
+    spend(state, PRICES.raw[item] * kg);
+    lab.raw[item] += kg * 1000;
+  },
+  buyChip(lab, state, { chip }) {
+    if (!own(PRICES.chips, chip)) fail("invalid-argument", "Невідомий чип.");
+    spend(state, PRICES.chips[chip]);
+    lab.chips[chip] += 1;
+  },
+  make(lab, state, { machine: id }, { nowMs }) {
+    const machine = machineOf(lab, id);
+    requireFree(machine);
+    takeRaw(lab, rules.RECIPES[id]);
+    start(machine, { kind: "make" }, rules.fullMs(machine.level), nowMs);
+  },
+  improve(lab, state, { machine: id, sliders }, { nowMs }) {
+    const machine = machineOf(lab, id);
+    const valid = Array.isArray(sliders) && sliders.length === 1 + rules.HIDDEN_SLIDERS
+      && sliders.every((value, index) => Number.isInteger(value) && value >= (index ? 0 : rules.TIME_MIN) && value <= rules.SLIDER_MAX);
+    if (!valid) fail("invalid-argument", "Невірні повзунки.");
+    requireFree(machine);
+    if (!lab.parts[id]["0"]) fail("failed-precondition", "Спершу виготов деталь: простої деталі немає на складі.");
+    takePart(lab, id, 0);
+    start(machine, { kind: "improve", sliders: sliders.slice() }, rules.improveMs(machine.level, sliders[0]), nowMs);
+  },
+  take(lab, state, { machine: id }, ctx) {
+    const machine = anyMachineOf(lab, id);
+    const { job } = machine;
+    if (!job) fail("failed-precondition", "У станку немає роботи.");
+    if (job.endsAt > ctx.nowMs) fail("failed-precondition", "Робота ще не закінчилась.");
+    machine.job = null;
+    if (job.kind === "make" || job.kind === "improve") {
+      const q = job.kind === "make" ? 0 : rules.successOf(job.sliders, lab.secret[id]);
+      addPart(lab, id, q);
+      return { kind: job.kind, machine: id, q, ...(job.sliders ? { sliders: job.sliders } : {}) };
+    }
+    if (job.kind === "melt") {
+      const raw = rules.meltReturn(job.part);
+      addRaw(lab, raw);
+      return { kind: "melt", machine: id, part: job.part, q: job.q, raw };
+    }
+    if (!ctx.card) return { kind: "repair", machine: id };
+    const card = { ...normalizeCard(ctx.card), worn: false, workedMs: 0 };
+    card.limitMs = randomLimit(card, ctx.randomInt);
+    ctx.save(card);
+    return { kind: "repair", machine: id, card: publicCard(card) };
+  },
+  upgrade(lab, state, { machine: id }) {
+    const machine = anyMachineOf(lab, id);
+    if (machine.level >= rules.MAX_LEVEL) fail("failed-precondition", "Це найвищий рівень.");
+    spend(state, PRICES.levels[machine.level]);
+    machine.level += 1;
+  },
+  buyMulti(lab, state) {
+    if (lab.multi) fail("failed-precondition", "Мультистанок уже куплено.");
+    spend(state, PRICES.multi);
+    lab.multi = { level: 1, job: null };
+  },
+  assemble(lab, state, { chip, parts }, ctx) {
+    if (!own(lab.chips, chip) || !parts || typeof parts !== "object") fail("invalid-argument", "Потрібні всі 6 деталей.");
+    const qualities = MACHINES.map((type) => qualityOf(parts[type]));
+    if (lab.chips[chip] < 1) fail("failed-precondition", "Такого чипа немає на складі.");
+    lab.chips[chip] -= 1;
+    MACHINES.forEach((type, index) => takePart(lab, type, qualities[index]));
+    const card = { id: ctx.newId(), chip, parts: qualities, limitMs: 0, workedMs: 0, worn: false, madeAt: ctx.nowMs };
+    card.limitMs = randomLimit(card, ctx.randomInt);
+    ctx.save(card);
+    return { card: publicCard(card) };
+  },
+  install(lab, state, { server: serverIndex, slot: slotIndex }, ctx) {
+    const server = serverOf(lab, serverIndex);
+    const slot = slotOf(server, slotIndex);
+    if (server.slots[slot]) fail("failed-precondition", "Слот зайнятий.");
+    const card = storedCard(lab, ctx);
+    server.slots[slot] = card.id;
+    lab.field[card.id] = card;
+    ctx.drop(card.id);
+  },
+  remove(lab, state, { server: serverIndex, slot: slotIndex }, ctx) {
+    const server = serverOf(lab, serverIndex);
+    const slot = slotOf(server, slotIndex);
+    const id = server.slots[slot];
+    if (!id) fail("failed-precondition", "У цьому слоті немає карти.");
+    server.slots[slot] = null;
+    const card = lab.field[id];
+    delete lab.field[id];
+    if (card) ctx.save(card);
+  },
+  buyServer(lab, state, { server }) {
+    if (!Number.isInteger(server) || server < 0 || server >= rules.SERVER_COUNT) fail("invalid-argument", "Невідомий сервер.");
+    if (lab.servers[server]) fail("failed-precondition", "Цей сервер уже куплено.");
+    spend(state, PRICES.servers[server]);
+    lab.servers[server] = { columns: 1, slots: Array(rules.SLOTS_PER_SERVER).fill(null) };
+  },
+  buyColumn(lab, state, { server: serverIndex }) {
+    const server = serverOf(lab, serverIndex);
+    if (server.columns > 1) fail("failed-precondition", "Другий стовпчик уже куплено.");
+    spend(state, PRICES.columns[serverIndex]);
+    server.columns = 2;
+  },
+  repair(lab, state, payload, ctx) {
+    const machine = anyMachineOf(lab, "multi");
+    requireFree(machine);
+    const card = storedCard(lab, ctx);
+    if (!card.worn) fail("failed-precondition", "Ця карта ще працює, ремонт їй не потрібен.");
+    takeRaw(lab, rules.REPAIR_COST);
+    start(machine, { kind: "repair", cardId: card.id }, rules.repairMs(machine.level), ctx.nowMs);
+  },
+  melt(lab, state, { part, q }, { nowMs }) {
+    const machine = anyMachineOf(lab, "multi");
+    if (!own(lab.parts, part)) fail("invalid-argument", "Цю деталь не можна переплавити.");
+    qualityOf(q);
+    requireFree(machine);
+    takePart(lab, part, q);
+    start(machine, { kind: "melt", part, q }, rules.meltMs(machine.level), nowMs);
+  },
+  topUp(lab, state, payload, { nowMs }) {
+    const amount = moneyAmount(payload.amount, 2, rules.MIN_AMOUNT);
+    const day = dayKey(nowMs);
+    const used = lab.topUp.day === day ? lab.topUp.uah : 0;
+    const { fee, receive } = topUpPrice(amount, used);
+    spend(state, amount);
+    lab.vault.uah = roundCash(lab.vault.uah + receive);
+    lab.topUp = { day, uah: roundCash(used + amount) };
+    return { amount, fee, receive };
+  },
+  withdraw(lab, state, payload, ctx) {
+    if (!own(CURRENCIES, payload.currency)) fail("invalid-argument", "Невідома валюта.");
+    const { currency } = payload;
+    const { balanceKey, digits, label } = CURRENCIES[currency];
+    if (!ctx.hasAccount) fail("failed-precondition", `Спершу відкрий картку ${label} у Банку.`);
+    const have = lab.vault[currency];
+    const amount = payload.all === true ? have : moneyAmount(payload.amount, digits, Math.pow(10, -digits));
+    if (!(amount > 0) || amount > have + 1e-9) fail("failed-precondition", "У Сховищі недостатньо коштів.");
+    const fee = lab.electricity.debt > 0 ? engine.round(amount * rules.DEBT_FEE_RATE, digits) : 0;
+    const receive = engine.round(amount - fee, digits);
+    lab.vault[currency] = engine.round(Math.max(0, have - amount), digits);
+    state[balanceKey] = engine.round((Number(state[balanceKey]) || 0) + receive, digits);
+    return { currency, amount, fee, receive };
+  },
+  pay(lab, state, payload) {
+    const owed = lightOwed(lab);
+    if (owed <= 0) fail("failed-precondition", "Немає неоплачених рахунків за світло.");
+    const amount = payload.all === true ? roundCash(Math.min(owed, lab.vault.uah)) : moneyAmount(payload.amount, 2, rules.MIN_AMOUNT);
+    if (amount > owed + 1e-9) fail("invalid-argument", "Сума більша, ніж треба сплатити.");
+    if (amount < rules.MIN_AMOUNT || amount > lab.vault.uah + 1e-9) fail("failed-precondition", "У Сховищі недостатньо гривень. Поповни його зі звичайного банку.");
+    payLight(lab, amount);
+    return { amount };
+  },
+  // Applies to the bills issued from now on; a bill that has already come is paid by hand.
+  autoPay(lab, state, { on }) {
+    if (typeof on !== "boolean") fail("invalid-argument", "Невірне значення автооплати.");
+    lab.electricity.autoPay = on;
+  },
+  bookOpened(lab) {
+    lab.bookOpened = true;
+  }
+};
+
+// The fee of a top-up: 5 % of the part above 100 000 UAH a day, taken from the amount (the same count as transfers.price).
+function topUpPrice(amount, used) {
+  const free = rules.TOP_UP_FREE;
+  const excess = Math.max(0, used + amount - free) - Math.max(0, used - free);
+  const fee = roundCash(excess * rules.TOP_UP_FEE_RATE);
+  return { fee, receive: roundCash(amount - fee) };
+}
+
+const ACTION_TYPES = READ_ACTIONS.concat("buy", Object.keys(ACTIONS));
+const isRead = (type) => READ_ACTIONS.includes(type);
+
+function checkAction(action) {
+  const type = action && action.type;
+  if (!ACTION_TYPES.includes(type)) fail("invalid-argument", "Невідома дія.");
+  if (!isRead(type) && !/^[A-Za-z0-9_-]{8,64}$/.test(String(action.opId || ""))) fail("invalid-argument", "Відсутній ідентифікатор операції.");
+  return type;
+}
+
+/*
+ * One action of the player. `lab` (null before the purchase) and `state` (the player) are already settled to ctx.nowMs.
+ * Returns { lab, state, saved: [cards to store], dropped: [ids to delete], result, duplicate } and leaves the input untouched;
+ * throws GameError when the action is not possible. A repeated opId changes nothing.
+ */
+function applyLabAction({ lab, state }, action, ctx) {
+  const type = checkAction(action);
+  const payload = action.payload && typeof action.payload === "object" ? action.payload : {};
+  const saved = [];
+  const dropped = [];
+  const done = (next, player, extra = {}) => ({ lab: next, state: player, saved, dropped, result: null, duplicate: false, ...extra });
+  if (type !== "buy" && !lab) fail("failed-precondition", "Лабораторію ще не куплено.");
+  if (isRead(type)) return done(lab, state);
+  if (lab && lab.ops.includes(action.opId)) return done(lab, state, { duplicate: true });
+
+  const player = clone(state);
+  if (type === "buy") {
+    if (lab || state.hasLab) fail("failed-precondition", "Лабораторію вже куплено.");
+    if (!state.hasThirdField) fail("failed-precondition", "Спершу купи поле Bitc у Магазині.");
+    spend(player, PRICES.lab, "Недостатньо гривень для лабораторії.");
+    player.hasLab = true;
+    return done({ ...newLab(ctx.nowMs, ctx.randomInt), ops: [action.opId] }, player);
+  }
+  const next = clone(lab);
+  const result = ACTIONS[type](next, player, payload, { ...ctx, save: (card) => saved.push(card), drop: (id) => dropped.push(id) }) || null;
+  next.ops = lab.ops.concat(action.opId).slice(-MAX_OPS);
+  return done(next, player, { result });
+}
+
+// The stored card an action needs, if any ("take" needs the repaired one).
+function neededCardId(lab, action) {
+  const payload = action.payload || {};
+  if (action.type === "install" || action.type === "repair") return typeof payload.cardId === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(payload.cardId) ? payload.cardId : null;
+  if (action.type === "take" && payload.machine === "multi" && lab && lab.multi && lab.multi.job) return lab.multi.job.cardId || null;
+  return null;
+}
+
+// ---- What the browser sees ----
+
+// `repairFrom`-`repairTo` is the whole interval of the board, never the time left, so the breakdown cannot be computed.
+function publicCard(card) {
+  return { id: card.id, chip: card.chip, parts: card.parts.slice(), ...statsOf(card), worn: card.worn, madeAt: card.madeAt };
+}
+
+function publicJob(job) {
+  if (!job) return null;
+  const { kind, startedAt, endsAt, sliders, cardId, part, q } = job;
+  return JSON.parse(JSON.stringify({ kind, startedAt, endsAt, sliders, cardId, part, q })); // drops the undefined ones
+}
+
+function publicLab(lab) {
+  const machine = (source) => source && { level: source.level, job: publicJob(source.job) };
+  const { meterHour, meterKwMs, autoPay, bills, debt } = lab.electricity;
+  return clone({
+    openedAt: lab.openedAt, settledAt: lab.settledAt,
+    machines: mapOf(MACHINES, (id) => machine(lab.machines[id])),
+    multi: machine(lab.multi),
+    servers: lab.servers.map((server) => server && { columns: server.columns, slots: server.slots }),
+    raw: lab.raw, chips: lab.chips, parts: lab.parts,
+    field: Object.fromEntries(Object.entries(lab.field).map(([id, card]) => [id, publicCard(card)])),
+    vault: lab.vault, fund: lab.fund,
+    electricity: { meterHour, meterKwMs, autoPay, bills, debt },
+    topUp: lab.topUp, bookOpened: lab.bookOpened
+  });
+}
+
+module.exports = {
+  ACTION_TYPES, CURRENCIES, SETTLE_EVERY_MS, newLab, normalizeLab, normalizeCard, settleLab, settleDue, bitcRatePerHour, lightOwed,
+  topUpPrice, checkAction, isRead, applyLabAction, neededCardId, publicCard, publicLab
+};
