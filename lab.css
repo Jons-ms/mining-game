@@ -434,6 +434,26 @@
 .lab-book.wide .spine { font-size: 21px; line-height: 22px; }
 .lab-book.wide .spine > img { width: 232px; }
 
+/* A phone on its side: the page is as tall as the screen, in the middle; "Книги", the progress and the arrows stand beside it.
+ * `--w` is the width of the whole guide, `--side` the room on each side of the page. */
+.lab-book.flat .hold { --side: calc((var(--w) - 390px) / 2); width: var(--w); margin-left: calc(var(--w) / -2); }
+.lab-book.flat .fly { transform-origin: calc(var(--w) - 46px) 40px; }
+.lab-book.flat .cover-back { left: calc(var(--side) + 8px); top: 6px; height: calc(var(--h) - 12px); }
+.lab-book.flat .stage { left: calc(var(--side) + 14px); top: 12px; height: calc(var(--h) - 24px); }
+.lab-book.flat .books { left: 10px; top: 12px; }
+.lab-book.flat .close { right: 10px; top: 12px; }
+.lab-book.flat .nav { inset: 0; display: block; width: auto; pointer-events: none; }
+.lab-book.flat .nav > * { position: absolute; pointer-events: auto; }
+.lab-book.flat .nav [data-book] { top: calc(50% - 25px); width: 64px; }
+.lab-book.flat .nav [data-book="prev"] { left: calc(var(--side) / 2 - 32px); }
+.lab-book.flat .nav [data-book="next"] { right: calc(var(--side) / 2 - 32px); }
+.lab-book.flat .nav :is([data-go], .progress) { left: 10px; bottom: 12px; width: calc(var(--side) - 20px); }
+.lab-book.flat .nav [data-go] { min-height: 44px; padding: 4px 6px; font-size: 19px; line-height: 20px; }
+.lab-book.flat .shelf { gap: 14px; padding: 14px 70px 12px; }
+.lab-book.flat .shelf h1 { font-size: 28px; line-height: 30px; }
+.lab-book.flat .shelf > div { grid-template-columns: minmax(0, 220px) minmax(0, 220px); justify-content: center; gap: 40px; }
+.lab-book.flat .spine > img { width: 132px; }
+
 /* A page: the title, then the picture that takes the free room, the text, and the note at the bottom. */
 .lab-book .text { display: flex; flex-direction: column; box-sizing: border-box; min-height: 100%; padding: 14px 18px 14px 38px; }
 .lab-book .pink { --t: #B3206F; }

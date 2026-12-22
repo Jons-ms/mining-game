@@ -276,11 +276,15 @@
       const width = root.clientWidth, height = root.clientHeight, before = wide;
       if (!width) return;
       wide = width >= 860 && height >= 560 && width > height * 1.1;
-      const k = wide ? Math.min(1.8, width / 756, height / 700) : Math.min(width / 390, Math.max(1, height / 844));
+      // A phone on its side: one page as tall as the screen, the buttons beside it instead of above and below it.
+      const flat = !wide && width > height && height < 560 && width >= 570;
+      const k = wide ? Math.min(1.8, width / 756, height / 700) : flat ? 1 : Math.min(width / 390, Math.max(1, height / 844));
       const h = wide ? 700 : Math.min(844, height / k);
       root.style.setProperty("--k", k);
       root.style.setProperty("--h", `${h}px`);
+      root.style.setProperty("--w", `${flat ? Math.min(width, 720) : 390}px`);
       root.classList.toggle("wide", wide);
+      root.classList.toggle("flat", flat);
       root.classList.toggle("tall", h > 750);
       if (wide !== before && book) { cancelAnimationFrame(frame); drag = null; settle(startOf(n)); }
       hint();
