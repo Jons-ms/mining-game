@@ -35,6 +35,16 @@ test('the camera: the cabin moves the whole height of the building, the nearest 
   for (let floor = 0; floor < 6; floor += 1) assert.equal(lab.nearestFloor(lab.cabinAt(floor) + 60), floor);
 });
 
+test('a phone on its side is no computer: the building keeps its size there', () => {
+  assert.equal(lab.isFlat(844, 390), true, 'iPhone on its side');
+  assert.equal(lab.isFlat(667, 375), true);
+  assert.equal(lab.isFlat(390, 844), false, 'upright');
+  assert.equal(lab.isFlat(1440, 900), false, 'a computer');
+  assert.equal(lab.fitOf(844, 390), 1);
+  assert.equal(lab.fitOf(932, 430), 1);
+  assert.ok(lab.fitOf(1440, 900) < 1 && lab.fitOf(1440, 900) > 0.8, 'a computer shows every floor whole');
+});
+
 test('everything pressable stands where assets/lab/layout.json puts it', () => {
   const world = JSON.stringify(JSON.parse(read('assets/lab/layout.json')).world);
   assert.match(world, /1606/);

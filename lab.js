@@ -66,7 +66,12 @@
   const scrollUp = (c, height) => Math.max(0, WORLD.height - height) * (c - LIFT_TOP) / (LIFT_BOTTOM - LIFT_TOP);
   // A wide screen (a computer) shows every floor whole: the picture (1666 px with the shaft) is scaled to the width.
   const FULL_WIDTH = 1666, WIDE = 760;
-  const fitOf = (width) => (width >= WIDE ? Math.min(2, width / FULL_WIDTH) : 1);
+  // A phone turned on its side (low and long) is no computer, however wide: the building keeps its size (x1), the lift stands
+  // at the right edge of the screen, the exit and the guide live over the top floor and there is no strip at the bottom.
+  const FLAT = 500, SHAFT = 66;
+  const isFlat = (width, height) => width > height && height < FLAT;
+  const isWideOf = (width, height) => width >= WIDE && !isFlat(width, height);
+  const fitOf = (width, height) => (isWideOf(width, height) ? Math.min(2, width / FULL_WIDTH) : 1);
   const FLOOR_STEP = WORLD.tops[1] - WORLD.tops[0], LIFT_PULL = 90; // one floor of the lift for 90 px of the finger
   const nearestFloor = (c) => WORLD.tops.reduce((best, _, floor) => (Math.abs(cabinAt(floor) - c) < Math.abs(cabinAt(best) - c) ? floor : best), 0);
 
@@ -788,7 +793,12 @@
       try { localStorage.setItem(triesKey(), JSON.stringify(tries)); } catch (error) { /* the list lives until the page is closed */ }
     }
     const size = () => ({ width: el.col.clientWidth, height: el.col.clientHeight });
-    const isWide = () => size().width >= WIDE;
+    const isWide = () => isWideOf(size().width, size().height);
+    const flat = () => isFlat(size().width, size().height);
+    // The night with the whole city: a computer, and a phone on its side (the tall picture would show only the sky there).
+    const isCity = () => isWide() || flat();
+    // The notch and the rounded corners of a phone on its side (the laboratory is drawn under them, viewport-fit=cover).
+    const safeSides = () => ({ left: el.safeLeft.offsetWidth, right: el.safeRight.offsetWidth });
 
     // ---- Time and animation ----
     const at = (ms, run) => timers.push(setTimeout(run, ms));
@@ -811,7 +821,7 @@
     function render(animated = null, opened = false) {
       if (!el) return;
       if (night) {
-        patch(el.night, nightScene(night, isWide()) + (night.step === "light" ? '<button type="button" class="lab-skip" data-do="skip" aria-label="Пропустити анімацію"></button>' : `<button type="button" class="lab-exit" data-do="exit" aria-label="Назад на Ферму">${icon("back")}</button><section class="lab-panel night" style="--c:${PINK}">${nightPanel(night, host.player(), wait)}</section>`));
+        patch(el.night, nightScene(night, isCity()) + (night.step === "light" ? '<button type="button" class="lab-skip" data-do="skip" aria-label="Пропустити анімацію"></button>' : `<button type="button" class="lab-exit" data-do="exit" aria-label="Назад на Ферму">${icon("back")}</button><section class="lab-panel night" style="--c:${PINK}">${nightPanel(night, host.player(), wait)}</section>`));
         fitNight();
       }
       el.night.hidden = !night;
@@ -828,7 +838,7 @@
       el.cabinButton.setAttribute("aria-label", `Ліфт, зараз: ${FLOORS[ui.floor]}. Тягни вгору або вниз`);
       patch(el.icon, bookIcon(c));
       patch(el.made, made ? madeScreen(made) : "");
-      patch(el.low, ui.sel || size().width >= WIDE ? "" : minimap(c)); // a wide screen shows the floor whole
+      patch(el.low, ui.sel || isWide() || flat() ? "" : minimap(c)); // a wide screen shows the floor whole; a phone on its side has no room
       patch(el.alerts, ui.sel ? "" : alerts(c, note));
       el.panel.hidden = !ui.sel;
       if (ui.sel) {
@@ -836,7 +846,7 @@
         el.panel.setAttribute("aria-label", THINGS[ui.sel][0]);
         patch(el.panel, panel(c));
         steady(c);
-        if (opened && !calm()) el.panel.animate([{ transform: "translateY(100%)" }, { transform: "none" }], { duration: 320, easing: "cubic-bezier(.3,.7,.2,1)" });
+        if (opened && !calm()) el.panel.animate([{ transform: flat() ? "translateX(100%)" : "translateY(100%)" }, { transform: "none" }], { duration: 320, easing: "cubic-bezier(.3,.7,.2,1)" });
       }
       place(animated);
     }
@@ -866,30 +876,45 @@
 
     // Puts the camera and the cabin. `animated`: true glides, false jumps, null keeps the running movement.
     // Where the building is drawn: `k` its scale, `ox` its left edge, `up` how far it is moved up (screen px).
+    // `lift`: the left edge of the shaft on the screen. On a phone on its side it is pinned to the right edge of the screen,
+    // and the building may be moved under the notch on either side.
     function frameOf(width, height, cabin) {
-      const k = fitOf(width), wide = width >= WIDE;
+      const k = fitOf(width, height), wide = isWideOf(width, height), level = isFlat(width, height);
+      const sides = level ? safeSides() : { left: 0, right: 0 };
       if (wide) camera.x = 0;
-      else camera.x = Math.max(0, Math.min(WORLD.width - width, camera.x));
-      return { k, wide, ox: wide ? Math.max(0, (width - FULL_WIDTH * k) / 2) : 0, up: scrollUp(cabin, height / k) * k };
+      // At the right end the pinned shaft covers the building's own one exactly.
+      else camera.x = Math.max(-sides.left, Math.min((level ? WORLD.lift + SHAFT + sides.right : WORLD.width) - width, camera.x));
+      const ox = wide ? Math.max(0, (width - FULL_WIDTH * k) / 2) : 0;
+      const lift = level ? width - sides.right - SHAFT : ox + (WORLD.lift - camera.x) * k;
+      return { k, wide, flat: level, ox, lift, up: scrollUp(cabin, height / k) * k };
     }
     function place(animated) {
       const { width, height } = size();
       fitMade(height);
-      const cabin = camera.cabin ?? cabinAt(ui.floor), { k: fit, wide, ox, up } = frameOf(width, height, cabin);
+      const cabin = camera.cabin ?? cabinAt(ui.floor), { k: fit, wide, flat: level, ox, lift, up } = frameOf(width, height, cabin);
       el.lab.classList.toggle("wide", wide);
+      el.root.classList.toggle("flat", level);
       if (animated !== null) {
         const ease = animated && !calm() ? "transform .45s cubic-bezier(.3,.7,.2,1)" : "none";
-        el.world.style.transition = el.cabin.style.transition = ease;
+        el.world.style.transition = el.cabin.style.transition = el.shaft.style.transition = el.head.style.transition = ease;
         el.signs.style.transition = ease === "none" ? "opacity .3s" : ease + ", opacity .3s";
       }
       if (ui.sel) {
-        const [, x, floor] = THINGS[ui.sel], k = (wide ? 1.35 : 1.55) * fit;
+        const [, x, floor] = THINGS[ui.sel], k = (wide ? 1.35 : level ? 1.25 : 1.55) * fit;
         const y = WORLD.tops[floor] + (floor === 5 ? 150 : 140);
-        let tx = width / 2 - (x ?? camera.x + width / 2 / fit) * k, ty = (wide ? height * 0.3 : 238) - y * k;
+        // A phone on its side: the panel stands at the right, the thing is shown in the middle of what is left.
+        const middle = level ? (width - el.panel.offsetWidth) / 2 : width / 2;
+        let tx = middle - (x ?? camera.x + width / 2 / fit) * k, ty = (wide ? height * 0.3 : level ? height / 2 : 238) - y * k;
         // On a wide screen the zoomed building still covers the whole window: nothing beyond its walls is shown.
         if (wide) { tx = Math.min(0, Math.max(width - FULL_WIDTH * k, tx)); ty = Math.min(0, Math.max(height - WORLD.height * k, ty)); }
         el.world.style.transform = `translate(${tx}px,${ty}px) scale(${k})`;
       } else el.world.style.transform = `translate(${ox - camera.x * fit}px,${-up}px) scale(${fit})`;
+      // A phone on its side: the shaft moves against the building, so it stays at the edge of the screen (it hides while a
+      // thing is open), and the exit, the title and the guide ride with the building: they are seen over the top floor only.
+      el.shaft.classList.toggle("off", level && Boolean(ui.sel));
+      if (!(level && ui.sel)) el.shaft.style.transform = level ? `translateX(${lift - WORLD.lift + camera.x}px)` : "";
+      el.head.style.transform = level ? `translateY(${-up}px)` : "";
+      el.lab.style.setProperty("--up", level ? `${up}px` : "0px");
       el.signs.style.transform = `translate(${ox}px,${-up}px) scale(${fit})`;
       el.signs.classList.toggle("off", Boolean(ui.sel));
       // The names of the floors are seen only while the building moves, and fade a moment after it stops.
@@ -914,9 +939,12 @@
     // The night picture is 390 x 844; on a bigger screen it grows to cover the column. The city of a wide screen is 2390 px long.
     function fitNight() {
       const { width, height } = size();
-      const scale = width >= WIDE ? Math.max(height / 844, width / 2390) : Math.max(1, width / 390, height / 844);
-      const fit = el.night.querySelector(".lab-night-fit");
-      if (fit) fit.style.transform = `scale(${scale}) translateX(-195px)`;
+      const scale = isCity() ? Math.max(height / 844, width / 2390) : Math.max(1, width / 390, height / 844);
+      const fit = el.night.querySelector(".lab-night-fit"), sheet = el.night.querySelector(".lab-panel");
+      el.root.classList.toggle("flat", flat());
+      // A phone on its side: the panel stands at the right, so the building moves to the middle of what is left.
+      const aside = flat() && sheet ? sheet.offsetWidth / 2 : 0;
+      if (fit) fit.style.transform = `translateX(${-aside}px) scale(${scale}) translateX(-195px)`;
       return { width, height, scale };
     }
 
@@ -1175,7 +1203,7 @@
       const dx = event.clientX - drag.x, dy = event.clientY - drag.y;
       if (!drag.way) {
         if (drag.lift && Math.abs(dy) > 6 && Math.abs(dy) >= Math.abs(dx)) drag.way = "lift";
-        else if (Math.abs(dx) > 7 && size().width < WIDE) drag.way = "side";
+        else if (Math.abs(dx) > 7 && !isWide()) drag.way = "side";
         else return;
         moved = true;
         el.view.setPointerCapture(event.pointerId);
@@ -1233,7 +1261,7 @@
     let wheelSum = 0, wheelAt = 0;
     function onWheel(event) {
       if (ui.sel) return;
-      if (size().width < WIDE) { camera.x += event.deltaX || event.deltaY; place(false); return; }
+      if (!isWide()) { camera.x += event.deltaX || event.deltaY; place(false); return; }
       const now = performance.now();
       if (now - wheelAt > 250) wheelSum = 0;
       wheelAt = now;
@@ -1275,12 +1303,12 @@
         + `<nav class="lab-shaft" aria-label="Ліфт"><img src="${ART}lift-shaft.png" alt="" draggable="false">${FLOORS.map((name, floor) => `<button type="button" class="${floor < 3 ? "dim" : ""}" data-do="floor" data-arg="${floor}" aria-label="Викликати ліфт: ${name.slice(4)}" style="top:${WORLD.tops[floor]}px"><span>${name[0]}</span></button>`).join("")}`
         + `<div class="lab-cabin"><i></i><button type="button"><img src="${ART}lift-cabin.png" alt="" draggable="false"></button></div></nav></div>`
         + `<div class="lab-signs">${FLOORS.map((name, floor) => `<span style="top:${WORLD.tops[floor] - 20}px">${name}</span>`).join("")}</div></div>`
-        + `<div class="lab-top"></div><button type="button" class="lab-exit" data-do="exit" aria-label="Вийти з лабораторії">${icon("back")}</button><h1 class="lab-title">ЛАБОРАТОРІЯ</h1><div class="lab-icon-place"></div>`
-        + `<div class="lab-alerts"></div><div class="lab-low"></div><section class="lab-panel" hidden></section></div><div class="lab-made-place"></div><div class="lab-book-place"></div><div class="lab-toast" role="status"></div></div><div class="lab-veil" aria-hidden="true"></div>`;
+        + `<div class="lab-roofbar"><div class="lab-top"></div><button type="button" class="lab-exit" data-do="exit" aria-label="Вийти з лабораторії">${icon("back")}</button><h1 class="lab-title">ЛАБОРАТОРІЯ</h1><div class="lab-icon-place"></div></div>`
+        + `<i class="lab-safe left" aria-hidden="true"></i><i class="lab-safe right" aria-hidden="true"></i><div class="lab-alerts"></div><div class="lab-low"></div><section class="lab-panel" hidden></section></div><div class="lab-made-place"></div><div class="lab-book-place"></div><div class="lab-toast" role="status"></div></div><div class="lab-veil" aria-hidden="true"></div>`;
       const find = (selector) => node.querySelector(selector);
       el = {
         root: node, col: find(".lab-col"), night: find(".lab-night"), lab: find(".lab"), view: find(".lab-view"), world: find(".lab-world"), art: find(".lab-art"),
-        plates: find(".lab-plates"), floors: [...node.querySelectorAll(".lab-shaft > button")], cabin: find(".lab-cabin"), cabinButton: find(".lab-cabin button"),
+        plates: find(".lab-plates"), shaft: find(".lab-shaft"), head: find(".lab-roofbar"), safeLeft: find(".lab-safe.left"), safeRight: find(".lab-safe.right"), floors: [...node.querySelectorAll(".lab-shaft > button")], cabin: find(".lab-cabin"), cabinButton: find(".lab-cabin button"),
         signs: find(".lab-signs"), icon: find(".lab-icon-place"), alerts: find(".lab-alerts"), low: find(".lab-low"), panel: find(".lab-panel"), made: find(".lab-made-place"), book: find(".lab-book-place"), toast: find(".lab-toast"), veil: find(".lab-veil")
       };
       node.addEventListener("click", onClick);
@@ -1299,7 +1327,7 @@
       document.body.append(node);
       watcher = new ResizeObserver(() => {
         const drawn = night && el.night.firstChild; // not yet during the first dip: the Farm is still on the screen
-        if (drawn && isWide() !== Boolean(city)) render(); // the window has become wide or narrow
+        if (drawn && isCity() !== Boolean(city)) render(); // the window has become wide or narrow
         else if (drawn) fitNight();
         if (lab) place(false);
       });
@@ -1319,6 +1347,7 @@
       build();
       el.root.classList.toggle("calm", calmPref);
       document.documentElement.classList.add("lab-open");
+      cover(true);
       history.pushState({ crypLab: true }, "");
       window.addEventListener("popstate", out);
       document.addEventListener("keydown", onKey);
@@ -1326,8 +1355,23 @@
       if (host.player().hasLab) enter();
       else {
         night = { step: "buy", stage: 0, lit: false, sale: true };
-        const ready = pictures(nightPictures(isWide()));
-        dip(() => { el.root.classList.add("on"); render(); }, isWide() ? ready : null);
+        const ready = pictures(nightPictures(isCity()));
+        dip(() => { el.root.classList.add("on"); render(); }, isCity() ? ready : null);
+      }
+    }
+
+    // While the laboratory is open the page is drawn under the notch and the rounded corners too (a phone on its side would
+    // otherwise show two black bars); the Farm does not know about them, so it gets its usual page back on the way out.
+    let viewportBefore = null;
+    function cover(on) {
+      const meta = document.querySelector('meta[name="viewport"]');
+      if (!meta) return;
+      if (on && viewportBefore === null) {
+        viewportBefore = meta.getAttribute("content") || "";
+        if (!/viewport-fit/.test(viewportBefore)) meta.setAttribute("content", viewportBefore + ", viewport-fit=cover");
+      } else if (!on && viewportBefore !== null) {
+        meta.setAttribute("content", viewportBefore);
+        viewportBefore = null;
       }
     }
 
@@ -1352,6 +1396,7 @@
       window.removeEventListener("popstate", out);
       document.removeEventListener("keydown", onKey);
       document.documentElement.classList.remove("lab-open");
+      cover(false);
       if (book) book.destroy();
       if (city) city.stop();
       el.root.remove();
@@ -1373,6 +1418,7 @@
       dip(() => {
         el.root.classList.remove("on");
         el.col.hidden = true;
+        cover(false);
         if (then) then();
         if (calm()) stop(); else at(400, stop);
       });
@@ -1416,7 +1462,7 @@
         const stored = isStoreEmpty(loaded, null) ? (await host.request("cards")).result.cards : null;
         if (mine === session) { lab = loaded; cards = stored; note = placed(lab).some((item) => item.card.worn); }
       };
-      const wide = !quick && isWide();
+      const wide = !quick && isCity();
       const seen = again ? render() : dip(() => { el.root.classList.add("on"); render(); }, wide ? pictures(nightPictures(true)) : null);
       // On a computer there is a whole city to look at: a little longer, and from the moment it is seen.
       const look = calm() || quick ? null : wide ? Promise.resolve(seen).then(() => sleep(1200)) : sleep(760);
@@ -1476,8 +1522,8 @@
       play(el.night.querySelector(".lab-scene"), zoom(24, -82, height / 2 / scale - 428, (t) => Math.pow(t, 1.7)), { duration: long, easing: "linear" });
       play(el.veil, [{ opacity: 0 }, { opacity: 0, offset: .55, easing: "ease-in-out" }, { opacity: 1, offset: .96 }, { opacity: 1 }], { duration: long });
       at(long, () => {
-        const cabin = cabinAt(ui.floor), { k, ox, up } = frameOf(width, height, cabin);
-        const x = ox + (WORLD.lift + 33 - camera.x) * k, y = (cabin + 19) * k - up; // the middle of the cabin
+        const cabin = cabinAt(ui.floor), { k, lift, up } = frameOf(width, height, cabin);
+        const x = lift + 33 * k, y = (cabin + 19) * k - up; // the middle of the cabin
         el.lab.style.transformOrigin = `${x}px ${y}px`;
         play(el.lab, zoom(12, width / 2 - x, height / 2 - y, (t) => 1 - Math.pow(1 - t, 3), true), { duration: 1400, easing: "linear", fill: "backwards" });
         play(el.veil, [{ opacity: 1 }, { opacity: 0 }], { duration: 850, delay: 80, easing: "ease-in-out" });
@@ -1508,5 +1554,5 @@
   }
 
   const running = typeof document === "undefined" ? {} : create();
-  return { ...running, WORLD, THINGS, cabinAt, scrollUp, nearestFloor, live, art, plates, minimap, alerts, panel, tagOf, nightPanel, nightScene, effectOf, timeLeft, uah, num, count };
+  return { ...running, WORLD, THINGS, cabinAt, scrollUp, nearestFloor, isFlat, fitOf, live, art, plates, minimap, alerts, panel, tagOf, nightPanel, nightScene, effectOf, timeLeft, uah, num, count };
 });
