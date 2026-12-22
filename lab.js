@@ -53,7 +53,11 @@
     mem: [34, 617, 56, 6], multi: [410, 531, 190, 134], store: [600, 545, 169, 120], fund: [377, 665, 93, 150], meter: [470, 665, 120, 143], vault: [590, 665, 167, 125]
   };
   const RACKS = [[649, 451], [433, 451], [187, 451]];
-  const SLOT_X = [4, 46], SLOT_Y = [5, 30, 55], SLOT_KINDS = ["", "cryp", "blue", "bitc", "worn"];
+  // Every server has its own look, server-1.png ... server-3.png (drawn by docs/lab/mockups/servers/servers.py): the first row is the rack
+  // (at rest, then the 4 steps of its movement, then the light that runs over it), the others are the slots: SLOT_KINDS, then
+  // the three coins in steps 1 to 3 and at their brightest, then the sparks of a worn card.
+  const RACK_TILE = [106, 94], SLOT_TILE = [62, 45], SLOT_KINDS = ["shut", "", "worn", "cryp", "blue", "bitc"];
+  const SLOT_AT = [[5, 5, 25], [4, 12, 23], [4, 4, 25]]; // the first slot of every rack and the step down to the next
   const FRAMES = ["", "lab-f1", "lab-f2", "lab-f3"];
 
   // The camera: where floor `f` is, how far the picture is moved up for a cabin at `c`, and back.
@@ -167,13 +171,37 @@
     });
     lab.servers.forEach((server, s) => {
       if (!server) return;
-      const [x, y] = RACKS[s];
-      if (s) html += box(x, y, 90, 86, `background:url(${ART}rack.png) 0 0/100% 100%`);
-      server.slots.slice(0, server.columns * N.SLOTS_PER_COLUMN).forEach((id, slot) => {
+      const [x, y] = RACKS[s], [rackW, rackH] = RACK_TILE, [slotW, slotH] = SLOT_TILE;
+      const tile = (left, top, w, h, sheetX, sheetY, tone = "", style = "") => box(left, top, w, h, `background:url(${ART}server-${s + 1}.png) ${-sheetX * 2}px ${-sheetY * 2}px/2604px 728px${style}`, "", tone);
+      const kinds = server.slots.map((id, slot) => {
         const card = id && lab.field[id];
-        const kind = SLOT_KINDS.indexOf(card ? (card.worn ? "worn" : card.chip) : "");
-        html += box(x + SLOT_X[Math.floor(slot / 3)], y + SLOT_Y[slot % 3], 40, 23, `background:url(${ART}slots.png) ${-kind * 80}px ${-(slot % 3) * 46}px/400px 138px`);
+        return slot >= server.columns * N.SLOTS_PER_COLUMN ? "shut" : !card ? "" : card.worn ? "worn" : card.chip;
       });
+      const rack = (n) => tile(0, 0, rackW, rackH, n * rackW, 0);
+      // `column` of the sheet: what stands there; a coin has 3 more steps and its light, 3 columns on each; the sparks begin at 18.
+      const slots = (list, column) => list.map((slot) => tile(1 + Math.floor(slot / 3) * 42, 2 + (slot % 3) * 25, slotW, slotH, column(slot) * slotW, rackH + slot * slotH)).join("");
+      const step = (n) => (slot) => SLOT_KINDS.indexOf(kinds[slot]) + n * 3;
+      const all = kinds.map((_, slot) => slot), shining = all.filter((slot) => CHIP_IDS.includes(kinds[slot])), worn = all.filter((slot) => kinds[slot] === "worn");
+      const layer = (tone, content) => (content ? `<i class="${tone}">${content}</i>` : "");
+      // The shining cards come last: their light falls on the slots around them.
+      let inner = rack(0) + slots(all.filter((slot) => !shining.includes(slot)), step(0)) + slots(shining, step(0));
+      // The cabinet (server 2) has a lamp for each slot at the top.
+      if (s === 1) inner += worn.concat(shining).map((slot) => box(81 + (slot % 3) * 4, 12 + Math.floor(slot / 3) * 3, 3, 2, `background:${kinds[slot] === "worn" ? GOLD : COINS[kinds[slot]][1]}`, "", kinds[slot] === "worn" && debt <= 0 ? "lab-alarm" : "")).join("");
+      // During a debt nothing works, so nothing moves.
+      if (debt <= 0) {
+        const light = (left, top, tone, style) => tile(left, top, 15, 15, 5 * rackW, 0, tone, style);
+        if (shining.length) {
+          // The fans turn; the cards breathe with light, every second one in its turn.
+          inner += rack(1) + FRAMES.slice(1).map((tone, i) => layer(tone, rack(i + 2) + slots(shining, step(i + 1)))).join("")
+            + layer("lab-glow", slots(shining.filter((_, i) => i % 2 === 0), step(4))) + layer("lab-glow late", slots(shining.filter((_, i) => i % 2), step(4)));
+          // The light of the server: along the shelves with working cards, behind the grille, around the neon tube.
+          if (s === 0) inner += [0, 1, 2].filter((shelf) => shining.some((slot) => slot % 3 === shelf)).map((shelf) => light(4, [27, 52, 78][shelf], "lab-run1", `;animation-delay:${-shelf * 1.3}s`)).join("");
+          else inner += s === 1 ? light(36, 7, "lab-run2") : light(3, 3, "lab-run3");
+        }
+        // Sparks under the wrench of a worn card.
+        inner += [1, 2, 3].map((n) => layer("lab-spark" + n, slots(worn, () => 17 + n))).join("");
+      }
+      html += box(x - 8, y - 8, rackW, rackH, `--d:${-s * 1.1}s`, inner);
     });
     if (debt > 0) {
       html += box(0, 432, 754, 109, "background:rgba(6,3,20,.7)");
@@ -381,9 +409,11 @@
     const card = spot ? spot.card : (c.cards || []).find((item) => item.id === id);
     if (!card) return { title: "Карта", sub: "", back: true, body: main(none("Цієї карти вже немає.")) };
     const repair = id === inRepair(c.lab);
+    // The fans of a card that mines turn here too (card-fans.png: 3 more places of the blades).
+    const fans = spot && !card.worn && live(c.lab, c.now).debt <= 0 ? FRAMES.slice(1).map((tone, i) => `<i class="${tone}" style="background:url(${ART}card-fans.png) ${-i * 202}px 0/606px 108px"></i>`).join("") : "";
     const bars = MACHINES.map((type, i) => `<div><span>${PARTS[type][0]}</span><i><u style="width:${card.parts[i] / 4}%;background:${PARTS[type][2]}"></u></i><b>${percent(card.parts[i])}</b></div>`).join("");
     return { title: "Карта " + CHIP_NAMES[card.chip], sub: spot ? "Стоїть на сервері " + (spot.server + 1) : repair ? "У ремонті на мультистанку" : "Лежить на складі", back: true,
-      body: main(`<div class="lab-face ${card.worn ? "worn" : ""}" style="--c:${COINS[card.chip][1]}">${sprite("card", 2)}<span>Рейтинг<b>${num(card.rating, 1)} %</b></span></div>`, cardCells(card), `<div class="lab-bars">${bars}</div>`,
+      body: main(`<div class="lab-face ${card.worn ? "worn" : ""}" style="--c:${COINS[card.chip][1]}"><div class="lab-fans">${sprite("card", 2)}${fans}</div><span>Рейтинг<b>${num(card.rating, 1)} %</b></span></div>`, cardCells(card), `<div class="lab-bars">${bars}</div>`,
         card.worn && !repair ? warn("Карта зупинилась: плата зношена. Після ремонту рейтинг не зміниться.") + button("Відремонтувати", "fix", { arg: id, wait: c.wait }) : card.throttled ? throttle(card.parts[0], card.parts[1]) : "",
         spot ? button("Зняти на склад", "remove", { arg: `${spot.server}:${spot.slot}`, kind: "sec", wait: c.wait }) : repair || card.worn ? "" : button("Поставити на сервер", "hand", { arg: id })) };
   }
@@ -649,9 +679,13 @@
   // ---- The night outside ----
 
   // `night`: { step: "buy" | "ask" | "light" | "failed", stage: lit floors 0-4, lit: the sign on the roof, sale: the plate }.
-  function nightScene(night) {
-    const picture = (name, on, tone = "") => `<img alt="" draggable="false" class="${tone}" src="${ART}night-${name}.png" style="opacity:${on ? 1 : 0}">`;
-    return `<div class="lab-night-fit"><div class="lab-scene">${picture(0, true)}${[1, 2, 3, 4].map((n) => picture(n, night.stage >= n)).join("")}${picture("neon", night.lit, "lab-neon")}`
+  // `wide` (a computer): the building is cut out and stands in front of the night city, a canvas (lab-night.js).
+  const nightName = (n, wide) => (wide ? "night-wide-" : "night-") + n;
+  const nightPictures = (wide) => [0, 1, 2, 3, 4].map((n) => nightName(n, wide)).concat("night-neon", wide ? "night-wide" : []);
+  function nightScene(night, wide = false) {
+    const picture = (name, on, tone = "") => `<img alt="" draggable="false" class="${tone}" src="${ART}${name}.png" style="opacity:${on ? 1 : 0}">`;
+    const city = wide ? '<canvas class="lab-city" width="1195" height="422" aria-hidden="true"></canvas>' : "";
+    return `<div class="lab-night-fit" data-key="${wide ? "wide" : "tall"}"><div class="lab-scene">${city}${[0, 1, 2, 3, 4].map((n) => picture(nightName(n, wide), night.stage >= n)).join("")}${picture("night-neon", night.lit, "lab-neon")}`
       + `<h1 class="lab-sign">ЛАБОРАТОРІЯ</h1><span class="lab-sign lit" aria-hidden="true" style="opacity:${night.lit ? 1 : 0}">ЛАБОРАТОРІЯ</span>${night.sale ? '<span class="lab-sale">ПРОДАЄТЬСЯ</span>' : ""}</div></div>`;
   }
 
@@ -721,6 +755,8 @@
     let cards = null; // the cards of the storage; null: not asked yet
     let ui = null;
     let night = null; // the scene outside; null inside the laboratory
+    let hurry = null; // ends the look at the building on the entry (the player touched the screen)
+    let city = null; // what moves outside on a wide screen: { canvas, stop() }
     let wait = false; // a request is on the way
     let tries = null; // the last attempts, read from this device
     let note = false; // the message about the cards that have stopped: once, on the entry
@@ -752,6 +788,7 @@
       try { localStorage.setItem(triesKey(), JSON.stringify(tries)); } catch (error) { /* the list lives until the page is closed */ }
     }
     const size = () => ({ width: el.col.clientWidth, height: el.col.clientHeight });
+    const isWide = () => size().width >= WIDE;
 
     // ---- Time and animation ----
     const at = (ms, run) => timers.push(setTimeout(run, ms));
@@ -774,10 +811,11 @@
     function render(animated = null, opened = false) {
       if (!el) return;
       if (night) {
-        patch(el.night, nightScene(night) + (night.step === "light" ? '<button type="button" class="lab-skip" data-do="skip" aria-label="Пропустити анімацію"></button>' : `<button type="button" class="lab-exit" data-do="exit" aria-label="Назад на Ферму">${icon("back")}</button><section class="lab-panel night" style="--c:${PINK}">${nightPanel(night, host.player(), wait)}</section>`));
+        patch(el.night, nightScene(night, isWide()) + (night.step === "light" ? '<button type="button" class="lab-skip" data-do="skip" aria-label="Пропустити анімацію"></button>' : `<button type="button" class="lab-exit" data-do="exit" aria-label="Назад на Ферму">${icon("back")}</button><section class="lab-panel night" style="--c:${PINK}">${nightPanel(night, host.player(), wait)}</section>`));
         fitNight();
       }
       el.night.hidden = !night;
+      cityLife();
       if (!lab) return;
       const c = context();
       patch(el.art, art(c));
@@ -873,13 +911,21 @@
       }
     }
 
-    // The night picture is 390 x 844; on a bigger screen it grows to cover the column.
+    // The night picture is 390 x 844; on a bigger screen it grows to cover the column. The city of a wide screen is 2390 px long.
     function fitNight() {
       const { width, height } = size();
-      const scale = width >= WIDE ? height / 844 : Math.max(1, width / 390, height / 844);
+      const scale = width >= WIDE ? Math.max(height / 844, width / 2390) : Math.max(1, width / 390, height / 844);
       const fit = el.night.querySelector(".lab-night-fit");
       if (fit) fit.style.transform = `scale(${scale}) translateX(-195px)`;
       return { width, height, scale };
+    }
+
+    // The city moves only while it is on the screen.
+    function cityLife() {
+      const canvas = night ? el.night.querySelector(".lab-city") : null;
+      if (city && city.canvas === canvas) return;
+      if (city) city.stop();
+      city = canvas ? { canvas, ...window.CrypLabNight.start(canvas, ART + "night-wide.png", calm()) } : null;
     }
 
     // ---- Requests ----
@@ -1047,9 +1093,24 @@
       go(SERVERS[Math.max(0, free)], { hand: id });
     }
     async function install(slot, cardId) {
-      if (!(await send("install", { server: SERVERS.indexOf(ui.sel), slot, cardId }))) return askCards();
+      const server = SERVERS.indexOf(ui.sel);
+      if (!(await send("install", { server, slot, cardId }))) return askCards();
       if (cards) cards = cards.filter((card) => card.id !== cardId);
       set({ step: null, slot: null, hand: null });
+      flashSlot(server, slot);
+    }
+
+    // The card has just been put in: its slot lights up in the colour of the coin, a bright line goes down over it.
+    function flashSlot(server, slot) {
+      const card = lab.field[lab.servers[server].slots[slot]];
+      if (calm() || !card) return;
+      const [x, y] = RACKS[server], [left, top, step] = SLOT_AT[server], flash = document.createElement("div");
+      flash.className = "lab-flash";
+      flash.style.cssText = `left:${(x + left + Math.floor(slot / 3) * 42) * 2}px;top:${(y + top + (slot % 3) * step) * 2}px;--c:${COINS[card.chip][1]}`;
+      flash.innerHTML = "<i></i>";
+      el.world.append(flash);
+      play(flash.firstChild, [{ transform: "none" }, { transform: "translateY(40px)" }], { duration: 480, easing: "steps(20, end)" });
+      flash.animate([{ opacity: 1 }, { opacity: 0.75, offset: 0.25 }, { opacity: 0 }], { duration: 720, easing: "steps(8, end)", fill: "both" }).onfinish = () => flash.remove();
     }
     // To the multi-machine with this card already chosen; a card on a server goes to the storage first.
     async function fix(id) {
@@ -1236,7 +1297,12 @@
       el.view.addEventListener("wheel", onWheel, { passive: true });
       el.view.addEventListener("scroll", () => { el.view.scrollLeft = el.view.scrollTop = 0; }); // the browser must not scroll to a focused button
       document.body.append(node);
-      watcher = new ResizeObserver(() => { if (night) fitNight(); if (lab) place(false); });
+      watcher = new ResizeObserver(() => {
+        const drawn = night && el.night.firstChild; // not yet during the first dip: the Farm is still on the screen
+        if (drawn && isWide() !== Boolean(city)) render(); // the window has become wide or narrow
+        else if (drawn) fitNight();
+        if (lab) place(false);
+      });
       watcher.observe(el.col);
     }
 
@@ -1260,8 +1326,8 @@
       if (host.player().hasLab) enter();
       else {
         night = { step: "buy", stage: 0, lit: false, sale: true };
-        dip(() => { el.root.classList.add("on"); render(); });
-        pictures(["night-0", "night-1", "night-2", "night-3", "night-4", "night-neon"]);
+        const ready = pictures(nightPictures(isWide()));
+        dip(() => { el.root.classList.add("on"); render(); }, isWide() ? ready : null);
       }
     }
 
@@ -1287,8 +1353,9 @@
       document.removeEventListener("keydown", onKey);
       document.documentElement.classList.remove("lab-open");
       if (book) book.destroy();
+      if (city) city.stop();
       el.root.remove();
-      el = host = lab = cards = ui = night = null;
+      el = host = lab = cards = ui = night = city = null;
     }
 
     // The button and the phone's own "back" do the same: the browser history has one entry for the laboratory.
@@ -1311,13 +1378,22 @@
       });
     }
 
-    // A short dip to dark between two screens, so that they never lie on top of each other.
-    function dip(change) {
+    const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+    // A short dip to dark between two screens, so that they never lie on top of each other. With `ready` (the pictures of the
+    // new screen are here) it stays dark until then, but a second at most. The promise ends when the new screen opens.
+    function dip(change, ready = null) {
       stopTimers();
-      if (calm()) return change();
+      if (calm()) { change(); return Promise.resolve(); }
+      const mine = session;
       el.veil.className = "lab-veil";
       play(el.veil, [{ opacity: 0 }, { opacity: 1 }], { duration: 200, easing: "ease-in" });
-      at(215, () => { change(); at(60, () => play(el.veil, [{ opacity: 1 }, { opacity: 0 }], { duration: 320, easing: "ease-out" })); });
+      const light = () => { if (mine === session && el && (night || !ready)) at(60, () => play(el.veil, [{ opacity: 1 }, { opacity: 0 }], { duration: 320, easing: "ease-out" })); };
+      return new Promise((resolve) => at(215, () => {
+        change();
+        if (ready) Promise.race([ready, sleep(1000)]).then(light).then(resolve);
+        else { light(); resolve(); }
+      }));
     }
 
     const pictures = (names) => Promise.all(names.map((name) => new Promise((resolve) => {
@@ -1325,7 +1401,7 @@
       image.onload = image.onerror = resolve;
       image.src = ART + name + ".png";
     })));
-    const buildingPictures = () => pictures(["building", "building-f1", "building-f2", "building-f3", "lift-shaft", "lift-cabin", "sprites", "slots"]);
+    const buildingPictures = () => pictures(["building", "building-f1", "building-f2", "building-f3", "lift-shaft", "lift-cabin", "sprites", "server-1", "server-2", "server-3", "card-fans"]);
 
     // The usual visit: the lit building at night, then the flight into the lift. The server is asked meanwhile.
     async function enter() {
@@ -1340,8 +1416,12 @@
         const stored = isStoreEmpty(loaded, null) ? (await host.request("cards")).result.cards : null;
         if (mine === session) { lab = loaded; cards = stored; note = placed(lab).some((item) => item.card.worn); }
       };
-      const loading = Promise.all([load(), buildingPictures(), new Promise((resolve) => setTimeout(resolve, calm() || quick ? 0 : 760))]);
-      if (again) render(); else dip(() => { el.root.classList.add("on"); render(); });
+      const wide = !quick && isWide();
+      const seen = again ? render() : dip(() => { el.root.classList.add("on"); render(); }, wide ? pictures(nightPictures(true)) : null);
+      // On a computer there is a whole city to look at: a little longer, and from the moment it is seen.
+      const look = calm() || quick ? null : wide ? Promise.resolve(seen).then(() => sleep(1200)) : sleep(760);
+      const touched = new Promise((resolve) => { hurry = resolve; });
+      const loading = Promise.all([load(), buildingPictures(), Promise.race([look, touched])]);
       try {
         await loading;
         if (mine !== session) return;
@@ -1361,7 +1441,8 @@
       render(false);
     }
 
-    function skip() { skipped = true; if (lab) arrive(); }
+    // Before the laboratory is drawn there is nowhere to go yet: enter() goes in as soon as everything is loaded.
+    function skip() { skipped = true; if (hurry) hurry(); if (lab && !el.lab.hidden) arrive(); }
 
     async function buyLab() {
       const data = await send("buy");
@@ -1427,5 +1508,5 @@
   }
 
   const running = typeof document === "undefined" ? {} : create();
-  return { ...running, WORLD, THINGS, cabinAt, scrollUp, nearestFloor, live, art, plates, minimap, alerts, panel, tagOf, nightPanel, effectOf, timeLeft, uah, num, count };
+  return { ...running, WORLD, THINGS, cabinAt, scrollUp, nearestFloor, live, art, plates, minimap, alerts, panel, tagOf, nightPanel, nightScene, effectOf, timeLeft, uah, num, count };
 });

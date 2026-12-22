@@ -6,6 +6,7 @@ const path = require('node:path');
 const test = require('node:test');
 const lab = require('../lab.js');
 const N = require('../lab-numbers.js');
+const city = require('../lab-night.js');
 const engine = require('../functions/lib/lab-engine.js');
 
 const root = path.join(__dirname, '..');
@@ -47,13 +48,48 @@ test('everything pressable stands where assets/lab/layout.json puts it', () => {
 
 test('an empty laboratory shows no layers; what the player has lights up', () => {
   const empty = lab.art(context(publicLab()));
-  for (const layer of ['mem', 'multi', 'store', 'fund', 'meter', 'vault', 'rack']) assert.ok(!empty.includes(`assets/lab/${layer}.png`), layer);
+  for (const layer of ['mem', 'multi', 'store', 'fund', 'meter', 'vault', 'server-2', 'server-3']) assert.ok(!empty.includes(`assets/lab/${layer}.png`), layer);
   const rich = publicLab((value) => {
     value.raw.cu = 1000; value.multi = { level: 1, job: null }; value.fund = 10; value.parts.mem = { 0: 1 }; value.vault.cryp = 1; value.servers[1] = { columns: 1, slots: Array(6).fill(null) };
   }, [card('a')]);
   const html = lab.art(context(rich));
-  for (const layer of ['mem', 'multi', 'store', 'fund', 'meter', 'vault', 'rack']) assert.ok(html.includes(`assets/lab/${layer}.png`), layer);
+  for (const layer of ['mem', 'multi', 'store', 'fund', 'meter', 'vault', 'server-1', 'server-2']) assert.ok(html.includes(`assets/lab/${layer}.png`), layer);
   assert.ok(lab.art(context(publicLab(), {}, { cards: [card('b')] })).includes('assets/lab/store.png'), 'only cards in the storage');
+});
+
+test('every server has its own look; only cards that mine turn', () => {
+  const field = [card('a'), card('b', { chip: 'bitc' }), card('w', { worn: true })];
+  const value = (change = () => {}) => publicLab((stored) => { stored.servers[1] = { columns: 2, slots: Array(6).fill(null) }; stored.servers[2] = { columns: 1, slots: Array(6).fill(null) }; change(stored); }, field);
+  // The pictures of the slots on a sheet: [server, kind, step], the rack itself (the first 94 rows) left out. Step 4: the light of a card.
+  const kinds = ['shut', '', 'worn', 'cryp', 'blue', 'bitc'];
+  const slots = (html) => [...html.matchAll(/server-(\d)\.png\) (-?\d+)px (-?\d+)px/g)].filter((found) => -found[3] >= 188)
+    .map(([, server, x]) => { const column = -x / 124; return column > 17 ? [Number(server), 'sparks', column - 17] : [Number(server), kinds[column < 6 ? column : 3 + column % 3], column < 6 ? 0 : column / 3 - 1 | 0]; });
+  const still = (list, server) => list.filter((item) => item[0] === server && item[2] === 0).map((item) => item[1]);
+  const shown = slots(lab.art(context(value())));
+  assert.deepEqual(still(shown, 1), ['worn', 'shut', 'shut', 'shut', 'cryp', 'bitc']);
+  assert.deepEqual(still(shown, 2), ['', '', '', '', '', '']);
+  assert.deepEqual(still(shown, 3), ['', '', '', 'shut', 'shut', 'shut']);
+  assert.deepEqual(shown.filter((item) => item[2] > 0), [1, 2, 3, 4].flatMap((step) => [[1, 'cryp', step], [1, 'bitc', step]]).concat([1, 2, 3].map((step) => [1, 'sparks', step])));
+  // The light of a server runs only over the shelves with cards that mine.
+  assert.deepEqual([(lab.art(context(value())).match(/lab-run1/g) || []).length, /lab-run[23]/.test(lab.art(context(value())))], [2, false]);
+  const debt = slots(lab.art(context(value((stored) => { stored.electricity.debt = 100; }))));
+  assert.equal(debt.filter((item) => item[2] > 0).length, 0, 'nothing turns during a debt');
+  assert.equal(debt.length, 18);
+  // The lamp of a worn card in the cabinet blinks, but not during a debt.
+  const lamps = (sum) => (lab.art(context(value((stored) => { stored.servers[1].slots[0] = 'w'; stored.servers[0].slots[2] = null; stored.electricity.debt = sum; }))).match(/class="lab-alarm"[^>]*width:6px;height:4px/g) || []).length;
+  assert.deepEqual([lamps(0), lamps(100)], [1, 0]);
+  // The sheets hold everything lab.js asks for.
+  for (const n of [1, 2, 3]) {
+    const png = fs.readFileSync(path.join(root, `assets/lab/server-${n}.png`));
+    assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [1302, 364]);
+  }
+});
+
+test('the panel of a card: its fans turn only while it mines', () => {
+  const view = (item, change) => lab.panel(context(publicLab(change, [item]), { sel: 's1', step: 'card', view: 'a' }));
+  assert.equal((view(card('a')).match(/card-fans\.png/g) || []).length, 3);
+  assert.doesNotMatch(view(card('a', { worn: true })), /card-fans/);
+  assert.doesNotMatch(view(card('a'), (stored) => { stored.electricity.debt = 100; }), /card-fans/);
 });
 
 test('between two answers the wallets, the meter and the bills move like on the server', () => {
@@ -267,7 +303,7 @@ test('a debt: the strip, what can be paid, paying in parts', () => {
 
 test('the Farm loads none of the laboratory but its banner; the files come on the first visit', () => {
   const page = read('index.html');
-  assert.doesNotMatch(page, /lab\.js|lab\.css|lab-book\.js/);
+  assert.doesNotMatch(page, /lab\.js|lab\.css|lab-book\.js|lab-night\.js/);
   assert.match(page, /<button class="lab-banner" id="labBanner" type="button" hidden>/, 'hidden until the server lets the player in');
   const game = read('game.js');
   assert.match(game, /if \(labOpen && labNumbers\) els\.shop\.appendChild\(labShopGroup\(\)\)/);
@@ -277,7 +313,24 @@ test('the Farm loads none of the laboratory but its banner; the files come on th
   assert.deepEqual([...new Set(read('style.css').match(/assets\/lab\/[\w./-]+/g))], ['assets/lab/banner.png']);
 });
 
+test('the night outside: the old picture on a phone, the city behind the cut-out building on a computer', () => {
+  const size = (file) => { const data = fs.readFileSync(path.join(root, file)); return [data.readUInt32BE(16), data.readUInt32BE(20)]; };
+  const shown = (html) => [...html.matchAll(/src="(assets\/lab\/[^"]+)" style="opacity:(\d)"/g)].map(([, file, on]) => [file, Number(on)]);
+  const phone = lab.nightScene({ step: 'buy', stage: 2, lit: false, sale: true }), computer = lab.nightScene({ step: 'buy', stage: 2, lit: false, sale: true }, true);
+  for (const html of [phone, computer]) {
+    assert.deepEqual(shown(html).map(([, on]) => on), [1, 1, 1, 0, 0, 0], 'the lit floors and the sign');
+    shown(html).forEach(([file]) => assert.deepEqual(size(file), [195, 422], file));
+    assert.match(html, /ПРОДАЄТЬСЯ/);
+  }
+  assert.doesNotMatch(phone, /canvas|night-wide/);
+  assert.match(computer, new RegExp(`<canvas class="lab-city" width="${city.W}" height="${city.H}"`));
+  assert.deepEqual(size('assets/lab/night-wide.png'), [city.W, city.H]);
+  assert.equal(city.WAVE.length, city.H - city.WATER, 'every row of the water has its reflection');
+  for (const [x, y] of [...city.WINDOWS, ...city.STARS]) assert.ok(x >= 0 && x < city.W && y >= 0 && y < city.GROUND, `${x}, ${y}`);
+  assert.match(read('game.js'), /src: "lab-night\.js\?v=" \+ LAB_VERSION/);
+});
+
 test('animations stop for a player who asked for less motion; no unsafe HTML', () => {
   assert.match(read('lab.css'), /prefers-reduced-motion: reduce[\s\S]*animation: none !important; transition: none !important/);
-  for (const text of [read('lab.js'), read('lab.css')]) assert.doesNotMatch(text, /https?:\/\//);
+  for (const text of [read('lab.js'), read('lab-night.js'), read('lab.css')]) assert.doesNotMatch(text, /https?:\/\//);
 });
