@@ -64,6 +64,7 @@
 
   // ---- What the player reads ----
   const COINS = { cryp: ["CRYP", PINK, "с"], blue: ["Blue", CYAN, "с"], bitc: ["Bitc", "#FFAD3D", "год"] };
+  const CARD_PRICES = { cryp: 10000, blue: 1000, bitc: 20 }; // the bank card of a currency costs its own coins (bank.js)
   const RAW_COLORS = { cu: "#E08A4A", al: "#B9C6E8", pl: PINK, si: "#6FD6E8" };
   // [name, picture, colour, "choose ...", "improving of ..."]
   const PARTS = {
@@ -84,6 +85,15 @@
   const grams = (value) => num(value) + " г";
   const percent = (q) => num(q / 4, 2) + " %";
   const count = (n, one, few, many) => `${n} ${n % 10 === 1 && n % 100 !== 11 ? one : n % 10 > 1 && n % 10 < 5 && (n % 100 < 10 || n % 100 > 20) ? few : many}`;
+  // Coins, rounded down so that never more is shown than there is: the bigger the sum, the fewer digits.
+  function coins(value) {
+    const digits = value >= 10000 ? 0 : value >= 1000 ? 1 : value >= 100 ? 2 : 3;
+    return num(Math.floor(value * Math.pow(10, digits) + 1e-6) / Math.pow(10, digits), digits);
+  }
+  const moneyOf = (currency, value) => (currency === "uah" ? uah(value) : `${num(value, 6)} ${COINS[currency][0]}`);
+  // A typed sum: spaces and a comma are fine. NaN when it is not a number.
+  const typed = (value) => (/^\d+([.,]\d*)?$/.test(value.replace(/[\s\u00a0\u202f]/g, "")) ? Number(value.replace(/[\s\u00a0\u202f]/g, "").replace(",", ".")) : NaN);
+  const kyivDay = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Kiev", year: "numeric", month: "2-digit", day: "2-digit" }); // like the server's dayKey
   const speedOf = (chip, speed) => num(speed, chip === "bitc" ? 1 : 3);
   const unitOf = (chip) => `${COINS[chip][0]}/${COINS[chip][2]}`;
   const clock = (ms) => new Date(ms).toLocaleTimeString("uk-UA", { timeZone: "Europe/Kiev", hour: "2-digit", minute: "2-digit" });
@@ -257,10 +267,11 @@
 
   // ---- Money ----
   // The button of a purchase; when the bank has too little, it is off and says how much is missing.
-  function offer(c, label, price, step) {
+  function offer(c, label, price, step, kind = "") {
     const { cash } = c.player;
-    return (cash < price ? text(`На рахунку ${uah(cash)}, бракує ${uah(price - cash)}.`) : "") + button(`${label} · ${uah(price)}`, "step", { arg: step, off: cash < price });
+    return (cash < price ? text(`На рахунку ${uah(cash)}, бракує ${uah(price - cash)}.`) : "") + button(`${label} · ${uah(price)}`, "step", { arg: step, kind, off: cash < price });
   }
+  const amountField = (label, value) => `<div class="lab-amount"><span>${label}</span><input type="text" inputmode="decimal" autocomplete="off" data-amount="1" aria-label="${label}" value="${value.replace(/[^\d.,\s]/g, "")}"><button type="button" data-do="all">Усе</button></div>`;
   // Every purchase asks once more, with what is left after it.
   const confirm = (c, title, price, label, act, arg = "") => main(`<h3>${title}</h3>`, row("Спишеться з твого банку", uah(price), "money"), row("Залишиться", uah(c.player.cash - price)),
     pair(button("Назад", "back", { kind: "sec", wait: c.wait }), button(label, act, { arg, wait: c.wait, off: c.player.cash < price })));
@@ -285,6 +296,53 @@
   }
   const machineSub = ({ level }, state) => `Рівень ${level} · ${{ free: "вільний", busy: "працює", done: "готово" }[state]}`;
   const bigResult = (label, value) => `<div class="lab-result"><span>${label}</span><b>${value}</b></div>`;
+
+  // ---- Cards ----
+  // [name, value or null, how to write it, unit] -> four small cells.
+  const statCells = (cells) => `<div class="lab-stats">${cells.map(([name, value, write, unit]) => `<div class="${value === null ? "none" : ""}"><span>${name}</span><b>${value === null ? "—" : write(value)}</b><span>${unit}</span></div>`).join("")}</div>`;
+  const speedCells = (chip, { speed, kw, offlineMin }) => [["Швидкість", speed, (v) => speedOf(chip, v), chip ? unitOf(chip) : "монет"], ["Світло", kw, (v) => num(v, 1), "кВт"], ["Без тебе", offlineMin, (v) => Math.round(v), "хв"]];
+  // The whole interval from the shortest to the longest work: when exactly the card stops nobody knows.
+  const cardCells = (card) => statCells([...speedCells(card.chip, card), ["До ремонту", card, () => (card.worn ? "0" : `${num(card.repairFrom)}–${num(card.repairTo)}`), "год"]]);
+  const throttle = (mem, cool) => warn(`Тротлінг: пам’ять ${percent(mem)} працює як ${percent(cool)}, бо охолодження слабше.`, "slim");
+  // Parts lying on the table: only those that are still in the storage.
+  const onTable = (lab, table) => Object.fromEntries(Object.entries(table).filter(([type, value]) => (type === "chip" ? lab.chips[value] : lab.parts[type][value]) > 0));
+  const inRepair = ({ multi }) => (multi && multi.job && multi.job.cardId) || null;
+
+  function cardRow(card, act, { note = "", off = false } = {}) {
+    return `<button type="button" class="lab-card ${card.worn ? "worn" : ""}" data-do="${act}" data-arg="${card.id}"${off ? " disabled" : ""} style="--c:${COINS[card.chip][1]}">${sprite("card")}<span><b>${CHIP_NAMES[card.chip]}</b><small>${note || `${speedOf(card.chip, card.speed)} ${unitOf(card.chip)}<br>${num(card.kw, 1)} кВт`}</small></span><strong>${num(card.rating, 1)} %</strong></button>`;
+  }
+  // The cards of the storage (they come from the server only when a panel needs them), the strongest first.
+  function cardList(c, act, empty) {
+    if (!c.cards) return main(none(c.wait ? "Дістаю карти зі складу…" : "Карти не завантажились."), c.wait ? "" : button("Спробувати ще раз", "cards", { kind: "sec" }));
+    const cards = c.cards.slice().sort((a, b) => b.rating - a.rating || b.madeAt - a.madeAt);
+    if (!cards.length) return main(empty);
+    return main(list("cards", cards.map((card) => {
+      const repair = card.id === inRepair(c.lab);
+      return cardRow(card, act, { note: repair ? "У ремонті" : card.worn ? "Потрібен ремонт" : "", off: act === "put" && (c.wait || repair) });
+    })));
+  }
+
+  // One card with everything it can do; it stands on a server or lies in the storage.
+  function cardView(c, id) {
+    const spot = placed(c.lab).find((item) => item.card.id === id);
+    const card = spot ? spot.card : (c.cards || []).find((item) => item.id === id);
+    if (!card) return { title: "Карта", sub: "", back: true, body: main(none("Цієї карти вже немає.")) };
+    const repair = id === inRepair(c.lab);
+    const bars = MACHINES.map((type, i) => `<div><span>${PARTS[type][0]}</span><i><u style="width:${card.parts[i] / 4}%;background:${PARTS[type][2]}"></u></i><b>${percent(card.parts[i])}</b></div>`).join("");
+    return { title: "Карта " + CHIP_NAMES[card.chip], sub: spot ? "Стоїть на сервері " + (spot.server + 1) : repair ? "У ремонті на мультистанку" : "Лежить на складі", back: true,
+      body: main(`<div class="lab-face ${card.worn ? "worn" : ""}" style="--c:${COINS[card.chip][1]}">${sprite("card", 2)}<span>Рейтинг<b>${num(card.rating, 1)} %</b></span></div>`, cardCells(card), `<div class="lab-bars">${bars}</div>`,
+        card.throttled ? throttle(card.parts[0], card.parts[1]) : "",
+        spot ? button("Зняти на склад", "remove", { arg: `${spot.server}:${spot.slot}`, kind: "sec", wait: c.wait }) : repair ? "" : button("Поставити на сервер", "hand", { arg: id })) };
+  }
+
+  // The new card: six parts fly together, a flash, and it is there.
+  const MADE_PARTS = [["chip", 24, 120], ["mem", 168, 84], ["cool", 306, 124], ["power", 26, 470], ["board", 172, 512], ["firm", 304, 468]];
+  function madeScreen(card) {
+    const parts = MADE_PARTS.map(([type, x, y]) => `<span class="part" style="left:${x}px;top:${y}px">${sprite(type === "chip" ? "ch_" + card.chip : PARTS[type][1])}</span>`).join("");
+    return `<div class="lab-made" role="dialog" aria-label="Карта готова" style="--c:${COINS[card.chip][1]}"><div class="lab-made-top"><i class="ray"></i><i class="shade"></i><div class="txt"><h2>КАРТА ГОТОВА</h2><p>майнить ${CHIP_NAMES[card.chip]}</p></div>`
+      + `<div class="card">${sprite("card", 3)}</div>${parts}</div><i class="flash"></i><div class="lab-made-low txt"><div class="lab-rating">Рейтинг<b>${num(card.rating, 1)} %</b></div>${cardCells(card)}`
+      + `${button("Поставити на сервер", "madePut")}${button("На склад", "madeStore", { kind: "sec" })}</div></div>`;
+  }
 
   const PANELS = {
     machine(c) {
@@ -347,7 +405,114 @@
         const piles = (ui.filter === "all" ? PART_TYPES : [ui.filter]).flatMap((type) => pilesOf(lab, type));
         return { ...view, body: main(`<div class="lab-filter" role="group" aria-label="Показати">${filters}</div>`, list("parts-" + ui.filter, piles.map((pile) => pileRow(pile)))) };
       }
-      return { ...view, body: main(none("Тут лежатимуть зібрані карти, які не стоять на сервері.", "big")) };
+      if (ui.step === "card") return { ...cardView(c, ui.view), tabs: null };
+      return { ...view, body: cardList(c, "view", none("Тут лежатимуть зібрані карти, які не стоять на сервері.", "big")) };
+    },
+
+    table(c) {
+      const { lab, ui, wait } = c;
+      const chosen = onTable(lab, ui.table);
+      const type = ui.pick;
+      if (ui.step === "pick") {
+        const piles = pilesOf(lab, type);
+        const missing = type === "chip" ? none("На складі немає чипів. Їх продають у Магазині, у розділі «Лабораторія».") + button("Купити чип у Магазині", "shop", { kind: "sec" })
+          : none(`На складі такої деталі немає. Її роблять на станку «${PARTS[type][0]}».`) + button("До станка", "goto", { arg: type, kind: "sec" });
+        return { title: "Обери " + PARTS[type][3], sub: "Зі складу, найсильніші зверху", back: true, body: main(piles.length ? list("pick-" + type, piles.map((pile) => pileRow(pile, { act: "choose", chip: chosen.chip }))) : missing) };
+      }
+      const stats = N.cardStats(chosen.chip, MACHINES.map((part) => chosen[part]));
+      const numbers = statCells([["Рейтинг", stats.rating, (v) => num(v, 1), "%"], ...speedCells(chosen.chip, stats)]);
+      const left = PART_TYPES.filter((part) => chosen[part] === undefined).length;
+      const heat = stats.throttled ? throttle(chosen.mem, chosen.cool) : "";
+      if (ui.step === "sure" && !left) {
+        return { title: "Зібрати карту?", sub: "З 6 деталей одна карта", back: true, body: main(numbers, heat, text("Розібрати карту не можна: усі 6 деталей залишаться в ній назавжди."),
+          pair(button("Назад", "back", { kind: "sec", wait }), button("Зібрати", "assemble", { wait }))) };
+      }
+      const places = PART_TYPES.map((part) => {
+        const value = chosen[part], has = value !== undefined, [name, picture, color] = PARTS[part];
+        return `<button type="button" class="${has ? "has" : ""}" data-do="pick" data-arg="${part}" aria-label="${name}${has ? ", обрано" : ", обрати"}"${has ? ` style="--c:${part === "chip" ? COINS[value][1] : color}"` : ""}>`
+          + `${has ? sprite(part === "chip" ? "ch_" + value : picture) : "<i>+</i>"}<b>${!has ? name : part === "chip" ? CHIP_NAMES[value] : percent(value)}</b></button>`;
+      }).join("");
+      return { sub: "З 6 деталей одна карта", body: main(`<div class="lab-places">${places}</div>`, numbers, heat || text("Збирання миттєве й безповоротне. Потрібні всі 6 деталей."),
+        left ? `<p class="lab-more">${left === 6 ? "Обери 6 деталей" : "Ще " + count(left, "деталь", "деталі", "деталей")}</p>` : button("Зібрати карту", "step", { arg: "sure" })) };
+    },
+
+    server(c) {
+      const { lab, ui } = c;
+      const index = SERVERS.indexOf(ui.sel), server = lab.servers[index];
+      if (!server) {
+        const price = PRICES.servers[index];
+        if (ui.step === "server") return { sub: "Ще не куплено", body: confirm(c, `Купити сервер ${index + 1}?`, price, "Купити", "buyServer", index) };
+        return { sub: "Ще не куплено", body: main(row("Слоти одразу", N.SLOTS_PER_COLUMN), row("Другий стовпчик", `ще ${N.SLOTS_PER_COLUMN}, купується окремо`), offer(c, "Купити сервер", price, "server", "cyan")) };
+      }
+      if (ui.step === "card") return cardView(c, ui.view);
+      if (ui.step === "column") return { sub: "Другий стовпчик", body: confirm(c, "Відкрити другий стовпчик?", PRICES.columns[index], "Купити", "buyColumn", index) };
+      if (ui.step === "choose") {
+        return { title: "Обери карту", sub: "Стане у слот " + (ui.slot + 1), back: true,
+          body: cardList(c, "put", none("На складі немає вільних карт. Спершу збери карту на столі.") + button("До столу збирання", "goto", { arg: "table", kind: "sec" })) };
+      }
+      const open = server.columns * N.SLOTS_PER_COLUMN;
+      const cards = server.slots.slice(0, open).map((id) => id && lab.field[id]);
+      const taken = cards.filter(Boolean).length, free = open - taken;
+      const hand = ui.hand && (c.cards || []).find((card) => card.id === ui.hand);
+      const placing = hand && free;
+      const slots = [0, 3, 1, 4, 2, 5].map((slot) => {
+        if (slot >= open) return '<button type="button" class="shut" disabled aria-label="Закритий слот"><b>закрито</b></button>';
+        const card = cards[slot];
+        if (!card) return `<button type="button" class="empty ${hand ? "here" : ""}" data-do="slot" data-arg="${slot}" aria-label="Порожній слот ${slot + 1}"${c.wait ? " disabled" : ""}><b>${hand ? "Сюди" : "+ Поставити"}</b></button>`;
+        const name = `${CHIP_NAMES[card.chip]} · ${num(card.rating, 1)} %`;
+        return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn" : ""}" data-do="view" data-arg="${card.id}"${placing ? " disabled" : ""} style="--c:${COINS[card.chip][1]}" aria-label="Карта ${name}"><b>${name}</b><span>${card.worn ? "Потрібен ремонт" : `${speedOf(card.chip, card.speed)} ${unitOf(card.chip)}`}</span></button>`;
+      }).join("");
+      const note = hand && !free ? text(`Вільних слотів немає. Карта чекає на складі: зніми іншу${server.columns < 2 ? " або купи другий стовпчик" : ""}.`, "hot")
+        : text(hand ? "Натисни на порожній слот." : taken ? "Натисни на карту, щоб побачити її або зняти на склад." : "Збери карту на столі й постав її сюди.");
+      return { title: hand ? "Куди поставити?" : THINGS[ui.sel][0], back: Boolean(hand),
+        sub: hand ? `Карта: ${CHIP_NAMES[hand.chip]}, ${num(hand.rating, 1)} %` : `${count(taken, "карта", "карти", "карт")}, ${count(free, "вільний слот", "вільні слоти", "вільних слотів")}`,
+        body: main(`<div class="lab-slots">${slots}</div>`, note, placing || server.columns > 1 ? "" : offer(c, "Другий стовпчик", PRICES.columns[index], "column", "sec")) };
+    },
+
+    vault(c) {
+      const { lab, ui, now, player, wait } = c;
+      const { vault, debt } = live(lab, now);
+      if (ui.step === "topUp") {
+        const day = kyivDay.format(new Date(now)), used = lab.topUp.day === day ? lab.topUp.uah : 0;
+        const amount = typed(ui.amount), known = amount > 0 && amount <= player.cash;
+        const { fee, receive } = N.topUpPrice(known ? amount : 0, used);
+        return { title: "Поповнити ₴", sub: "Зі звичайного банку у Сховище", back: true, body: main(row("У звичайному банку", uah(player.cash)), amountField("Сума, ₴", ui.amount),
+          row("Сьогодні без комісії", "ще " + uah(Math.max(0, N.TOP_UP_FREE - used))), row("Комісія", uah(fee)), row("Надійде у Сховище", uah(receive), "get"), button("Поповнити", "topUp", { off: !known, wait })) };
+      }
+      if (ui.step === "withdraw") {
+        const { currency } = ui, have = vault[currency], name = currency === "uah" ? "₴" : CHIP_NAMES[currency];
+        const chooser = `<div class="lab-tabs" role="group" aria-label="Валюта">${["uah"].concat(CHIP_IDS).map((id) => `<button type="button" data-do="currency" data-arg="${id}" aria-pressed="${id === currency}">${id === "uah" ? "₴" : CHIP_NAMES[id]}</button>`).join("")}</div>`;
+        const view = { title: "Забрати в банк", sub: "Зі Сховища у твій звичайний банк", back: true };
+        const inVault = row("У Сховищі", currency === "uah" ? uah(have) : `${coins(have)} ${name}`);
+        if (!c.accounts[currency]) {
+          return { ...view, body: main(chooser, inVault, warn(`Щоб забрати ${name}, відкрий картку ${name} у Банку.${CARD_PRICES[currency] ? ` Вона коштує ${num(CARD_PRICES[currency])} ${name}.` : ""}`), button("Відкрити Банк", "bank", { kind: "sec" })) };
+        }
+        const digits = currency === "uah" ? 2 : 6;
+        const most = Math.floor(have * Math.pow(10, digits) + 1e-6) / Math.pow(10, digits);
+        const amount = ui.all ? most : typed(ui.amount), known = amount > 0 && amount <= most;
+        const fee = known && debt > 0 ? N.round(amount * N.DEBT_FEE_RATE, digits) : 0;
+        return { ...view, body: main(chooser, inVault, amountField("Сума", ui.all ? num(most, digits) : ui.amount), row("Комісія", debt > 0 ? `${num(N.DEBT_FEE_RATE * 100)} %${known ? " · " + moneyOf(currency, fee) : ""}` : "немає", debt > 0 ? "bad" : ""),
+          row("Надійде у твій банк", moneyOf(currency, known ? N.round(amount - fee, digits) : 0), "get"), button("Забрати в банк", "withdraw", { off: !known, wait })) };
+      }
+      const cells = CHIP_IDS.map((id) => `<div style="--c:${COINS[id][1]}"><span>${CHIP_NAMES[id]}</span><b>${coins(vault[id])}</b></div>`).join("");
+      return { sub: "Банк лабораторії", body: main(row("₴ лабораторії", uah(vault.uah), "money"), `<div class="lab-cells vault">${cells}</div>`,
+        pair(button("Поповнити ₴", "vault", { arg: "topUp", kind: "sec" }), button("Забрати в банк", "vault", { arg: "withdraw" }), "even")) };
+    },
+
+    fund: ({ lab }) => ({ sub: "Для майбутніх власних монет", body: main(row("У фонді", uah(lab.fund), "money"), text(`Сюди йде ${num(N.FUND_RATE * 100)} % кожної оплати за світло лабораторії. Поки що фонд лише накопичується, зняти гроші не можна.`)) }),
+
+    meter(c) {
+      const { lab, now, wait } = c;
+      const state = live(lab, now);
+      const view = { sub: "Світло лабораторії" };
+      const auto = `<button type="button" class="lab-row link" role="switch" aria-checked="${state.autoPay}" data-do="autoPay"${wait ? " disabled" : ""}><span>Автооплата зі Сховища</span><b class="lab-switch">${state.autoPay ? "увімкнена" : "вимкнена"}<i></i></b></button>`;
+      if (state.due.length) {
+        const kwh = state.due.reduce((total, bill) => total + bill.kwh, 0), sum = state.unpaid;
+        return { ...view, body: main(row(state.due.length > 1 ? "Рахунки, " + state.due.length : "Рахунок за годину", uah(sum), "money"), row("Спожито", `${num(kwh, 1)} кВт·год × ${N.LIGHT_PRICE} ₴`), row("Сплатити до", clock(state.dueAt)), auto,
+          state.vault.uah < sum ? text(`У Сховищі ${uah(state.vault.uah)}, бракує ${uah(sum - state.vault.uah)}.`) + button("Поповнити Сховище", "fill") : button("Сплатити " + uah(sum), "payAll", { wait })) };
+      }
+      if (!lab.electricity.bills.length && !state.meterKwh) return { ...view, body: main(row("Рахунків ще немає", "0 ₴"), auto, text("Рахунки почнуть приходити щогодини, коли на сервері запрацює перша карта.")) };
+      return { ...view, body: main(row("Неоплачених рахунків", "немає", "good"), row("Карти споживають зараз", num(state.kw, 1) + " кВт"), row("За цю годину", `${num(state.meterKwh, 2)} кВт·год · ${uah(N.round(state.meterKwh * N.LIGHT_PRICE, 2))}`), auto) };
     }
   };
   const kindOf = (id) => (id.startsWith("soon") ? "soon" : MACHINES.includes(id) ? "machine" : SERVERS.includes(id) ? "server" : id);
@@ -409,7 +574,8 @@
         // `style` that the page itself has set (camera, cabin) is kept where the HTML has none.
         [...old.attributes].forEach(({ name }) => { if (name !== "style" && !node.hasAttribute(name)) old.removeAttribute(name); });
         [...node.attributes].forEach(({ name, value }) => { if (old.getAttribute(name) !== value) old.setAttribute(name, value); });
-        if (node.nodeName === "INPUT" && old.value !== node.getAttribute("value")) old.value = node.getAttribute("value");
+        // What the player is typing right now stays as it is.
+        if (node.nodeName === "INPUT" && old.value !== node.getAttribute("value") && !(old.type === "text" && old === document.activeElement)) old.value = node.getAttribute("value");
         sync(old, node);
       }
     });
@@ -436,11 +602,13 @@
     let night = null; // the scene outside; null inside the laboratory
     let wait = false; // a request is on the way
     let tries = null; // the last attempts, read from this device
+    let made = null; // the card that has just been assembled, shown over everything
     let camera = { x: 0, cabin: null };
     let drag = null, moved = false, toastTimer = null, ticker = null, watcher = null, timers = [], skipped = false, leaving = null;
 
     const context = () => ({ lab, ui, cards, wait, now: host.serverNow(), player: host.player(), accounts: host.accounts(), tries: (id) => readTries()[id] || [] });
-    const freshUi = () => ({ floor: 4, ride: null, sel: null, tab: "", step: null, result: null, filter: "all", sliders: {} });
+    // What is open. Between two panels only the filter, the sliders and the parts on the table are kept.
+    const freshUi = ({ filter = "all", sliders = {}, table = {} } = {}) => ({ floor: 4, ride: null, sel: null, tab: "", step: null, result: null, pick: null, slot: null, view: null, hand: null, currency: "uah", amount: "", all: false, filter, sliders, table });
 
     // The last attempts of every machine live on this device only: [[q, time, a, b, c], ...], the newest first.
     const triesKey = () => "crypLabTries:" + host.uid;
@@ -497,6 +665,7 @@
       el.cabinButton.setAttribute("aria-label", `Ліфт, зараз: ${FLOORS[ui.floor]}. Тягни вгору або вниз`);
       patch(el.ride, ui.ride === null ? "" : `<span class="lab-ride ${WORLD.lift - camera.x < 170 ? "right" : ""}">${FLOORS[ui.ride]}</span>`);
       patch(el.icon, bookIcon(c));
+      patch(el.made, made ? madeScreen(made) : "");
       patch(el.low, ui.sel ? "" : minimap(c));
       el.panel.hidden = !ui.sel;
       if (ui.sel) {
@@ -508,9 +677,13 @@
       place(animated);
     }
 
+    // The big card of the "ready" screen shrinks on a short screen, so that it never meets the rating.
+    const fitMade = (height) => el.made.style.setProperty("--k", Math.max(0.5, Math.min(1, (height - 330) / 400)));
+
     // Puts the camera and the cabin. `animated`: true glides, false jumps, null keeps the running movement.
     function place(animated) {
       const { width, height } = size();
+      fitMade(height);
       camera.x = Math.max(0, Math.min(WORLD.width - width, camera.x));
       const cabin = camera.cabin ?? cabinAt(ui.floor), up = scrollUp(cabin, height);
       if (animated !== null) {
@@ -565,17 +738,25 @@
     // ---- Moving about ----
     function go(id, more = {}) {
       const opened = !ui.sel;
-      ui = { ...freshUi(), filter: ui.filter, sliders: ui.sliders, floor: THINGS[id][2], sel: id, tab: id === "store" ? "raw" : id === "multi" ? "repair" : "make", ...more };
+      ui = { ...freshUi(ui), floor: THINGS[id][2], sel: id, tab: id === "store" ? "raw" : id === "multi" ? "repair" : "make", ...more };
       render(true, opened);
+      needCards();
+    }
+    // The cards of the storage are asked for by the first panel that shows them.
+    async function needCards() {
+      const { sel, tab, step } = ui;
+      if (cards || wait || !((sel === "store" && tab === "cards") || step === "choose" || sel === "multi" || ui.hand)) return;
+      const data = await send("cards");
+      if (data) { cards = data.result.cards; render(); }
     }
     function shut() {
       if (!ui.sel) return;
       const x = THINGS[ui.sel][1];
       if (x !== null) camera.x = x - size().width / 2;
-      ui = { ...freshUi(), filter: ui.filter, sliders: ui.sliders, floor: ui.floor };
+      ui = { ...freshUi(ui), floor: ui.floor };
       render(true);
     }
-    const set = (change) => { ui = { ...ui, ...change }; render(); };
+    const set = (change) => { ui = { ...ui, ...change }; render(); needCards(); };
     // An action that ends on the first screen of the panel.
     const act = async (type, payload, change = {}) => { if (await send(type, payload)) set({ step: null, ...change }); };
 
@@ -595,7 +776,9 @@
       shop: () => leave(host.toShop),
       open: (id) => { if (ui.sel) shut(); else go(id); },
       shut,
-      back: () => set({ step: null }),
+      goto: (id) => go(id),
+      back: () => set(ui.step === "card" && ui.hand ? { step: null, view: null } : { step: null, view: null, slot: null, hand: null }),
+      bank: () => leave(host.toBank),
       tab: (tab) => set({ tab, step: null }),
       filter: (filter) => set({ filter }),
       floor: (floor) => { if (ui.sel) shut(); else { ui = { ...ui, floor: Number(floor) }; render(true); } },
@@ -603,6 +786,27 @@
       make: () => act("make", { machine: ui.sel }),
       improve: () => act("improve", { machine: ui.sel, sliders: ui.sliders[ui.sel] || START_SLIDERS }),
       take,
+      pick: (type) => set({ step: "pick", pick: type }),
+      choose: (value) => { const [type, picked] = value.split(":"); set({ step: null, table: { ...onTable(lab, ui.table), [type]: type === "chip" ? picked : Number(picked) } }); },
+      assemble,
+      madePut: () => { const { id } = made; made = null; toServer(id); },
+      madeStore: () => { made = null; go("store", { tab: "cards" }); },
+      view: (id) => set({ step: "card", view: id }),
+      hand: (id) => toServer(id),
+      slot: (slot) => { if (ui.hand) install(Number(slot), ui.hand); else set({ step: "choose", slot: Number(slot) }); },
+      put: (id) => install(ui.slot, id),
+      remove,
+      cards: needCards,
+      buyServer: (server) => act("buyServer", { server: Number(server) }),
+      buyColumn: (server) => act("buyColumn", { server: Number(server) }),
+      vault: (step) => set({ step, amount: "", all: false }),
+      currency: (currency) => set({ currency, amount: "", all: false }),
+      all: () => { if (document.activeElement) document.activeElement.blur(); set(ui.step === "topUp" ? { amount: num(host.player().cash, 2) } : { all: true }); },
+      topUp: () => pay("topUp", { amount: typed(ui.amount) }, ({ receive }) => `У Сховище надійшло ${uah(receive)}.`),
+      withdraw: () => pay("withdraw", { currency: ui.currency, ...(ui.all ? { all: true } : { amount: typed(ui.amount) }) }, ({ currency, receive }) => `У банк надійшло ${moneyOf(currency, receive)}.`),
+      payAll: () => pay("pay", { all: true }, ({ amount }) => `Сплачено ${uah(amount)}.`),
+      fill: () => go("vault", { step: "topUp" }),
+      autoPay: () => act("autoPay", { on: !lab.electricity.autoPay }),
       upgrade: () => act("upgrade", { machine: ui.sel }),
       again: (index) => set({ step: null, tab: "up", sliders: { ...ui.sliders, [ui.sel]: readTries()[ui.sel][index].slice(1) } }),
       book: () => {},
@@ -618,7 +822,58 @@
       else if (ui && ui.sel && event.target.closest(".lab-view")) shut();
     }
 
+    // Money that moved: a short message and the first screen of the panel.
+    async function pay(type, payload, message) {
+      const data = await send(type, payload);
+      if (!data) return;
+      toast(data.result ? message(data.result) : "Готово.");
+      set({ step: null, amount: "", all: false });
+    }
+
+    async function assemble() {
+      const { chip, ...parts } = onTable(lab, ui.table);
+      const data = await send("assemble", { chip, parts });
+      if (!data) return;
+      ui = { ...ui, table: {}, step: null };
+      // After a lost answer the card is known only from the storage: the newest one.
+      const card = data.result ? data.result.card : null;
+      if (card) { if (cards) cards = cards.concat(card); } else cards = null;
+      if (card) made = card; else go("store", { tab: "cards" });
+      render();
+      if (made) showMade();
+    }
+    function showMade() {
+      if (calm()) return;
+      const all = (name) => [...el.made.querySelectorAll("." + name)];
+      all("part").forEach((node, i) => {
+        const x = 195 - (node.offsetLeft + node.offsetWidth / 2), y = 297 - (node.offsetTop + node.offsetHeight / 2);
+        play(node, [{ transform: "scale(.4)", opacity: 0 }, { transform: "scale(1.7)", opacity: 1, offset: 0.35, easing: "cubic-bezier(.6,0,.9,.4)" }, { transform: `translate(${x}px,${y}px) scale(.5) rotate(${i % 2 ? 90 : -90}deg)`, opacity: 1 }], { duration: 900, delay: i * 55, fill: "backwards" });
+      });
+      play(all("flash")[0], [{ opacity: 0 }, { opacity: 0.85, offset: 0.25 }, { opacity: 0 }], { duration: 480, delay: 1080 });
+      play(all("card")[0], [{ transform: "scale(.35)", opacity: 0 }, { transform: "scale(1.12)", opacity: 1, offset: 0.6 }, { transform: "none", opacity: 1 }], { duration: 420, delay: 1170, easing: "cubic-bezier(.2,.7,.3,1)", fill: "backwards" });
+      all("txt").forEach((node) => play(node, [{ opacity: 0, transform: "translateY(14px)" }, { opacity: 1, transform: "none" }], { duration: 340, delay: 1480, easing: "ease-out", fill: "backwards" }));
+    }
+
+    // To the first server with a free slot; the card waits "in hand" for a tap on the slot.
+    function toServer(id) {
+      const free = lab.servers.findIndex((server) => server && server.slots.slice(0, server.columns * N.SLOTS_PER_COLUMN).includes(null));
+      go(SERVERS[Math.max(0, free)], { hand: id });
+    }
+    async function install(slot, cardId) {
+      if (!(await send("install", { server: SERVERS.indexOf(ui.sel), slot, cardId }))) return;
+      if (cards) cards = cards.filter((card) => card.id !== cardId);
+      set({ step: null, slot: null, hand: null });
+    }
+    async function remove(spot) {
+      const [server, slot] = spot.split(":").map(Number);
+      const card = lab.field[lab.servers[server].slots[slot]];
+      if (!(await send("remove", { server, slot }))) return;
+      if (cards && card) cards = cards.concat(card);
+      set({ step: null, view: null });
+    }
+
     function onInput(event) {
+      if (event.target.dataset.amount) { set({ amount: event.target.value, all: false }); return; }
       const { slide } = event.target.dataset;
       if (slide === undefined) return;
       const sliders = (ui.sliders[ui.sel] || START_SLIDERS).slice();
@@ -667,7 +922,7 @@
     function onKey(event) {
       if (event.key === "Escape") {
         event.preventDefault();
-        if (ui && ui.sel) shut(); else if (!night || night.step !== "light") leave();
+        if (made) ACTS.madeStore(); else if (ui && ui.sel) shut(); else if (!night || night.step !== "light") leave();
       } else if (el && event.target === el.cabinButton && ["ArrowUp", "ArrowDown"].includes(event.key)) {
         event.preventDefault();
         ui = { ...ui, floor: Math.max(0, Math.min(5, ui.floor + (event.key === "ArrowUp" ? -1 : 1))) };
@@ -696,12 +951,12 @@
         + `<div class="lab-cabin"><i></i><button type="button"><img src="${ART}lift-cabin.png" alt="" draggable="false"></button><div class="lab-ride-place"></div></div></nav></div>`
         + `<div class="lab-signs">${FLOORS.map((name, floor) => `<span style="top:${WORLD.tops[floor] - 20}px">${name}</span>`).join("")}</div></div>`
         + `<div class="lab-top"></div><button type="button" class="lab-exit" data-do="exit" aria-label="Вийти з лабораторії">${icon("back")}</button><h1 class="lab-title">ЛАБОРАТОРІЯ</h1><div class="lab-icon-place"></div>`
-        + `<div class="lab-low"></div><section class="lab-panel" hidden></section></div><div class="lab-toast" role="status"></div></div><div class="lab-veil" aria-hidden="true"></div>`;
+        + `<div class="lab-low"></div><section class="lab-panel" hidden></section></div><div class="lab-made-place"></div><div class="lab-toast" role="status"></div></div><div class="lab-veil" aria-hidden="true"></div>`;
       const find = (selector) => node.querySelector(selector);
       el = {
         root: node, col: find(".lab-col"), night: find(".lab-night"), lab: find(".lab"), view: find(".lab-view"), world: find(".lab-world"), art: find(".lab-art"),
         plates: find(".lab-plates"), floors: [...node.querySelectorAll(".lab-shaft > button")], cabin: find(".lab-cabin"), cabinButton: find(".lab-cabin button"), ride: find(".lab-ride-place"),
-        signs: find(".lab-signs"), icon: find(".lab-icon-place"), low: find(".lab-low"), panel: find(".lab-panel"), toast: find(".lab-toast"), veil: find(".lab-veil")
+        signs: find(".lab-signs"), icon: find(".lab-icon-place"), low: find(".lab-low"), panel: find(".lab-panel"), made: find(".lab-made-place"), toast: find(".lab-toast"), veil: find(".lab-veil")
       };
       node.addEventListener("click", onClick);
       node.addEventListener("input", onInput);
@@ -721,7 +976,7 @@
       if (el) return;
       session += 1;
       host = next;
-      lab = cards = night = tries = null;
+      lab = cards = night = tries = made = null;
       wait = skipped = false;
       leaving = null;
       ui = freshUi();

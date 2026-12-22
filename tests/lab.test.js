@@ -22,7 +22,7 @@ function publicLab(change = () => {}, onServer = []) {
 }
 const context = (value, ui = {}, more = {}) => ({
   lab: value, cards: [], wait: false, now: NOW, player: { cash: 1000000 }, accounts: { uah: {}, cryp: {} }, tries: () => [],
-  ui: { floor: 4, ride: null, sel: null, tab: 'make', step: null, result: null, filter: 'all', sliders: {}, ...ui }, ...more
+  ui: { floor: 4, ride: null, sel: null, tab: 'make', step: null, result: null, filter: 'all', sliders: {}, table: {}, amount: '', ...ui }, ...more
 });
 const words = (html) => html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
 
@@ -135,6 +135,56 @@ test('levels: the price, too little money, the last level', () => {
   assert.match(level(4, 100000), /На рахунку 100\s000 ₴, бракує 250\s000 ₴/);
   assert.match(level(5), /Повний час роботи 10 хв .*Найвищий рівень$/);
   assert.match(level(2, 100000, 'level'), /до рівня 3\? Спишеться з твого банку 90\s000 ₴ Залишиться 10\s000 ₴ Назад Покращити/);
+});
+
+const strong = card('b', { chip: 'bitc', parts: [352, 296, 248, 204, 360] });
+
+test('the table counts what is certain and lets only a full set be assembled', () => {
+  const value = publicLab((stored) => { stored.chips.bitc = 1; stored.parts = { mem: { 352: 1 }, cool: { 296: 1 }, power: { 248: 1 }, board: { 204: 1 }, firm: { 360: 1 } }; });
+  const at = (table, ui = {}) => lab.panel(context(value, { sel: 'table', table, ...ui }));
+  assert.match(words(at({})), /Рейтинг — % Швидкість — монет Світло — кВт Без тебе — хв .*Обери 6 деталей$/);
+  assert.match(words(at({ chip: 'bitc', mem: 352 })), /Швидкість — Bitc\/год .*Ще 4 деталі$/);
+  const all = { chip: 'bitc', mem: 352, cool: 296, power: 248, board: 204, firm: 360 };
+  assert.match(words(at(all)), /Рейтинг 73 % Швидкість 9,9 Bitc\/год Світло 159 кВт Без тебе 54 хв Тротлінг: пам’ять 88 % працює як 74 %, бо охолодження слабше\. Зібрати карту$/);
+  assert.match(words(at(all, { step: 'sure' })), /Зібрати карту\? .*Розібрати карту не можна: усі 6 деталей залишаться в ній назавжди\. Назад Зібрати$/);
+  // A part that has gone from the storage (used in another window) leaves the table too.
+  assert.match(words(at({ ...all, firm: 100 }, { step: 'sure' })), /Ще 1 деталь$/);
+  assert.match(words(at({ chip: 'bitc' }, { step: 'pick', pick: 'mem' })), /Обери пам’ять .*до 11 Bitc\/год 88 % × 1/);
+  const missing = (pick) => words(lab.panel(context(publicLab(), { sel: 'table', table: {}, step: 'pick', pick })));
+  assert.match(missing('chip'), /На складі немає чипів.*Купити чип у Магазині/);
+  assert.match(missing('board'), /Її роблять на станку «Плата»\. До станка/);
+});
+
+test('a server: cards, free and closed places, a card in hand', () => {
+  const value = publicLab(undefined, [card('a'), strong]);
+  const server = (ui = {}, more = {}) => words(lab.panel(context(value, { sel: 's1', ...ui }, more)));
+  assert.match(server(), /Сервер 1 2 карти, 1 вільний слот CRYP · 20 % 0,02 CRYP\/с закрито Bitc · 73 % 9,9 Bitc\/год закрито \+ Поставити закрито .*Другий стовпчик · 300\s000 ₴/);
+  const stored = [{ ...engine.publicCard(card('z')) }];
+  assert.match(server({ hand: 'z' }, { cards: stored }), /Куди поставити\? Карта: CRYP, 20 % .*Сюди .*Натисни на порожній слот\.$/);
+  assert.match(server({ step: 'choose', slot: 2 }, { cards: stored }), /Обери карту Стане у слот 3 CRYP 0,02 CRYP\/с 30 кВт 20 %/);
+  assert.match(server({ step: 'choose', slot: 2 }), /На складі немає вільних карт.*До столу збирання/);
+  assert.match(server({ step: 'card', view: 'b' }), /Карта Bitc Стоїть на сервері 1 Рейтинг 73 % .*До ремонту 8–15 год Пам’ять 88 % .*Зняти на склад/);
+  assert.match(words(lab.panel(context(value, { sel: 's3' }, { player: { cash: 1000 } }))), /Сервер 3 Ще не куплено Слоти одразу 3 .*бракує 899\s000 ₴\. Купити сервер · 900\s000 ₴/);
+});
+
+test('the vault: the fee of a top-up, the missing bank card, the fee during a debt', () => {
+  const value = publicLab((stored) => { stored.vault = { uah: 1000, cryp: 2140.5, blue: 0, bitc: 6.4 }; stored.topUp = { day: '2026-12-22', uah: 90000 }; });
+  const vault = (ui, source = value) => lab.panel(context(source, { sel: 'vault', currency: 'uah', amount: '', ...ui }));
+  assert.match(words(vault({ step: 'topUp', amount: '20 000' })), /Сьогодні без комісії ще 10\s000 ₴ Комісія 500 ₴ Надійде у Сховище 19\s500 ₴ Поповнити/);
+  for (const amount of ['', 'x', '-5', '1000001', '1,2,3']) assert.match(vault({ step: 'topUp', amount }), /data-do="topUp"[^>]* disabled/, amount);
+  assert.match(words(vault({ step: 'withdraw', currency: 'bitc' })), /У Сховищі 6,4 Bitc Щоб забрати Bitc, відкрий картку Bitc у Банку\. Вона коштує 20 Bitc\. Відкрити Банк/);
+  assert.match(words(vault({ step: 'withdraw', currency: 'cryp', all: true })), /Комісія немає Надійде у твій банк 2\s140,5 CRYP/);
+  const debt = publicLab((stored) => { stored.vault.uah = 1000; stored.electricity.debt = 50; });
+  assert.match(words(vault({ step: 'withdraw', amount: '100,5' }, debt)), /Комісія 25 % · 25,13 ₴ Надійде у твій банк 75,37 ₴/);
+});
+
+test('the meter: no bills, a bill, too little in the vault', () => {
+  const meter = (change, cards = []) => words(lab.panel(context(publicLab(change, cards), { sel: 'meter' })));
+  assert.match(meter(), /Рахунків ще немає 0 ₴ Автооплата зі Сховища вимкнена Рахунки почнуть приходити щогодини, коли на сервері запрацює перша карта/);
+  const bill = { id: '1', hour: NOW - H, kwh: 124, amount: 1240, paid: 0, dueAt: NOW + H, status: 'unpaid' };
+  assert.match(meter((value) => { value.electricity.bills = [bill]; value.vault.uah = 5000; }), /Рахунок за годину 1\s240 ₴ Спожито 124 кВт·год × 10 ₴ Сплатити до 15:00 .*Сплатити 1\s240 ₴$/);
+  assert.match(meter((value) => { value.electricity.bills = [bill]; value.vault.uah = 240; }), /бракує 1\s000 ₴\. Поповнити Сховище$/);
+  assert.match(meter((value) => { value.electricity.bills = [{ ...bill, paid: 1240, status: 'paid' }]; }, [card('a')]), /Неоплачених рахунків немає Карти споживають зараз 30 кВт/);
 });
 
 test('the Farm loads none of the laboratory but its banner; the files come on the first visit', () => {
