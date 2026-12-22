@@ -1059,6 +1059,8 @@
 
   const SHOP_HEADINGS = { cryp: "Відеокарти для майнінгу CRYP", blue: "Відеокарти для майнінгу Blue", bitc: "Відеокарти для майнінгу Bitc" };
   function renderShop() {
+    // The shop is drawn anew with every state from the server: a kilogram field that is being typed in keeps its focus.
+    const typing = document.activeElement && document.activeElement.dataset && document.activeElement.dataset.kg;
     els.shop.replaceChildren();
     ["cryp", "blue"].concat(bitcMarketReady ? ["bitc"] : []).forEach((currency) => {
       const group = document.createElement("section");
@@ -1088,6 +1090,10 @@
     els.shop.appendChild(farmFieldShopCard());
     if (bitcMarketReady || state.hasThirdField) els.shop.appendChild(thirdFieldShopCard());
     if (labOpen && labNumbers) els.shop.appendChild(labShopGroup());
+    if (typing) {
+      const field = els.shop.querySelector(`[data-kg="${typing}"]`);
+      if (field) { field.focus({ preventScroll: true }); field.setSelectionRange(field.value.length, field.value.length); }
+    }
   }
 
   // ---- The laboratory: the banner on the Farm, the section in the Shop and the way in. The rest is in lab.js. ----
@@ -1252,22 +1258,64 @@
     info.append(make("span", "", details));
     const total = price * (labKilograms[id] || 1);
     const side = make("div", "lab-shop-side");
+    let open = null;
     if (id in labKilograms) {
-      const step = (change) => () => {
-        labKilograms[id] = Math.min(labNumbers.MAX_RAW_KG, Math.max(1, labKilograms[id] + change));
-        renderShop();
+      const clamp = (kg) => Math.min(labNumbers.MAX_RAW_KG, Math.max(1, kg));
+      // The amount and the price change in place: the buttons stay the same, so quick taps are taps, not a zoom.
+      const show = () => {
+        if (labShopAsk === id) { renderShop(); return; } // the question shows the sum: it is drawn anew
+        input.value = String(labKilograms[id]);
+        const sum = price * labKilograms[id];
+        open.textContent = wholeMoney(sum);
+        open.disabled = !state.hasLab || state.cash < sum;
       };
       const input = make("input", "");
       input.type = "text";
       input.inputMode = "numeric";
+      input.dataset.kg = id;
       input.value = String(labKilograms[id]);
       input.setAttribute("aria-label", name + ", кілограмів");
-      input.addEventListener("change", () => {
-        labKilograms[id] = Math.min(labNumbers.MAX_RAW_KG, Math.max(1, Math.floor(Number(input.value)) || 1));
-        renderShop();
+      // Every typed digit is kept at once, so a new picture of the shop never takes it back.
+      input.addEventListener("input", () => {
+        const kg = Math.floor(Number(input.value.replace(/\D/g, "")));
+        if (!kg) return;
+        labKilograms[id] = clamp(kg);
+        const sum = price * labKilograms[id];
+        open.textContent = wholeMoney(sum);
+        open.disabled = !state.hasLab || state.cash < sum;
       });
-      const less = button("", "−", step(-1));
-      const more = button("", "+", step(1));
+      input.addEventListener("change", () => { labKilograms[id] = clamp(Math.floor(Number(input.value)) || 1); show(); });
+      // A tap adds one kilogram; held down, the amount keeps growing faster and faster.
+      const stepper = (className, text, change) => {
+        const node = make("button", className, text);
+        node.type = "button";
+        let timer = null, held = false;
+        const stop = () => { clearTimeout(timer); timer = null; };
+        const tick = (delay, count) => {
+          if (!node.isConnected) { stop(); return; } // the shop was drawn anew under the finger
+          held = true;
+          labKilograms[id] = clamp(labKilograms[id] + change * (count > 20 ? 10 : 1));
+          show();
+          timer = setTimeout(() => tick(Math.max(40, delay * 0.85), count + 1), delay);
+        };
+        node.addEventListener("pointerdown", (event) => {
+          if (node.disabled || event.button > 0) return;
+          held = false;
+          stop();
+          timer = setTimeout(() => tick(140, 0), 420);
+          window.addEventListener("pointerup", stop, { once: true });
+        });
+        ["pointerup", "pointerleave", "pointercancel"].forEach((type) => node.addEventListener(type, stop));
+        node.addEventListener("click", () => {
+          if (held) { held = false; return; } // the hold has already counted
+          labKilograms[id] = clamp(labKilograms[id] + change);
+          show();
+        });
+        node.addEventListener("contextmenu", (event) => event.preventDefault());
+        return node;
+      };
+      const less = stepper("", "−", -1);
+      const more = stepper("", "+", 1);
       less.setAttribute("aria-label", name + ": менше на кілограм");
       more.setAttribute("aria-label", name + ": більше на кілограм");
       [less, input, more].forEach((node) => { node.disabled = !state.hasLab; });
@@ -1275,7 +1323,7 @@
       kilograms.append(less, input, make("span", "", "кг"), more);
       side.append(kilograms);
     }
-    const open = button("shop-buy", wholeMoney(total), () => { labShopAsk = id; renderShop(); });
+    open = button("shop-buy", wholeMoney(total), () => { labShopAsk = id; renderShop(); });
     open.disabled = !state.hasLab || state.cash < total;
     side.append(open);
     item.append(icon, info, side);

@@ -710,7 +710,8 @@ body.electricity-open { overflow: hidden; }
 .lab-shop-group .shop-info { flex: 1 1 90px; }
 .lab-new { display: inline-block; margin-top: 5px; padding: 2px 7px; border-radius: 6px; background: #FF4FA8; color: #1A0514; font-size: 10px; font-style: normal; font-weight: 800; }
 .lab-shop-side { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
-.lab-kg { display: flex; align-items: center; gap: 2px; color: var(--muted); font-size: 11px; }
+.lab-kg { display: flex; align-items: center; gap: 2px; color: var(--muted); font-size: 11px; touch-action: manipulation; }
+.lab-shop-group button { touch-action: manipulation; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 .lab-kg button { width: 32px; height: 36px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel-soft); color: var(--text); font-size: 17px; font-weight: 800; }
 .lab-kg input { width: 38px; padding: 8px 2px; border: 0; background: transparent; font-size: 16px; font-weight: 800; text-align: right; }
 .lab-kg span { margin-right: 6px; }
