@@ -649,9 +649,13 @@
   // ---- The night outside ----
 
   // `night`: { step: "buy" | "ask" | "light" | "failed", stage: lit floors 0-4, lit: the sign on the roof, sale: the plate }.
-  function nightScene(night) {
-    const picture = (name, on, tone = "") => `<img alt="" draggable="false" class="${tone}" src="${ART}night-${name}.png" style="opacity:${on ? 1 : 0}">`;
-    return `<div class="lab-night-fit"><div class="lab-scene">${picture(0, true)}${[1, 2, 3, 4].map((n) => picture(n, night.stage >= n)).join("")}${picture("neon", night.lit, "lab-neon")}`
+  // `wide` (a computer): the building is cut out and stands in front of the night city, a canvas (lab-night.js).
+  const nightName = (n, wide) => (wide ? "night-wide-" : "night-") + n;
+  const nightPictures = (wide) => [0, 1, 2, 3, 4].map((n) => nightName(n, wide)).concat("night-neon", wide ? "night-wide" : []);
+  function nightScene(night, wide = false) {
+    const picture = (name, on, tone = "") => `<img alt="" draggable="false" class="${tone}" src="${ART}${name}.png" style="opacity:${on ? 1 : 0}">`;
+    const city = wide ? '<canvas class="lab-city" width="1195" height="422" aria-hidden="true"></canvas>' : "";
+    return `<div class="lab-night-fit" data-key="${wide ? "wide" : "tall"}"><div class="lab-scene">${city}${[0, 1, 2, 3, 4].map((n) => picture(nightName(n, wide), night.stage >= n)).join("")}${picture("night-neon", night.lit, "lab-neon")}`
       + `<h1 class="lab-sign">ЛАБОРАТОРІЯ</h1><span class="lab-sign lit" aria-hidden="true" style="opacity:${night.lit ? 1 : 0}">ЛАБОРАТОРІЯ</span>${night.sale ? '<span class="lab-sale">ПРОДАЄТЬСЯ</span>' : ""}</div></div>`;
   }
 
@@ -721,6 +725,8 @@
     let cards = null; // the cards of the storage; null: not asked yet
     let ui = null;
     let night = null; // the scene outside; null inside the laboratory
+    let hurry = null; // ends the look at the building on the entry (the player touched the screen)
+    let city = null; // what moves outside on a wide screen: { canvas, stop() }
     let wait = false; // a request is on the way
     let tries = null; // the last attempts, read from this device
     let note = false; // the message about the cards that have stopped: once, on the entry
@@ -752,6 +758,7 @@
       try { localStorage.setItem(triesKey(), JSON.stringify(tries)); } catch (error) { /* the list lives until the page is closed */ }
     }
     const size = () => ({ width: el.col.clientWidth, height: el.col.clientHeight });
+    const isWide = () => size().width >= WIDE;
 
     // ---- Time and animation ----
     const at = (ms, run) => timers.push(setTimeout(run, ms));
@@ -774,10 +781,11 @@
     function render(animated = null, opened = false) {
       if (!el) return;
       if (night) {
-        patch(el.night, nightScene(night) + (night.step === "light" ? '<button type="button" class="lab-skip" data-do="skip" aria-label="Пропустити анімацію"></button>' : `<button type="button" class="lab-exit" data-do="exit" aria-label="Назад на Ферму">${icon("back")}</button><section class="lab-panel night" style="--c:${PINK}">${nightPanel(night, host.player(), wait)}</section>`));
+        patch(el.night, nightScene(night, isWide()) + (night.step === "light" ? '<button type="button" class="lab-skip" data-do="skip" aria-label="Пропустити анімацію"></button>' : `<button type="button" class="lab-exit" data-do="exit" aria-label="Назад на Ферму">${icon("back")}</button><section class="lab-panel night" style="--c:${PINK}">${nightPanel(night, host.player(), wait)}</section>`));
         fitNight();
       }
       el.night.hidden = !night;
+      cityLife();
       if (!lab) return;
       const c = context();
       patch(el.art, art(c));
@@ -873,13 +881,21 @@
       }
     }
 
-    // The night picture is 390 x 844; on a bigger screen it grows to cover the column.
+    // The night picture is 390 x 844; on a bigger screen it grows to cover the column. The city of a wide screen is 2390 px long.
     function fitNight() {
       const { width, height } = size();
-      const scale = width >= WIDE ? height / 844 : Math.max(1, width / 390, height / 844);
+      const scale = width >= WIDE ? Math.max(height / 844, width / 2390) : Math.max(1, width / 390, height / 844);
       const fit = el.night.querySelector(".lab-night-fit");
       if (fit) fit.style.transform = `scale(${scale}) translateX(-195px)`;
       return { width, height, scale };
+    }
+
+    // The city moves only while it is on the screen.
+    function cityLife() {
+      const canvas = night ? el.night.querySelector(".lab-city") : null;
+      if (city && city.canvas === canvas) return;
+      if (city) city.stop();
+      city = canvas ? { canvas, ...window.CrypLabNight.start(canvas, ART + "night-wide.png", calm()) } : null;
     }
 
     // ---- Requests ----
@@ -1237,7 +1253,12 @@
       el.view.addEventListener("wheel", onWheel, { passive: true });
       el.view.addEventListener("scroll", () => { el.view.scrollLeft = el.view.scrollTop = 0; }); // the browser must not scroll to a focused button
       document.body.append(node);
-      watcher = new ResizeObserver(() => { if (night) fitNight(); if (lab) place(false); });
+      watcher = new ResizeObserver(() => {
+        const drawn = night && el.night.firstChild; // not yet during the first dip: the Farm is still on the screen
+        if (drawn && isWide() !== Boolean(city)) render(); // the window has become wide or narrow
+        else if (drawn) fitNight();
+        if (lab) place(false);
+      });
       watcher.observe(el.col);
     }
 
@@ -1261,8 +1282,8 @@
       if (host.player().hasLab) enter();
       else {
         night = { step: "buy", stage: 0, lit: false, sale: true };
-        dip(() => { el.root.classList.add("on"); render(); });
-        pictures(["night-0", "night-1", "night-2", "night-3", "night-4", "night-neon"]);
+        const ready = pictures(nightPictures(isWide()));
+        dip(() => { el.root.classList.add("on"); render(); }, isWide() ? ready : null);
       }
     }
 
@@ -1288,8 +1309,9 @@
       document.removeEventListener("keydown", onKey);
       document.documentElement.classList.remove("lab-open");
       if (book) book.destroy();
+      if (city) city.stop();
       el.root.remove();
-      el = host = lab = cards = ui = night = null;
+      el = host = lab = cards = ui = night = city = null;
     }
 
     // The button and the phone's own "back" do the same: the browser history has one entry for the laboratory.
@@ -1312,13 +1334,22 @@
       });
     }
 
-    // A short dip to dark between two screens, so that they never lie on top of each other.
-    function dip(change) {
+    const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+    // A short dip to dark between two screens, so that they never lie on top of each other. With `ready` (the pictures of the
+    // new screen are here) it stays dark until then, but a second at most. The promise ends when the new screen opens.
+    function dip(change, ready = null) {
       stopTimers();
-      if (calm()) return change();
+      if (calm()) { change(); return Promise.resolve(); }
+      const mine = session;
       el.veil.className = "lab-veil";
       play(el.veil, [{ opacity: 0 }, { opacity: 1 }], { duration: 200, easing: "ease-in" });
-      at(215, () => { change(); at(60, () => play(el.veil, [{ opacity: 1 }, { opacity: 0 }], { duration: 320, easing: "ease-out" })); });
+      const light = () => { if (mine === session && el && (night || !ready)) at(60, () => play(el.veil, [{ opacity: 1 }, { opacity: 0 }], { duration: 320, easing: "ease-out" })); };
+      return new Promise((resolve) => at(215, () => {
+        change();
+        if (ready) Promise.race([ready, sleep(1000)]).then(light).then(resolve);
+        else { light(); resolve(); }
+      }));
     }
 
     const pictures = (names) => Promise.all(names.map((name) => new Promise((resolve) => {
@@ -1341,8 +1372,12 @@
         const stored = isStoreEmpty(loaded, null) ? (await host.request("cards")).result.cards : null;
         if (mine === session) { lab = loaded; cards = stored; note = placed(lab).some((item) => item.card.worn); }
       };
-      const loading = Promise.all([load(), buildingPictures(), new Promise((resolve) => setTimeout(resolve, calm() || quick ? 0 : 760))]);
-      if (again) render(); else dip(() => { el.root.classList.add("on"); render(); });
+      const wide = !quick && isWide();
+      const seen = again ? render() : dip(() => { el.root.classList.add("on"); render(); }, wide ? pictures(nightPictures(true)) : null);
+      // On a computer there is a whole city to look at: a little longer, and from the moment it is seen.
+      const look = calm() || quick ? null : wide ? Promise.resolve(seen).then(() => sleep(1200)) : sleep(760);
+      const touched = new Promise((resolve) => { hurry = resolve; });
+      const loading = Promise.all([load(), buildingPictures(), Promise.race([look, touched])]);
       try {
         await loading;
         if (mine !== session) return;
@@ -1362,7 +1397,8 @@
       render(false);
     }
 
-    function skip() { skipped = true; if (lab) arrive(); }
+    // Before the laboratory is drawn there is nowhere to go yet: enter() goes in as soon as everything is loaded.
+    function skip() { skipped = true; if (hurry) hurry(); if (lab && !el.lab.hidden) arrive(); }
 
     async function buyLab() {
       const data = await send("buy");
@@ -1428,5 +1464,5 @@
   }
 
   const running = typeof document === "undefined" ? {} : create();
-  return { ...running, WORLD, THINGS, cabinAt, scrollUp, nearestFloor, live, art, plates, minimap, alerts, panel, tagOf, nightPanel, effectOf, timeLeft, uah, num, count };
+  return { ...running, WORLD, THINGS, cabinAt, scrollUp, nearestFloor, live, art, plates, minimap, alerts, panel, tagOf, nightPanel, nightScene, effectOf, timeLeft, uah, num, count };
 });

@@ -489,8 +489,8 @@
   // Tells the server this tab reads market/rates and the combined chart history; without it the server keeps writing
   // the old per-currency documents for the tab (functions/lib/market-clock.js, legacyMirror).
   const CLIENT_VERSION = 2;
-  // The laboratory (lab.js, lab-book.js, lab.css) is loaded only when the player goes in; this version is its cache key.
-  const LAB_VERSION = "20261222-9";
+  // The laboratory (lab.js, lab-night.js, lab-book.js, lab.css) is loaded only when the player goes in; this version is its cache key.
+  const LAB_VERSION = "20261222-10";
   const labNumbers = window.CrypLabNumbers || null;
   let actionBusy = false;
   let stateEpoch = 0;
@@ -1144,6 +1144,7 @@
     labLoading = Promise.all([
       add("link", { rel: "stylesheet", href: "lab.css?v=" + LAB_VERSION }),
       add("script", { src: "lab.js?v=" + LAB_VERSION }),
+      add("script", { src: "lab-night.js?v=" + LAB_VERSION }),
       add("script", { src: "lab-book.js?v=" + LAB_VERSION })
     ]).catch((error) => { labLoading = null; throw error; });
     return labLoading;

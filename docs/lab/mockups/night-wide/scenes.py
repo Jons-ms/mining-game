@@ -1,4 +1,8 @@
-"""Five versions of the city night around the laboratory. `python3 scenes.py [name]` writes <name>.png next to this file."""
+"""
+Five versions of the city night around the laboratory. `python3 scenes.py [name]` writes <name>.png next to this file.
+The game uses `city`: `python3 scenes.py city --game` writes assets/lab/night-wide.png and night-wide-0..4.png; its windows and stars
+(data.json) are copied into lab-night.js.
+"""
 import json
 import sys
 import numpy as np
@@ -503,6 +507,9 @@ if __name__ == "__main__":
         scene = ALL[name]()
         out = scene.finish()
         save(out, os.path.join(HERE, name + ".png"))
+        if "--game" in sys.argv:
+            save(out, ART + "night-wide.png")
+            for n in range(5): save(stage(n), ART + f"night-wide-{n}.png")
         data[name] = {"windows": scene.seen(), "stars": scene.twinkles()}
         if hasattr(scene, "sky"):
             open_sky = scene.sky & (np.abs(scene.a - scene.before).max(2) < 40)

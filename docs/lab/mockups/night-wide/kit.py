@@ -237,6 +237,24 @@ def cutout(name):
     return np.dstack([colour, alpha * 255])
 
 
+def stage(n):
+    """What floor `n` adds when it lights up, to lie over the stages before it as in the game: only the pixels that change."""
+    if not n: return cutout("night-0")
+    before, now = cutout(f"night-{n - 1}"), cutout(f"night-{n}")
+    pics = [np.asarray(Image.open(ART + f"night-{i}.png").convert("RGB")).astype(float) for i in (n - 1, n)]
+    out = now.copy()
+    glow = np.clip(pics[1] - pics[0] - 2, 0, None)  # in the sky and at the sides: only the new light
+    air = now[..., 3] < 254
+    air[GROUND:WATER] = False
+    a = (glow / (255 - pics[0])).max(2)
+    a[now[..., 3] == 0] = 0
+    out[air, :3] = np.clip(pics[0] + glow / np.maximum(a, 1e-6)[..., None], 0, 255)[air]
+    out[air, 3] = a[air] * 255
+    same = np.abs(pics[1] - pics[0]).max(2) < 1
+    out[same | (out[..., 3] < 1)] = 0
+    return out
+
+
 def compose(bg):
     """Still picture for a look: the wide background, the laboratory with all its lights, the neon of the roof."""
     a, c = bg.copy(), cutout("night-4")

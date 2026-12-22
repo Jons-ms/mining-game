@@ -6,6 +6,7 @@ const path = require('node:path');
 const test = require('node:test');
 const lab = require('../lab.js');
 const N = require('../lab-numbers.js');
+const city = require('../lab-night.js');
 const engine = require('../functions/lib/lab-engine.js');
 
 const root = path.join(__dirname, '..');
@@ -267,7 +268,7 @@ test('a debt: the strip, what can be paid, paying in parts', () => {
 
 test('the Farm loads none of the laboratory but its banner; the files come on the first visit', () => {
   const page = read('index.html');
-  assert.doesNotMatch(page, /lab\.js|lab\.css|lab-book\.js/);
+  assert.doesNotMatch(page, /lab\.js|lab\.css|lab-book\.js|lab-night\.js/);
   assert.match(page, /<button class="lab-banner" id="labBanner" type="button" hidden>/, 'hidden until the server lets the player in');
   const game = read('game.js');
   assert.match(game, /if \(labOpen && labNumbers\) els\.shop\.appendChild\(labShopGroup\(\)\)/);
@@ -277,7 +278,24 @@ test('the Farm loads none of the laboratory but its banner; the files come on th
   assert.deepEqual([...new Set(read('style.css').match(/assets\/lab\/[\w./-]+/g))], ['assets/lab/banner.png']);
 });
 
+test('the night outside: the old picture on a phone, the city behind the cut-out building on a computer', () => {
+  const size = (file) => { const data = fs.readFileSync(path.join(root, file)); return [data.readUInt32BE(16), data.readUInt32BE(20)]; };
+  const shown = (html) => [...html.matchAll(/src="(assets\/lab\/[^"]+)" style="opacity:(\d)"/g)].map(([, file, on]) => [file, Number(on)]);
+  const phone = lab.nightScene({ step: 'buy', stage: 2, lit: false, sale: true }), computer = lab.nightScene({ step: 'buy', stage: 2, lit: false, sale: true }, true);
+  for (const html of [phone, computer]) {
+    assert.deepEqual(shown(html).map(([, on]) => on), [1, 1, 1, 0, 0, 0], 'the lit floors and the sign');
+    shown(html).forEach(([file]) => assert.deepEqual(size(file), [195, 422], file));
+    assert.match(html, /ПРОДАЄТЬСЯ/);
+  }
+  assert.doesNotMatch(phone, /canvas|night-wide/);
+  assert.match(computer, new RegExp(`<canvas class="lab-city" width="${city.W}" height="${city.H}"`));
+  assert.deepEqual(size('assets/lab/night-wide.png'), [city.W, city.H]);
+  assert.equal(city.WAVE.length, city.H - city.WATER, 'every row of the water has its reflection');
+  for (const [x, y] of [...city.WINDOWS, ...city.STARS]) assert.ok(x >= 0 && x < city.W && y >= 0 && y < city.GROUND, `${x}, ${y}`);
+  assert.match(read('game.js'), /src: "lab-night\.js\?v=" \+ LAB_VERSION/);
+});
+
 test('animations stop for a player who asked for less motion; no unsafe HTML', () => {
   assert.match(read('lab.css'), /prefers-reduced-motion: reduce[\s\S]*animation: none !important; transition: none !important/);
-  for (const text of [read('lab.js'), read('lab.css')]) assert.doesNotMatch(text, /https?:\/\//);
+  for (const text of [read('lab.js'), read('lab-night.js'), read('lab.css')]) assert.doesNotMatch(text, /https?:\/\//);
 });
