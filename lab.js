@@ -876,16 +876,16 @@
 
     // Puts the camera and the cabin. `animated`: true glides, false jumps, null keeps the running movement.
     // Where the building is drawn: `k` its scale, `ox` its left edge, `up` how far it is moved up (screen px).
-    // `lift`: the left edge of the shaft on the screen. On a phone on its side it is pinned to the right edge of the screen,
+    // `lift`: the left edge of the shaft on the screen. On a phone on its side it is pinned to the very right edge of the screen (over the rounded corner),
     // and the building may be moved under the notch on either side.
     function frameOf(width, height, cabin) {
       const k = fitOf(width, height), wide = isWideOf(width, height), level = isFlat(width, height);
       const sides = level ? safeSides() : { left: 0, right: 0 };
       if (wide) camera.x = 0;
       // At the right end the pinned shaft covers the building's own one exactly.
-      else camera.x = Math.max(-sides.left, Math.min((level ? WORLD.lift + SHAFT + sides.right : WORLD.width) - width, camera.x));
+      else camera.x = Math.max(-sides.left, Math.min((level ? WORLD.lift + SHAFT : WORLD.width) - width, camera.x));
       const ox = wide ? Math.max(0, (width - FULL_WIDTH * k) / 2) : 0;
-      const lift = level ? width - sides.right - SHAFT : ox + (WORLD.lift - camera.x) * k;
+      const lift = level ? width - SHAFT : ox + (WORLD.lift - camera.x) * k;
       return { k, wide, flat: level, ox, lift, up: scrollUp(cabin, height / k) * k };
     }
     function place(animated) {
