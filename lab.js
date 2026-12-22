@@ -909,10 +909,11 @@
       render(true, opened);
       needCards();
     }
-    // The cards of the storage are asked for by the first panel that shows them.
+    // The cards of the storage are asked for by the first panel that shows them. The storage asks on any tab:
+    // its height is that of its tallest tab, so the cards must be known before they are looked at.
     async function needCards() {
-      const { sel, tab, step } = ui;
-      if (cards || wait || !((sel === "store" && tab === "cards") || step === "choose" || sel === "multi" || ui.hand)) return;
+      const { sel, step } = ui;
+      if (cards || wait || !(sel === "store" || step === "choose" || sel === "multi" || ui.hand)) return;
       const data = await send("cards");
       if (data) { cards = data.result.cards; render(); }
     }
