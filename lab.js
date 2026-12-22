@@ -662,7 +662,9 @@
     have.slice(want.length).forEach((node) => node.remove());
   }
 
-  const calm = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+  // No movement: the system asks for less motion, or the player turned the laboratory's animations off (Info page).
+  let calmPref = false;
+  const calm = () => calmPref || (typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches);
 
   // Steps of an even zoom: the scale grows by the same ratio each moment. `out`: from the big picture back to 1.
   function zoom(big, dx, dy, ease, out) {
@@ -1011,6 +1013,7 @@
     // The flight into the lift on every visit can be turned off in the guide; remembered on this device.
     const introKey = () => "crypLabIntro:" + host.uid;
     function introOn() { try { return localStorage.getItem(introKey()) !== "off"; } catch (error) { return true; } }
+    function calmOn() { try { return localStorage.getItem("crypLabCalm:" + host.uid) === "on"; } catch (error) { return false; } }
     function setIntro(on) { try { localStorage.setItem(introKey(), on ? "on" : "off"); } catch (error) { /* until the page is closed */ } }
     function openBook() {
       if (book || !window.CrypLabBook) return;
@@ -1185,7 +1188,9 @@
       leaving = null;
       ui = freshUi();
       markOpen(true);
+      calmPref = calmOn();
       build();
+      el.root.classList.toggle("calm", calmPref);
       document.documentElement.classList.add("lab-open");
       history.pushState({ crypLab: true }, "");
       window.addEventListener("popstate", out);

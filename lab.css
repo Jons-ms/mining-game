@@ -418,6 +418,7 @@
 .lab-toast { position: absolute; left: 16px; right: 16px; max-width: 448px; margin: 0 auto; bottom: calc(64px + var(--safe-bottom)); z-index: 5; text-align: center; pointer-events: none; }
 .lab-toast span { display: inline-block; padding: 8px 12px; background: #F1EEFF; box-shadow: 4px 4px 0 #4C3A9A; color: #1A1442; font-size: 18px; font-weight: 600; line-height: 19px; text-align: left; }
 
+.lab-root.calm *, .lab-root.calm { animation: none !important; transition: none !important; }
 @media (prefers-reduced-motion: reduce) {
   .lab-root *, .lab-root { animation: none !important; transition: none !important; }
 }
