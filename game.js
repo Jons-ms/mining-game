@@ -1221,10 +1221,12 @@
   }
   $("labBanner").addEventListener("click", openLab);
 
-  async function buyForLab(type, payload, done) {
+  // `bought` runs only after the server has made the purchase (before the shop is drawn again).
+  async function buyForLab(type, payload, done, bought = () => {}) {
     labShopAsk = null;
     try {
       await labRequest(type, payload);
+      bought();
       showToast(done);
     } catch (error) {
       showToast(error.message);
@@ -1353,7 +1355,7 @@
     }
     const { PRICES, CHIPS, RAW_NAMES, CHIP_NAMES } = labNumbers;
     ["pl", "al", "cu", "si"].forEach((id) => group.appendChild(labShopCard(id, id, RAW_NAMES[id], wholeMoney(PRICES.raw[id]) + " за 1 кг", PRICES.raw[id],
-      (kg) => buyForLab("buyRaw", { item: id, kg }, RAW_NAMES[id] + ", " + kg + " кг: уже на складі лабораторії."))));
+      (kg) => buyForLab("buyRaw", { item: id, kg }, RAW_NAMES[id] + ", " + kg + " кг: уже на складі лабораторії.", () => { labKilograms[id] = 1; }))));
     labNumbers.CHIP_IDS.forEach((id) => {
       const { min, max, per } = CHIPS[id];
       const speed = (value) => value.toLocaleString("uk-UA", { maximumFractionDigits: 3 });
