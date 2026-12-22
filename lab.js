@@ -1158,6 +1158,7 @@
       wait = skipped = false;
       leaving = null;
       ui = freshUi();
+      markOpen(true);
       build();
       document.documentElement.classList.add("lab-open");
       history.pushState({ crypLab: true }, "");
@@ -1170,6 +1171,14 @@
         dip(() => { el.root.classList.add("on"); render(); });
         pictures(["night-0", "night-1", "night-2", "night-3", "night-4", "night-neon"]);
       }
+    }
+
+    // Read by game.js on the next start: a laboratory left open (the game was closed in it) opens again.
+    function markOpen(on) {
+      try {
+        if (on) localStorage.setItem("crypLabWasOpen:" + host.uid, "1");
+        else localStorage.removeItem("crypLabWasOpen:" + host.uid);
+      } catch (error) { /* no storage: the game starts on the Farm */ }
     }
 
     // Removes everything at once (signed out, another account).
@@ -1201,6 +1210,7 @@
       const then = leaving;
       leaving = () => {};
       session += 1; // an answer that comes now is too late
+      markOpen(false); // the player left: the next start of the game is on the Farm
       dip(() => {
         el.root.classList.remove("on");
         el.col.hidden = true;

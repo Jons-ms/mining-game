@@ -490,7 +490,7 @@
   // the old per-currency documents for the tab (functions/lib/market-clock.js, legacyMirror).
   const CLIENT_VERSION = 2;
   // The laboratory (lab.js, lab-book.js, lab.css) is loaded only when the player goes in; this version is its cache key.
-  const LAB_VERSION = "20261222-1";
+  const LAB_VERSION = "20261222-3";
   const labNumbers = window.CrypLabNumbers || null;
   let actionBusy = false;
   let stateEpoch = 0;
@@ -1161,14 +1161,26 @@
     }
   }
 
+  // A laboratory that was open when the game was closed opens again on the next start (this device, this account).
+  // lab.js marks it on the way in and clears it when the player leaves; the game only reads the mark.
+  const LAB_WAS_OPEN_KEY = "crypLabWasOpen:";
+  function forgetLabOpen(uid) {
+    try { window.localStorage.removeItem(LAB_WAS_OPEN_KEY + uid); } catch (error) { /* storage blocked */ }
+  }
+  function labWasOpen(uid) {
+    try { return window.localStorage.getItem(LAB_WAS_OPEN_KEY + uid) === "1"; } catch (error) { return false; }
+  }
+
   async function openLab() {
     const banner = $("labBanner");
     if (banner.disabled) return;
     banner.disabled = true;
+    const uid = currentUserUID;
     try {
       await loadLab();
+      if (uid !== currentUserUID) return;
       window.CrypLab.open({
-        uid: currentUserUID, player: () => state, accounts: () => bankAccounts, serverNow, request: labRequest,
+        uid, player: () => state, accounts: () => bankAccounts, serverNow, request: labRequest,
         toShop: () => { showPage("shop"); if ($("labShop")) $("labShop").scrollIntoView(); },
         toBank: () => showPage("bank")
       });
@@ -2158,6 +2170,10 @@
         if (signOutButton) signOutButton.hidden = false;
         syncChartVisibility();
         els.saveStatus.textContent = "Прогрес зберігається на сервері";
+        if (labWasOpen(user.uid)) {
+          if (labOpen && state.hasLab) openLab();
+          else forgetLabOpen(user.uid);
+        }
       } catch (error) {
         if (isStale()) return;
         console.error("Не вдалося відкрити гру після входу:", error);
