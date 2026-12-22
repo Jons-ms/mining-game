@@ -1,0 +1,181 @@
+{
+  "_": "Coordinates of the lab pictures. building*, layers, racks, slots, lift and sprites are in native pixels of the PNG files; the screen shows them at scale 2. world.* is in screen pixels (already x2).",
+  "scale": 2,
+  "building": {
+    "w": 800,
+    "h": 870,
+    "frames": ["building-f1.png", "building-f2.png", "building-f3.png"],
+    "frameMs": 220
+  },
+  "layers": {
+    "mem": {
+      "x": 34,
+      "y": 617,
+      "w": 56,
+      "h": 6,
+      "frames": 3,
+      "file": "mem.png"
+    },
+    "multi": {
+      "x": 410,
+      "y": 531,
+      "w": 190,
+      "h": 134,
+      "frames": 3,
+      "file": "multi.png"
+    },
+    "store": {
+      "x": 600,
+      "y": 545,
+      "w": 169,
+      "h": 120,
+      "frames": 3,
+      "file": "store.png"
+    },
+    "fund": {
+      "x": 377,
+      "y": 665,
+      "w": 93,
+      "h": 150,
+      "frames": 3,
+      "file": "fund.png"
+    },
+    "meter": {
+      "x": 470,
+      "y": 665,
+      "w": 120,
+      "h": 143,
+      "frames": 3,
+      "file": "meter.png"
+    },
+    "vault": {
+      "x": 590,
+      "y": 665,
+      "w": 167,
+      "h": 125,
+      "frames": 3,
+      "file": "vault.png"
+    }
+  },
+  "rack": {
+    "file": "rack.png",
+    "w": 90,
+    "h": 86,
+    "servers": [
+      [649, 451],
+      [433, 451],
+      [187, 451]
+    ],
+    "slotX": [4, 46],
+    "slotY": [5, 30, 55]
+  },
+  "slots": {
+    "file": "slots.png",
+    "w": 40,
+    "h": 23,
+    "columns": ["empty", "cryp", "blue", "bitc", "worn"],
+    "rows": 3
+  },
+  "lamp": {
+    "file": "lamp.png",
+    "w": 12,
+    "h": 8,
+    "at": [
+      [720, 434],
+      [504, 434],
+      [258, 434]
+    ]
+  },
+  "lift": {
+    "shaft": "lift-shaft.png",
+    "cabin": "lift-cabin.png",
+    "cabinW": 23,
+    "cabinH": 70
+  },
+  "sprites": {
+    "file": "sprites.png",
+    "w": 300,
+    "h": 465,
+    "map": {
+      "lift": [0, 0, 40, 104],
+      "server": [41, 0, 96, 92],
+      "vault": [138, 0, 126, 92],
+      "meter": [0, 105, 76, 88],
+      "fund": [77, 105, 48, 86],
+      "multi": [126, 105, 89, 84],
+      "mem": [216, 105, 80, 82],
+      "store": [0, 194, 82, 82],
+      "power": [83, 194, 78, 81],
+      "cool": [162, 194, 80, 78],
+      "board": [0, 277, 78, 76],
+      "firm": [79, 277, 84, 74],
+      "table": [164, 277, 82, 69],
+      "card": [0, 354, 101, 54],
+      "pl": [102, 354, 41, 35],
+      "si": [144, 354, 33, 33],
+      "al": [178, 354, 49, 32],
+      "ch_cryp": [228, 354, 33, 32],
+      "ch_blue": [262, 354, 33, 32],
+      "ch_bitc": [0, 409, 33, 32],
+      "p_cool": [34, 409, 32, 32],
+      "p_chip": [67, 409, 33, 32],
+      "p_mem": [101, 409, 45, 29],
+      "p_board": [147, 409, 44, 28],
+      "p_firm": [192, 409, 36, 28],
+      "p_power": [229, 409, 40, 26],
+      "cu": [0, 442, 48, 23],
+      "bk0": [49, 442, 26, 22],
+      "bk1": [76, 442, 26, 22],
+      "bk2": [103, 442, 26, 22],
+      "bk3": [130, 442, 26, 22]
+    }
+  },
+  "world": {
+    "w": 1666,
+    "h": 1740,
+    "scrollW": 1606,
+    "liftX": 1508,
+    "liftW": 66,
+    "floorTop": {
+      "5": 160,
+      "4": 392,
+      "3": 624,
+      "2": 856,
+      "1": 1088,
+      "0": 1336
+    },
+    "field": [0, 856, 1508, 232],
+    "hotspots": {
+      "mem": [33, 1104, 182, 204],
+      "cool": [217, 1104, 182, 204],
+      "power": [401, 1104, 182, 204],
+      "board": [585, 1104, 182, 204],
+      "firm": [769, 1104, 182, 204],
+      "multi": [953, 1104, 182, 204],
+      "table": [1137, 1104, 182, 204],
+      "store": [1321, 1104, 182, 204],
+      "s1": [1290, 872, 196, 204],
+      "s2": [858, 872, 196, 204],
+      "s3": [366, 872, 196, 204],
+      "vault": [1191, 1352, 230, 232],
+      "fund": [805, 1352, 110, 232],
+      "meter": [1000, 1352, 160, 232]
+    },
+    "center": {
+      "mem": 124,
+      "cool": 308,
+      "power": 492,
+      "board": 676,
+      "firm": 860,
+      "multi": 1044,
+      "table": 1228,
+      "store": 1412,
+      "s1": 1388,
+      "s2": 956,
+      "s3": 464,
+      "vault": 1306,
+      "fund": 860,
+      "meter": 1080
+    }
+  }
+}
