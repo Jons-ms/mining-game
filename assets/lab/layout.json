@@ -67,12 +67,13 @@
     "w": 90,
     "h": 86,
     "rackTile": { "x": -8, "y": -8, "w": 106, "h": 94, "columns": ["rest", "step0", "step1", "step2", "step3"] },
+    "light": { "x": 530, "y": 0, "w": 15, "h": 15 },
     "slotTile": {
       "x": [-7, 35],
       "y": [-6, 19, 44],
       "w": 62,
       "h": 45,
-      "columns": ["shut", "empty", "worn", "cryp", "blue", "bitc", "cryp1", "blue1", "bitc1", "cryp2", "blue2", "bitc2", "cryp3", "blue3", "bitc3"]
+      "columns": ["shut", "empty", "worn", "cryp", "blue", "bitc", "cryp1", "blue1", "bitc1", "cryp2", "blue2", "bitc2", "cryp3", "blue3", "bitc3", "crypLight", "blueLight", "bitcLight", "sparks1", "sparks2", "sparks3"]
     }
   },
   "lamp": {
