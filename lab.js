@@ -54,8 +54,10 @@
   };
   const RACKS = [[649, 451], [433, 451], [187, 451]];
   // Every server has its own look, server-1.png ... server-3.png (drawn by docs/lab/mockups/servers/servers.py): the first row is the rack
-  // (at rest, then the 4 steps of its movement), the others are the slots: SLOT_KINDS, then the three coins in steps 1 to 3.
+  // (at rest, then the 4 steps of its movement, then the light that runs over it), the others are the slots: SLOT_KINDS, then
+  // the three coins in steps 1 to 3 and at their brightest, then the sparks of a worn card.
   const RACK_TILE = [106, 94], SLOT_TILE = [62, 45], SLOT_KINDS = ["shut", "", "worn", "cryp", "blue", "bitc"];
+  const SLOT_AT = [[5, 5, 25], [4, 12, 23], [4, 4, 25]]; // the first slot of every rack and the step down to the next
   const FRAMES = ["", "lab-f1", "lab-f2", "lab-f3"];
 
   // The camera: where floor `f` is, how far the picture is moved up for a cabin at `c`, and back.
@@ -170,21 +172,36 @@
     lab.servers.forEach((server, s) => {
       if (!server) return;
       const [x, y] = RACKS[s], [rackW, rackH] = RACK_TILE, [slotW, slotH] = SLOT_TILE;
-      const tile = (left, top, w, h, sheetX, sheetY) => box(left, top, w, h, `background:url(${ART}server-${s + 1}.png) ${-sheetX * 2}px ${-sheetY * 2}px/1860px 728px`);
+      const tile = (left, top, w, h, sheetX, sheetY, tone = "", style = "") => box(left, top, w, h, `background:url(${ART}server-${s + 1}.png) ${-sheetX * 2}px ${-sheetY * 2}px/2604px 728px${style}`, "", tone);
       const kinds = server.slots.map((id, slot) => {
         const card = id && lab.field[id];
         return slot >= server.columns * N.SLOTS_PER_COLUMN ? "shut" : !card ? "" : card.worn ? "worn" : card.chip;
       });
-      const rack = (step) => tile(0, 0, rackW, rackH, step * rackW, 0);
-      const slots = (list, step) => list.map((slot) => tile(1 + Math.floor(slot / 3) * 42, 2 + (slot % 3) * 25, slotW, slotH, (SLOT_KINDS.indexOf(kinds[slot]) + step * 3) * slotW, rackH + slot * slotH)).join("");
-      const all = kinds.map((_, slot) => slot), shining = all.filter((slot) => CHIP_IDS.includes(kinds[slot]));
+      const rack = (n) => tile(0, 0, rackW, rackH, n * rackW, 0);
+      // `column` of the sheet: what stands there; a coin has 3 more steps and its light, 3 columns on each; the sparks begin at 18.
+      const slots = (list, column) => list.map((slot) => tile(1 + Math.floor(slot / 3) * 42, 2 + (slot % 3) * 25, slotW, slotH, column(slot) * slotW, rackH + slot * slotH)).join("");
+      const step = (n) => (slot) => SLOT_KINDS.indexOf(kinds[slot]) + n * 3;
+      const all = kinds.map((_, slot) => slot), shining = all.filter((slot) => CHIP_IDS.includes(kinds[slot])), worn = all.filter((slot) => kinds[slot] === "worn");
+      const layer = (tone, content) => (content ? `<i class="${tone}">${content}</i>` : "");
       // The shining cards come last: their light falls on the slots around them.
-      let inner = rack(0) + slots(all.filter((slot) => !shining.includes(slot)), 0) + slots(shining, 0);
-      // During a debt nothing works, so nothing turns.
-      if (debt <= 0 && shining.length) inner += rack(1) + FRAMES.slice(1).map((tone, i) => `<i class="${tone}">${rack(i + 2)}${slots(shining, i + 1)}</i>`).join("");
+      let inner = rack(0) + slots(all.filter((slot) => !shining.includes(slot)), step(0)) + slots(shining, step(0));
       // The cabinet (server 2) has a lamp for each slot at the top.
-      if (s === 1) inner += all.filter((slot) => kinds[slot] === "worn" || shining.includes(slot)).map((slot) => box(81 + (slot % 3) * 4, 12 + Math.floor(slot / 3) * 3, 3, 2, `background:${kinds[slot] === "worn" ? GOLD : COINS[kinds[slot]][1]}`)).join("");
-      html += box(x - 8, y - 8, rackW, rackH, "", inner);
+      if (s === 1) inner += worn.concat(shining).map((slot) => box(81 + (slot % 3) * 4, 12 + Math.floor(slot / 3) * 3, 3, 2, `background:${kinds[slot] === "worn" ? GOLD : COINS[kinds[slot]][1]}`, "", kinds[slot] === "worn" && debt <= 0 ? "lab-alarm" : "")).join("");
+      // During a debt nothing works, so nothing moves.
+      if (debt <= 0) {
+        const light = (left, top, tone, style) => tile(left, top, 15, 15, 5 * rackW, 0, tone, style);
+        if (shining.length) {
+          // The fans turn; the cards breathe with light, every second one in its turn.
+          inner += rack(1) + FRAMES.slice(1).map((tone, i) => layer(tone, rack(i + 2) + slots(shining, step(i + 1)))).join("")
+            + layer("lab-glow", slots(shining.filter((_, i) => i % 2 === 0), step(4))) + layer("lab-glow late", slots(shining.filter((_, i) => i % 2), step(4)));
+          // The light of the server: along the shelves with working cards, behind the grille, around the neon tube.
+          if (s === 0) inner += [0, 1, 2].filter((shelf) => shining.some((slot) => slot % 3 === shelf)).map((shelf) => light(4, [27, 52, 78][shelf], "lab-run1", `;animation-delay:${-shelf * 1.3}s`)).join("");
+          else inner += s === 1 ? light(36, 7, "lab-run2") : light(3, 3, "lab-run3");
+        }
+        // Sparks under the wrench of a worn card.
+        inner += [1, 2, 3].map((n) => layer("lab-spark" + n, slots(worn, () => 17 + n))).join("");
+      }
+      html += box(x - 8, y - 8, rackW, rackH, `--d:${-s * 1.1}s`, inner);
     });
     if (debt > 0) {
       html += box(0, 432, 754, 109, "background:rgba(6,3,20,.7)");
@@ -392,9 +409,11 @@
     const card = spot ? spot.card : (c.cards || []).find((item) => item.id === id);
     if (!card) return { title: "Карта", sub: "", back: true, body: main(none("Цієї карти вже немає.")) };
     const repair = id === inRepair(c.lab);
+    // The fans of a card that mines turn here too (card-fans.png: 3 more places of the blades).
+    const fans = spot && !card.worn && live(c.lab, c.now).debt <= 0 ? FRAMES.slice(1).map((tone, i) => `<i class="${tone}" style="background:url(${ART}card-fans.png) ${-i * 202}px 0/606px 108px"></i>`).join("") : "";
     const bars = MACHINES.map((type, i) => `<div><span>${PARTS[type][0]}</span><i><u style="width:${card.parts[i] / 4}%;background:${PARTS[type][2]}"></u></i><b>${percent(card.parts[i])}</b></div>`).join("");
     return { title: "Карта " + CHIP_NAMES[card.chip], sub: spot ? "Стоїть на сервері " + (spot.server + 1) : repair ? "У ремонті на мультистанку" : "Лежить на складі", back: true,
-      body: main(`<div class="lab-face ${card.worn ? "worn" : ""}" style="--c:${COINS[card.chip][1]}">${sprite("card", 2)}<span>Рейтинг<b>${num(card.rating, 1)} %</b></span></div>`, cardCells(card), `<div class="lab-bars">${bars}</div>`,
+      body: main(`<div class="lab-face ${card.worn ? "worn" : ""}" style="--c:${COINS[card.chip][1]}"><div class="lab-fans">${sprite("card", 2)}${fans}</div><span>Рейтинг<b>${num(card.rating, 1)} %</b></span></div>`, cardCells(card), `<div class="lab-bars">${bars}</div>`,
         card.worn && !repair ? warn("Карта зупинилась: плата зношена. Після ремонту рейтинг не зміниться.") + button("Відремонтувати", "fix", { arg: id, wait: c.wait }) : card.throttled ? throttle(card.parts[0], card.parts[1]) : "",
         spot ? button("Зняти на склад", "remove", { arg: `${spot.server}:${spot.slot}`, kind: "sec", wait: c.wait }) : repair || card.worn ? "" : button("Поставити на сервер", "hand", { arg: id })) };
   }
@@ -1074,9 +1093,24 @@
       go(SERVERS[Math.max(0, free)], { hand: id });
     }
     async function install(slot, cardId) {
-      if (!(await send("install", { server: SERVERS.indexOf(ui.sel), slot, cardId }))) return askCards();
+      const server = SERVERS.indexOf(ui.sel);
+      if (!(await send("install", { server, slot, cardId }))) return askCards();
       if (cards) cards = cards.filter((card) => card.id !== cardId);
       set({ step: null, slot: null, hand: null });
+      flashSlot(server, slot);
+    }
+
+    // The card has just been put in: its slot lights up in the colour of the coin, a bright line goes down over it.
+    function flashSlot(server, slot) {
+      const card = lab.field[lab.servers[server].slots[slot]];
+      if (calm() || !card) return;
+      const [x, y] = RACKS[server], [left, top, step] = SLOT_AT[server], flash = document.createElement("div");
+      flash.className = "lab-flash";
+      flash.style.cssText = `left:${(x + left + Math.floor(slot / 3) * 42) * 2}px;top:${(y + top + (slot % 3) * step) * 2}px;--c:${COINS[card.chip][1]}`;
+      flash.innerHTML = "<i></i>";
+      el.world.append(flash);
+      play(flash.firstChild, [{ transform: "none" }, { transform: "translateY(40px)" }], { duration: 480, easing: "steps(20, end)" });
+      flash.animate([{ opacity: 1 }, { opacity: 0.75, offset: 0.25 }, { opacity: 0 }], { duration: 720, easing: "steps(8, end)", fill: "both" }).onfinish = () => flash.remove();
     }
     // To the multi-machine with this card already chosen; a card on a server goes to the storage first.
     async function fix(id) {
@@ -1368,7 +1402,7 @@
       image.onload = image.onerror = resolve;
       image.src = ART + name + ".png";
     })));
-    const buildingPictures = () => pictures(["building", "building-f1", "building-f2", "building-f3", "lift-shaft", "lift-cabin", "sprites", "server-1", "server-2", "server-3"]);
+    const buildingPictures = () => pictures(["building", "building-f1", "building-f2", "building-f3", "lift-shaft", "lift-cabin", "sprites", "server-1", "server-2", "server-3", "card-fans"]);
 
     // The usual visit: the lit building at night, then the flight into the lift. The server is asked meanwhile.
     async function enter() {

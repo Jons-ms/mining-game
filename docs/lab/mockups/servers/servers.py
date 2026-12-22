@@ -1,12 +1,14 @@
 """Draws the three servers of the laboratory: assets/lab/server-1.png ... server-3.png and the server in sprites.png,
-and puts the card on the multi-machine (multi.png and sprites.png).
+puts the card on the multi-machine (multi.png and sprites.png) and turns the fans of the big card (card-fans.png).
 
 Run from anywhere: python3 docs/lab/mockups/servers/servers.py (needs Pillow). It reads building.png and never changes it.
 
 A sheet, in native pixels (the game shows them at x2):
-  the first 94 rows: the rack, 5 tiles of 106 x 94 - at rest, then the 4 steps of the movement (only what moves);
-  then 6 rows of 45, one for each slot, 15 tiles of 62 x 45: closed, empty, worn, CRYP, Blue, Bitc (step 0),
-  then CRYP, Blue, Bitc of steps 1, 2 and 3 (only what moves).
+  the first 94 rows: the rack, 5 tiles of 106 x 94 - at rest, then the 4 steps of the movement (only what moves) - and the light
+  that runs over this server, 15 x 15;
+  then 6 rows of 45, one for each slot, 21 tiles of 62 x 45: closed, empty, worn, CRYP, Blue, Bitc (step 0),
+  CRYP, Blue, Bitc of steps 1, 2 and 3 (only what moves), CRYP, Blue, Bitc at their brightest (only the light),
+  the sparks of a worn card in 3 steps.
 """
 import math
 import os
@@ -17,7 +19,7 @@ ART = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..',
 W, H, PAD = 90, 86, 16              # a rack and the free space around it while drawing
 RACK_M, SLOT_M = 8, 10              # the glow around a rack (left, right, top) and around a slot
 SLOT_W, SLOT_H = 42 + 2 * SLOT_M, 25 + 2 * SLOT_M
-STEPS = 4
+STEPS, COLUMNS, RUN = 4, 21, 15
 RACKS = ((649, 451), (433, 451), (187, 451))
 COIN = {  # main, light, dark, deep
     'cryp': ('#FF4FA8', '#FFB3DA', '#B8237A', '#4A1048'),
@@ -380,7 +382,46 @@ def bare_wall(building):
     return out
 
 
-def sheet(draw, wall, at):
+SPARKS = (  # x, y from the head of the wrench, colour
+    ((0, -1, '#FFFFFF'), (-1, 0, '#FFF6C8'), (1, -2, '#FFF6C8'), (0, 0, '#FFFFFF')),
+    ((-3, -3, '#FFF6C8'), (0, -5, '#FBBF24'), (3, -3, '#FFF6C8'), (-5, 0, '#FBBF24'), (-2, 1, '#FFFFFF')),
+    ((-6, -4, '#FBBF24'), (-1, -7, '#FF8A3D'), (5, -3, '#FBBF24'), (-7, 2, '#FF8A3D'), (-3, 4, '#FBBF24')),
+)
+HEADS = {'open_frame': (36, 13, 25), 'cabinet': (35, 20, 23), 'glass': (36, 15, 25)}  # the head of the wrench in slot 1, the step down
+
+
+def light_tile(glow, power):
+    """Only light: the brighter, the less transparent."""
+    out = Image.new('RGBA', glow.size)
+    for y in range(glow.height):
+        for x in range(glow.width):
+            light = glow.getpixel((x, y))
+            if max(light) > 2:
+                out.putpixel((x, y), tuple(round(v * 255 / max(light)) for v in light) + (min(255, round(max(light) * power)),))
+    return out
+
+
+def runner(n):
+    """The light that runs along a shelf (server 1), behind the grille (server 2), in the neon tube (server 3)."""
+    g = Pic()
+    if n == 0:
+        g.r(5, 7, 5, 1, '#7DEBFF', lit=.9)
+        g.r(7, 7, 3, 1, '#FFFFFF', lit=.9)
+    elif n == 1:
+        g.r(6, 5, 2, 5, '#4AF0C0', lit=.8)
+        g.r(6, 6, 2, 2, '#D6FFF2', lit=.8)
+    else:
+        for x, y in ((7, 6), (6, 7), (8, 7), (7, 8)):
+            g.p(x, y, '#F4E4FF', lit=1)
+        g.p(7, 7, '#FFFFFF', lit=1)
+    box = (PAD, PAD, PAD + RUN, PAD + RUN)
+    out = light_tile(fade(g.li.filter(ImageFilter.GaussianBlur(2)), box), 1.8)
+    out.alpha_composite(g.im)
+    return out.crop(box)
+
+
+def sheet(n, wall):
+    draw, at = (open_frame, cabinet, glass)[n], RACKS[n]
     behind = wall.crop((at[0] - PAD, at[1] - PAD, at[0] + W + PAD, at[1] + H + PAD))
     rack_box = (PAD - RACK_M, PAD - RACK_M, PAD + W + RACK_M, PAD + H)
     rw, rh = rack_box[2] - rack_box[0], rack_box[3] - rack_box[1]
@@ -405,12 +446,13 @@ def sheet(draw, wall, at):
             tiles.append(tile.crop(box))
         return tiles
 
-    out = Image.new('RGBA', (15 * SLOT_W, rh + 6 * SLOT_H))
+    out = Image.new('RGBA', (COLUMNS * SLOT_W, rh + 6 * SLOT_H))
     none = [None] * 6
     rest = shown(none)
     out.paste(rest[1].crop(rack_box), (0, 0))
     for i, tile in enumerate(moving([shown(none, f, True) for f in range(STEPS)], [rest], rack_box)):
         out.paste(tile, ((i + 1) * rw, 0))
+    out.paste(runner(n), (5 * rw, 0))
     for slot in range(6):
         x, y = PAD + 3 + slot // 3 * 42 - SLOT_M, PAD + 4 + slot % 3 * 25 - SLOT_M
         box, top = (x, y, x + SLOT_W, y + SLOT_H), rh + slot * SLOT_H
@@ -431,12 +473,28 @@ def sheet(draw, wall, at):
             out.paste(tile.crop(box), (column * SLOT_W, top))
             for f, part in enumerate(moving(steps, [], box)[1:]):
                 out.paste(part, ((column + (f + 1) * 3) * SLOT_W, top))
+            if kind in CHIPS:  # the card at its brightest: a wider glow, and everything that shines is nearly white
+                bright = light_tile(glow, 2.6)
+                shining = draw(state, 0, False).li
+                for j in range(y, y + SLOT_H):
+                    for i in range(x, x + SLOT_W):
+                        if max(shining.getpixel((i, j))) > 95 and drawing.getpixel((i, j)) != rest[0].getpixel((i, j)):
+                            bright.putpixel((i, j), rgb(mix('#%02X%02X%02X' % picture.getpixel((i, j)), '#FFFFFF', .45)) + (255,))
+                out.paste(bright.crop(box), ((column + 12) * SLOT_W, top))
+        head = HEADS[draw.__name__]
+        for f, sparks in enumerate(SPARKS):
+            g = Pic()
+            for i, j, c in sparks:
+                g.p(head[0] + slot // 3 * 42 + i, head[1] + slot % 3 * head[2] + j, c, lit=.8)
+            tile = light_tile(fade(g.li.filter(ImageFilter.GaussianBlur(1.6)), box), 2)
+            tile.alpha_composite(g.im)
+            out.paste(tile.crop(box), ((18 + f) * SLOT_W, top))
     return out
 
 
 def save(n):
     wall = bare_wall(Image.open(ART + 'building.png').convert('RGB'))
-    sheet((open_frame, cabinet, glass)[n], wall, RACKS[n]).save(f'{ART}server-{n + 1}.png', optimize=True)
+    sheet(n, wall).save(f'{ART}server-{n + 1}.png', optimize=True)
 
 
 def save_book():
@@ -505,8 +563,30 @@ def save_multi():
     sprites.save(ART + 'sprites.png', optimize=True)
 
 
+def save_fans():
+    """The big card of the panels (101 x 54 at (0, 354) of sprites.png): its blades in 3 more places, only what moves."""
+    card = Image.open(ART + 'sprites.png').convert('RGBA').crop((0, 354, 101, 408))
+    blade, back = rgb('#DBCAFF') + (255,), rgb('#201750') + (255,)
+    out = Image.new('RGBA', (3 * card.width, card.height))
+    for f in (1, 2, 3):
+        turn = 2 * math.pi / 7 * f / STEPS
+        for cx, cy in ((31, 25), (73, 25)):
+            for y in range(-11, 12):
+                for x in range(-11, 12):
+                    if not 3.7 < math.hypot(x, y) < 11.3 or card.getpixel((cx + x, cy + y)) not in (blade, back):
+                        continue
+                    hits = 0
+                    for i in range(25):  # where this piece of a pixel was before the turn
+                        px, py = x + (i % 5 - 2) / 5, y + (i // 5 - 2) / 5
+                        was = (round(px * math.cos(turn) + py * math.sin(turn)), round(py * math.cos(turn) - px * math.sin(turn)))
+                        hits += card.getpixel((cx + was[0], cy + was[1])) == blade
+                    out.putpixel(((f - 1) * card.width + cx + x, cy + y), blade if hits > 12 else back)
+    out.save(ART + 'card-fans.png', optimize=True)
+
+
 if __name__ == '__main__':
     with Pool(3) as pool:
         pool.map(save, range(3))
     save_book()
     save_multi()
+    save_fans()

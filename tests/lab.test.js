@@ -60,24 +60,36 @@ test('an empty laboratory shows no layers; what the player has lights up', () =>
 test('every server has its own look; only cards that mine turn', () => {
   const field = [card('a'), card('b', { chip: 'bitc' }), card('w', { worn: true })];
   const value = (change = () => {}) => publicLab((stored) => { stored.servers[1] = { columns: 2, slots: Array(6).fill(null) }; stored.servers[2] = { columns: 1, slots: Array(6).fill(null) }; change(stored); }, field);
-  // The pictures of the slots on a sheet: [server, kind, step], the rack itself (the first 94 rows) left out.
+  // The pictures of the slots on a sheet: [server, kind, step], the rack itself (the first 94 rows) left out. Step 4: the light of a card.
   const kinds = ['shut', '', 'worn', 'cryp', 'blue', 'bitc'];
   const slots = (html) => [...html.matchAll(/server-(\d)\.png\) (-?\d+)px (-?\d+)px/g)].filter((found) => -found[3] >= 188)
-    .map(([, server, x]) => { const column = -x / 124; return [Number(server), kinds[column < 6 ? column : 3 + column % 3], column < 6 ? 0 : column / 3 - 1 | 0]; });
+    .map(([, server, x]) => { const column = -x / 124; return column > 17 ? [Number(server), 'sparks', column - 17] : [Number(server), kinds[column < 6 ? column : 3 + column % 3], column < 6 ? 0 : column / 3 - 1 | 0]; });
   const still = (list, server) => list.filter((item) => item[0] === server && item[2] === 0).map((item) => item[1]);
   const shown = slots(lab.art(context(value())));
   assert.deepEqual(still(shown, 1), ['worn', 'shut', 'shut', 'shut', 'cryp', 'bitc']);
   assert.deepEqual(still(shown, 2), ['', '', '', '', '', '']);
   assert.deepEqual(still(shown, 3), ['', '', '', 'shut', 'shut', 'shut']);
-  assert.deepEqual(shown.filter((item) => item[2] > 0), [1, 2, 3].flatMap((step) => [[1, 'cryp', step], [1, 'bitc', step]]));
+  assert.deepEqual(shown.filter((item) => item[2] > 0), [1, 2, 3, 4].flatMap((step) => [[1, 'cryp', step], [1, 'bitc', step]]).concat([1, 2, 3].map((step) => [1, 'sparks', step])));
+  // The light of a server runs only over the shelves with cards that mine.
+  assert.deepEqual([(lab.art(context(value())).match(/lab-run1/g) || []).length, /lab-run[23]/.test(lab.art(context(value())))], [2, false]);
   const debt = slots(lab.art(context(value((stored) => { stored.electricity.debt = 100; }))));
   assert.equal(debt.filter((item) => item[2] > 0).length, 0, 'nothing turns during a debt');
   assert.equal(debt.length, 18);
+  // The lamp of a worn card in the cabinet blinks, but not during a debt.
+  const lamps = (sum) => (lab.art(context(value((stored) => { stored.servers[1].slots[0] = 'w'; stored.servers[0].slots[2] = null; stored.electricity.debt = sum; }))).match(/class="lab-alarm"[^>]*width:6px;height:4px/g) || []).length;
+  assert.deepEqual([lamps(0), lamps(100)], [1, 0]);
   // The sheets hold everything lab.js asks for.
   for (const n of [1, 2, 3]) {
     const png = fs.readFileSync(path.join(root, `assets/lab/server-${n}.png`));
-    assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [930, 364]);
+    assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [1302, 364]);
   }
+});
+
+test('the panel of a card: its fans turn only while it mines', () => {
+  const view = (item, change) => lab.panel(context(publicLab(change, [item]), { sel: 's1', step: 'card', view: 'a' }));
+  assert.equal((view(card('a')).match(/card-fans\.png/g) || []).length, 3);
+  assert.doesNotMatch(view(card('a', { worn: true })), /card-fans/);
+  assert.doesNotMatch(view(card('a'), (stored) => { stored.electricity.debt = 100; }), /card-fans/);
 });
 
 test('between two answers the wallets, the meter and the bills move like on the server', () => {
