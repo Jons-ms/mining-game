@@ -746,7 +746,6 @@
         node.setAttribute("aria-pressed", String(ui.floor === floor));
       });
       el.cabinButton.setAttribute("aria-label", `Ліфт, зараз: ${FLOORS[ui.floor]}. Тягни вгору або вниз`);
-      patch(el.ride, ui.ride === null ? "" : `<span class="lab-ride ${WORLD.lift - camera.x < 170 ? "right" : ""}">${FLOORS[ui.ride]}</span>`);
       patch(el.icon, bookIcon(c));
       patch(el.made, made ? madeScreen(made) : "");
       patch(el.low, ui.sel || size().width >= WIDE ? "" : minimap(c)); // a wide screen shows the floor whole
@@ -1149,14 +1148,14 @@
       node.setAttribute("aria-label", "Лабораторія");
       node.innerHTML = `<div class="lab-col"><div class="lab-night" hidden></div><div class="lab away" hidden><div class="lab-view"><div class="lab-world"><div class="lab-art"></div><div class="lab-plates"></div>`
         + `<nav class="lab-shaft" aria-label="Ліфт"><img src="${ART}lift-shaft.png" alt="" draggable="false">${FLOORS.map((name, floor) => `<button type="button" class="${floor < 3 ? "dim" : ""}" data-do="floor" data-arg="${floor}" aria-label="Викликати ліфт: ${name.slice(4)}" style="top:${WORLD.tops[floor]}px"><span>${name[0]}</span></button>`).join("")}`
-        + `<div class="lab-cabin"><i></i><button type="button"><img src="${ART}lift-cabin.png" alt="" draggable="false"></button><div class="lab-ride-place"></div></div></nav></div>`
+        + `<div class="lab-cabin"><i></i><button type="button"><img src="${ART}lift-cabin.png" alt="" draggable="false"></button></div></nav></div>`
         + `<div class="lab-signs">${FLOORS.map((name, floor) => `<span style="top:${WORLD.tops[floor] - 20}px">${name}</span>`).join("")}</div></div>`
         + `<div class="lab-top"></div><button type="button" class="lab-exit" data-do="exit" aria-label="Вийти з лабораторії">${icon("back")}</button><h1 class="lab-title">ЛАБОРАТОРІЯ</h1><div class="lab-icon-place"></div>`
         + `<div class="lab-alerts"></div><div class="lab-low"></div><section class="lab-panel" hidden></section></div><div class="lab-made-place"></div><div class="lab-book-place"></div><div class="lab-toast" role="status"></div></div><div class="lab-veil" aria-hidden="true"></div>`;
       const find = (selector) => node.querySelector(selector);
       el = {
         root: node, col: find(".lab-col"), night: find(".lab-night"), lab: find(".lab"), view: find(".lab-view"), world: find(".lab-world"), art: find(".lab-art"),
-        plates: find(".lab-plates"), floors: [...node.querySelectorAll(".lab-shaft > button")], cabin: find(".lab-cabin"), cabinButton: find(".lab-cabin button"), ride: find(".lab-ride-place"),
+        plates: find(".lab-plates"), floors: [...node.querySelectorAll(".lab-shaft > button")], cabin: find(".lab-cabin"), cabinButton: find(".lab-cabin button"),
         signs: find(".lab-signs"), icon: find(".lab-icon-place"), alerts: find(".lab-alerts"), low: find(".lab-low"), panel: find(".lab-panel"), made: find(".lab-made-place"), book: find(".lab-book-place"), toast: find(".lab-toast"), veil: find(".lab-veil")
       };
       node.addEventListener("click", onClick);

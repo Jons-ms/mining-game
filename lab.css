@@ -84,8 +84,6 @@
 .lab-cabin i { position: absolute; left: -62px; top: -60px; width: 170px; height: 260px; background: radial-gradient(closest-side, rgba(253, 230, 138, .55), rgba(253, 230, 138, .18) 55%, rgba(253, 230, 138, 0)); mix-blend-mode: screen; pointer-events: none; }
 .lab-cabin button { position: absolute; left: 0; top: 0; width: 46px; height: 140px; background: transparent; cursor: ns-resize; }
 .lab-cabin img { display: block; width: 46px; height: 140px; image-rendering: pixelated; pointer-events: none; }
-.lab-ride { position: absolute; right: 62px; top: 52px; padding: 5px 10px; background: #FDE68A; box-shadow: 4px 4px 0 #92400E; color: #3A1E08; font-size: 22px; font-weight: 600; line-height: 24px; white-space: nowrap; }
-.lab-ride.right { right: auto; left: 62px; }
 
 .lab-signs { position: absolute; left: 0; top: 0; transform-origin: 0 0; pointer-events: none; opacity: 0; transition: opacity .3s; }
 .lab-signs.on { opacity: 1; }
