@@ -457,10 +457,7 @@
         if (!PART_TYPES.some((type) => pilesOf(lab, type).length)) return { ...view, body: main(none("Тут лежатимуть чипи з Магазину й деталі, які ти забереш зі станків.", "big")) };
         const filters = ["all"].concat(PART_TYPES).map((type) => `<button type="button" data-do="filter" data-arg="${type}" aria-label="${type === "all" ? "Усі деталі" : PARTS[type][0]}" aria-pressed="${ui.filter === type}">${type === "all" ? "Усі" : sprite(PARTS[type][1])}</button>`).join("");
         const piles = (ui.filter === "all" ? PART_TYPES : [ui.filter]).flatMap((type) => pilesOf(lab, type));
-        // Keep the list as tall as the full one, so the panel does not jump when a filter hides rows.
-        const rows = PART_TYPES.reduce((sum, type) => sum + pilesOf(lab, type).length, 0);
-        const shelf = list("parts-" + ui.filter, piles.map((pile) => pileRow(pile))).replace('class="lab-list"', `class="lab-list" style="min-height:min(278px, ${rows * 52 + (rows - 1) * 6}px)"`);
-        return { ...view, body: main(`<div class="lab-filter" role="group" aria-label="Показати">${filters}</div>`, shelf) };
+        return { ...view, body: main(`<div class="lab-filter" role="group" aria-label="Показати">${filters}</div>`, list("parts-" + ui.filter, piles.map((pile) => pileRow(pile)))) };
       }
       if (ui.step === "card") return { ...cardView(c, ui.view), tabs: null };
       return { ...view, body: cardList(c, "view", none("Тут лежатимуть зібрані карти, які не стоять на сервері.", "big")) };
@@ -800,9 +797,30 @@
         el.panel.style.setProperty("--c", THINGS[ui.sel][3]);
         el.panel.setAttribute("aria-label", THINGS[ui.sel][0]);
         patch(el.panel, panel(c));
+        steady(c);
         if (opened && !calm()) el.panel.animate([{ transform: "translateY(100%)" }, { transform: "none" }], { duration: 320, easing: "cubic-bezier(.3,.7,.2,1)" });
       }
       place(animated);
+    }
+
+    // The storage keeps the height of its tallest tab (parts shown whole), so switching tabs or filters
+    // never moves the panel and the scene above it.
+    function steady(c) {
+      const tabs = c.ui.sel === "store" && !c.ui.step ? ["raw", "parts", "cards"] : [];
+      let tallest = 0;
+      if (tabs.length) {
+        const ghost = el.panel.cloneNode(false);
+        ghost.removeAttribute("aria-label");
+        ghost.setAttribute("aria-hidden", "true");
+        ghost.style.cssText += ";visibility:hidden;pointer-events:none;min-height:0";
+        el.panel.after(ghost);
+        for (const tab of tabs) {
+          ghost.innerHTML = panel({ ...c, ui: { ...c.ui, tab, filter: "all" } });
+          tallest = Math.max(tallest, ghost.offsetHeight);
+        }
+        ghost.remove();
+      }
+      el.panel.style.minHeight = tallest ? `min(${tallest}px, calc(100% - 84px - var(--safe-top)))` : "";
     }
 
     // The big card of the "ready" screen shrinks on a short screen, so that it never meets the rating.
@@ -891,10 +909,11 @@
       render(true, opened);
       needCards();
     }
-    // The cards of the storage are asked for by the first panel that shows them.
+    // The cards of the storage are asked for by the first panel that shows them. The storage asks on any tab:
+    // its height is that of its tallest tab, so the cards must be known before they are looked at.
     async function needCards() {
-      const { sel, tab, step } = ui;
-      if (cards || wait || !((sel === "store" && tab === "cards") || step === "choose" || sel === "multi" || ui.hand)) return;
+      const { sel, step } = ui;
+      if (cards || wait || !(sel === "store" || step === "choose" || sel === "multi" || ui.hand)) return;
       const data = await send("cards");
       if (data) { cards = data.result.cards; render(); }
     }
