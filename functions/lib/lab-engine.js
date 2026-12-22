@@ -460,6 +460,9 @@ function topUpPrice(amount, used) {
 
 const ACTION_TYPES = READ_ACTIONS.concat("buy", Object.keys(ACTIONS));
 const isRead = (type) => READ_ACTIONS.includes(type);
+// Actions that change the player's own balances (everything else stays inside the laboratory).
+const MONEY_ACTIONS = ["buy", "buyRaw", "buyChip", "upgrade", "buyMulti", "buyServer", "buyColumn", "topUp", "withdraw"];
+const isMoney = (type) => MONEY_ACTIONS.includes(type);
 
 function checkAction(action) {
   const type = action && action.type;
@@ -536,5 +539,5 @@ function publicLab(lab) {
 
 module.exports = {
   ACTION_TYPES, CURRENCIES, SETTLE_EVERY_MS, newLab, normalizeLab, normalizeCard, settleLab, settleDue, bitcRatePerHour, lightOwed,
-  topUpPrice, checkAction, isRead, applyLabAction, neededCardId, publicCard, publicLab
+  topUpPrice, checkAction, isRead, isMoney, applyLabAction, neededCardId, publicCard, publicLab
 };

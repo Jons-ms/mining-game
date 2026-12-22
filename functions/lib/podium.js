@@ -28,15 +28,17 @@ async function readDeposits(db) {
 }
 
 // One query for players, one for deposits, one read for the rates (three before market/rates exists), one write.
-async function buildPodiumSnapshot(db, FieldValue) {
+// `hidden`: accounts that never appear here (labConfig/access.hidden).
+async function buildPodiumSnapshot(db, FieldValue, { hidden = new Set() } = {}) {
   const [players, rates, held] = await Promise.all([
     db.collection("players").where("serverManaged", "==", true).get(),
     readPrices(db),
     readDeposits(db)
   ]);
-  const entries = engine.buildPodium(players.docs.map((doc) => ({ uid: doc.id, state: doc.data() })), rates, 10, held);
+  const shown = players.docs.filter((doc) => !hidden.has(doc.id));
+  const entries = engine.buildPodium(shown.map((doc) => ({ uid: doc.id, state: doc.data() })), rates, 10, held);
   await db.collection("podium").doc("current").set({
-    entries, rates, playerCount: players.size, updatedAt: FieldValue.serverTimestamp()
+    entries, rates, playerCount: shown.length, updatedAt: FieldValue.serverTimestamp()
   });
   return entries.length;
 }

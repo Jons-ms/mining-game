@@ -107,7 +107,9 @@ function newState(now = 0) {
     thirdUnlockedSlots: Array(THIRD_SLOT_COUNT).fill(false),
     lastMiningAt: now,
     recentOps: [],
-    electricity: newElectricity(now)
+    electricity: newElectricity(now),
+    hasLab: false, // owns a laboratory (labs/{uid}, lib/lab-engine.js)
+    seenAt: now // server time when the player was last in the game; moved only by lib/lab-service.js, enter()
   };
 }
 
@@ -194,7 +196,9 @@ function normalizeState(saved, now = 0) {
     thirdUnlockedSlots: Array.from({ length: THIRD_SLOT_COUNT }, (_, index) => Array.isArray(source.thirdUnlockedSlots) && source.thirdUnlockedSlots[index] === true),
     lastMiningAt: Number.isFinite(Number(source.lastMiningAt)) ? Number(source.lastMiningAt) : now,
     recentOps: Array.isArray(source.recentOps) ? source.recentOps.map(String).slice(-MAX_RECENT_OPS) : [],
-    electricity: normalizeElectricity(source.electricity, now)
+    electricity: normalizeElectricity(source.electricity, now),
+    hasLab: source.hasLab === true,
+    seenAt: finiteNonNegative(source.seenAt)
   };
 }
 
@@ -596,7 +600,8 @@ function applyAction(state, action, ctx) {
   const bitc = ctx.bitc && ctx.bitc.market ? { market: { ...ctx.bitc.market } } : null;
   const rateBefore = bitcRatePerHour(next);
   handler(next, action.payload || {}, { ...ctx, bitc });
-  const rateChange = bitcRatePerHour(next) - rateBefore;
+  // `ctx.hidden`: an account of labConfig/access.hidden (the owner's admin account) has no part in D.
+  const rateChange = ctx.hidden ? 0 : bitcRatePerHour(next) - rateBefore;
   if (Math.abs(rateChange) > 1e-9 && !bitc) throw new GameError("unavailable", "Курс Bitc ще не завантажився. Спробуй ще раз.");
   if (bitc) {
     if (Math.abs(rateChange) > 1e-9) bitc.market.rate = Math.max(0, bitc.market.rate + rateChange);

@@ -28,6 +28,8 @@ const market = require("./lib/market.js");
 const marketClock = require("./lib/market-clock.js");
 const bitcStore = require("./lib/bitc-store.js");
 const bitcMarket = require("./lib/bitc-market.js");
+const labService = require("./lib/lab-service.js");
+const labEngine = require("./lib/lab-engine.js");
 const { errorCode } = require("./lib/errors.js");
 
 // The Admin SDK is started on first use, never while this file is loaded. Loading must not touch credentials:
@@ -50,6 +52,9 @@ setGlobalOptions({ region: "europe-west1", maxInstances: 5, memory: "256MiB" });
 
 const PLAYERS = "players";
 const bitc = () => bitcStore.storeFor(getDb(), FieldValue);
+// The laboratory. Every handler that pays mining goes through labs().enter() (lib/lab-service.js): the time the player was
+// away must be settled in the laboratory before the player counts as being in the game again.
+const labs = () => labService.serviceFor(getDb(), FieldValue);
 // The Bitc rate for the browser ({ price, at }), or null if it cannot be read now. Never fails the caller's request.
 async function bitcRateForClient() {
   try {
@@ -148,6 +153,7 @@ exports.initPlayer = onCall(async (request) => {
     // The nickname chosen at registration (or the Google name) is only a wish: it is used while the player still has the
     // default name, and only if nobody else already has it (otherwise a number is added).
     const wished = cleanName((request.data && request.data.name) || (request.auth.token && request.auth.token.name));
+    const loaded = await labs().ready();
     const result = await getDb().runTransaction(async (transaction) => {
       const nowMs = Date.now();
       const snapshot = await transaction.get(ref);
@@ -155,14 +161,16 @@ exports.initPlayer = onCall(async (request) => {
       const needsUahCard = snapshot.exists && !(await transaction.get(uahCardRef(uid))).exists;
       let state;
       let dirty = false;
+      let entered = null;
       if (snapshot.exists && snapshot.data().serverManaged === true) {
         const existing = engine.normalizeState(snapshot.data(), nowMs);
         // Logging in is a return after an absence: the same rule as a heartbeat applies (at most 60 s of background
         // mining, never more than the real time away), and the mining clock restarts now, so the first heartbeat pays
         // exactly the time since login. No write when nothing changes (a very recent heartbeat, or no cards installed).
-        const beat = engine.applyHeartbeat(existing, nowMs);
+        entered = await labs().enter(transaction, uid, existing, nowMs, loaded, { check: true });
+        const beat = engine.applyHeartbeat(entered.state, nowMs);
         state = beat.state;
-        dirty = beat.changed;
+        dirty = beat.changed || entered.seen;
       } else {
         if (!snapshot.exists) {
           state = engine.newState(nowMs);
@@ -184,6 +192,7 @@ exports.initPlayer = onCall(async (request) => {
           dirty = true;
         }
       }
+      if (entered) entered.commit(transaction);
       if (dirty) transaction.set(ref, storedDoc(state), { merge: true });
       if (claimed) transaction.set(nameRef(claimed), { uid });
       return { state, needsUahCard };
@@ -191,7 +200,7 @@ exports.initPlayer = onCall(async (request) => {
     await notePlayerOnline(isLegacyClient(request));
     const bitcRate = await bitcRateForClient();
     return {
-      state: publicState(result.state), serverNow: Date.now(), ...(result.needsUahCard ? { needsUahCard: true } : {}),
+      state: publicState(result.state), serverNow: Date.now(), labOpen: await labs().isOpenFor(uid), ...(result.needsUahCard ? { needsUahCard: true } : {}),
       ...(bitcRate ? { bitcRate } : {})
     };
   } catch (error) {
@@ -204,20 +213,23 @@ exports.gameAction = onCall(async (request) => {
   const data = request.data || {};
   try {
     const ref = getDb().collection(PLAYERS).doc(uid);
+    const loaded = await labs().ready();
     const result = await getDb().runTransaction(async (transaction) => {
       const snapshot = await transaction.get(ref);
       if (!snapshot.exists || snapshot.data().serverManaged !== true) {
         throw new engine.GameError("failed-precondition", "Збереження ще не підключено до сервера. Перезавантаж гру.");
       }
       const nowMs = Date.now();
-      const state = engine.normalizeState(snapshot.data(), nowMs);
+      const entered = await labs().enter(transaction, uid, engine.normalizeState(snapshot.data(), nowMs), nowMs, loaded);
+      const { state } = entered;
       const action = { type: data.type, payload: data.payload, opId: data.opId };
       const sellsBitc = data.type === "sellCurrency" && data.payload && data.payload.currency === "bitc";
       const rates = data.type === "sellCurrency" && !sellsBitc ? await readRates(transaction) : {};
       // Bitc: the shared market is read only by a Bitc sale or a change of the cards on the third field, and written
-      // only when the action really changed it (N and S of a sale, D of the installed Bitc cards).
+      // only when the action really changed it (N and S of a sale, D of the installed Bitc cards). A return after an absence
+      // may have moved D too (cards of the laboratory broke down): then the action goes on with that market.
       const bitcSecret = engine.needsBitcMarket(state, action) ? await bitc().key() : null;
-      const bitcCtx = bitcSecret ? { market: await bitc().read((target) => transaction.get(target), nowMs, bitcSecret) } : null;
+      const bitcCtx = entered.market ? { market: entered.market } : bitcSecret ? { market: await bitc().read((target) => transaction.get(target), nowMs, bitcSecret) } : null;
       const hasUahCard = data.type === "buyExtraField" ? (await transaction.get(uahCardRef(uid))).exists : false;
       // A nickname must be unique: look at who holds the new name and the old one before anything is written.
       const renaming = data.type === "setPlayerName";
@@ -229,7 +241,7 @@ exports.gameAction = onCall(async (request) => {
         if (!isDefaultName(state.playerName)) oldHolder = await transaction.get(nameRef(state.playerName));
       }
       const oldName = state.playerName;
-      const applied = engine.applyAction(state, action, { nowMs, rates, hasUahCard, random: Math.random, bitc: bitcCtx });
+      const applied = engine.applyAction(state, action, { nowMs, rates, hasUahCard, random: Math.random, bitc: bitcCtx, hidden: Boolean(loaded.config && loaded.config.hidden.has(uid)) });
       if (renaming && !applied.duplicate) {
         if (newHolder && newHolder.exists && newHolder.data().uid !== uid) {
           throw new engine.GameError("already-exists", "Цей нікнейм уже зайнятий. Обери інший.");
@@ -239,8 +251,11 @@ exports.gameAction = onCall(async (request) => {
         }
         if (newHolder) transaction.set(nameRef(newName), { uid });
       }
-      if (!applied.duplicate) transaction.set(ref, storedDoc(applied.state));
-      if (!applied.duplicate && bitcCtx && bitcCtx.changed) bitc().write(transaction, bitcCtx.market);
+      if (!applied.duplicate) {
+        transaction.set(ref, storedDoc(applied.state));
+        entered.commit(transaction, null);
+        if (bitcCtx && (bitcCtx.changed || entered.market)) bitc().write(transaction, bitcCtx.market);
+      }
       return { ...applied, bitcRate: bitcCtx && !applied.duplicate ? { price: Number(bitcMarket.priceOf(bitcCtx.market).toFixed(2)), at: nowMs } : null };
     });
     return {
@@ -256,21 +271,27 @@ exports.heartbeat = onCall(async (request) => {
   const uid = requireUid(request);
   try {
     const ref = getDb().collection(PLAYERS).doc(uid);
+    const loaded = await labs().ready();
     const result = await getDb().runTransaction(async (transaction) => {
       const snapshot = await transaction.get(ref);
       if (!snapshot.exists || snapshot.data().serverManaged !== true) {
         throw new engine.GameError("failed-precondition", "Збереження ще не підключено до сервера.");
       }
       const nowMs = Date.now();
-      const state = engine.normalizeState(snapshot.data(), nowMs);
-      const beat = engine.applyHeartbeat(state, nowMs);
-      if (beat.changed) transaction.set(ref, storedDoc(beat.state));
-      return beat.state;
+      const entered = await labs().enter(transaction, uid, engine.normalizeState(snapshot.data(), nowMs), nowMs, loaded, { check: true });
+      const beat = engine.applyHeartbeat(entered.state, nowMs);
+      // An owner of a laboratory is marked as present even when the farm is empty.
+      if (beat.changed || entered.seen) transaction.set(ref, storedDoc(beat.state));
+      entered.commit(transaction);
+      return { state: beat.state, lab: entered.lab };
     });
     await notePlayerOnline(isLegacyClient(request));
-    // The heartbeat only reads the Bitc rate (cached); it never writes market/bitc.
+    // The heartbeat only reads the Bitc rate (cached). It writes market/bitc only when a card of the laboratory stopped.
     const bitcRate = await bitcRateForClient();
-    return { state: publicState(result), bankInboxAt: await readBankInbox(uid), serverNow: Date.now(), ...(bitcRate ? { bitcRate } : {}) };
+    return {
+      state: publicState(result.state), bankInboxAt: await readBankInbox(uid), serverNow: Date.now(),
+      ...(result.lab ? { lab: labEngine.publicLab(result.lab) } : {}), ...(bitcRate ? { bitcRate } : {})
+    };
   } catch (error) {
     throw wrap(error);
   }
@@ -301,16 +322,9 @@ exports.deleteAccount = onCall(async (request) => {
     const playerRef = db.collection(PLAYERS).doc(uid);
     const player = await playerRef.get();
     if (player.exists) {
-      // The player's Bitc leave S at the next hourly count; only D (their installed Bitc cards) changes now.
-      const rate = engine.bitcRatePerHour(engine.normalizeState(player.data(), Date.now()));
-      if (rate > 0) {
-        const secret = await bitc().key();
-        await db.runTransaction(async (transaction) => {
-          const market = await bitc().read((target) => transaction.get(target), Date.now(), secret);
-          market.rate = Math.max(0, market.rate - rate);
-          bitc().write(transaction, market);
-        });
-      }
+      // The player's Bitc leave S at the next hourly count; only D (their installed Bitc cards, on the farm and in the
+      // laboratory) changes now. The laboratory goes in the same transaction, its stored cards right after it.
+      await labs().remove(uid, engine.bitcRatePerHour(engine.normalizeState(player.data(), Date.now())));
     }
     const batch = db.batch();
     if (player.exists) {
@@ -359,6 +373,7 @@ exports.openBankAccount = onCall(async (request) => {
     // The Bitc card: its 20 Bitc leave the game (they leave S at the next hourly count).
     const accountRef = getDb().collection("bankAccounts").doc(bank.accountId(uid, currency));
     const playerRef = getDb().collection(PLAYERS).doc(uid);
+    const loaded = price ? await labs().ready() : null;
     for (let attempt = 1; attempt <= MAX_CARD_ATTEMPTS; attempt += 1) {
       const cardNumber = bank.generateCardNumber(currency);
       const cardRef = getDb().collection("cardNumbers").doc(cardNumber);
@@ -373,7 +388,8 @@ exports.openBankAccount = onCall(async (request) => {
           if (!player.exists || player.data().serverManaged !== true) {
             throw new engine.GameError("failed-precondition", "Збереження ще не підключено до сервера. Перезавантаж гру.");
           }
-          const state = engine.settleMining(engine.normalizeState(player.data(), nowMs), nowMs).state;
+          const entered = await labs().enter(transaction, uid, engine.normalizeState(player.data(), nowMs), nowMs, loaded);
+          const state = engine.settleMining(entered.state, nowMs).state;
           if (currency === "blue" && !state.hasExtraField) {
             throw new engine.GameError("failed-precondition", "Картка Blue відкривається після купівлі другого поля.");
           }
@@ -386,6 +402,7 @@ exports.openBankAccount = onCall(async (request) => {
           }
           state[price.balanceKey] = engine.roundCoin(state[price.balanceKey] - price.amount);
           transaction.set(playerRef, storedDoc(state));
+          entered.commit(transaction);
         }
         transaction.set(cardRef, { uid, currency, createdAt: FieldValue.serverTimestamp() });
         transaction.set(accountRef, { uid, currency, cardNumber, openedAt: FieldValue.serverTimestamp() });
@@ -452,6 +469,18 @@ exports.bankDeposit = onCall(async (request) => {
     else if (data.action === "claim") result = await service.claim(uid, data.id);
     else throw new HttpsError("invalid-argument", "Невідома дія.");
     const { state, ...rest } = result;
+    return { ...rest, ...(state ? { state: publicState(state) } : {}), serverNow: Date.now() };
+  } catch (error) {
+    throw wrap(error);
+  }
+});
+
+// The laboratory (lib/lab-service.js, rules in lib/lab-engine.js). One callable for every action of the browser:
+// { type, payload, opId } -> { lab, state?, result?, bitcRate?, serverNow }. Only for the accounts labConfig/access lets in.
+exports.labAction = onCall(async (request) => {
+  const uid = requireUid(request);
+  try {
+    const { state, ...rest } = await labs().action(uid, request.data || {});
     return { ...rest, ...(state ? { state: publicState(state) } : {}), serverNow: Date.now() };
   } catch (error) {
     throw wrap(error);
@@ -563,7 +592,8 @@ exports.marketClock = onSchedule(
 );
 
 // Hourly Podium snapshot (logic in lib/podium.js, shared with the migration script).
-const buildPodiumSnapshot = () => podium.buildPodiumSnapshot(getDb(), FieldValue);
+// Without labConfig/access the hidden accounts are unknown: the snapshot then waits for the next hour.
+const buildPodiumSnapshot = async () => podium.buildPodiumSnapshot(getDb(), FieldValue, { hidden: (await labs().access()).hidden });
 exports.buildPodiumSnapshot = buildPodiumSnapshot;
 
 // Crontab form: every hour at :00, except in the quiet hours 01:00–06:00 Kyiv time (the 00:00 snapshot stays until 07:00;
@@ -574,7 +604,7 @@ exports.buildPodiumSnapshot = buildPodiumSnapshot;
 // an hour, never in the quiet hours. A failure of one never stops the other.
 exports.hourlyPodium = onSchedule({ schedule: "0 0,7-23 * * *", timeZone: "Europe/Kyiv", retryCount: 0 }, async () => {
   try {
-    await bitc().recountHeld(Date.now());
+    await bitc().recountHeld(Date.now(), { hidden: (await labs().access()).hidden });
   } catch (error) {
     console.error("bitc S not counted:", errorCode(error) || error);
   }

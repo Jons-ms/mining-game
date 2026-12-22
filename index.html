@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#10131d">
   <title>Майнінг-гра</title>
-  <link rel="stylesheet" href="style.css?v=20261216-2">
+  <link rel="stylesheet" href="style.css?v=20261222-1">
   <script>
     // Diagnostics for login issues, including browser-native form validation.
     window.addEventListener("error", function (event) {
@@ -47,11 +47,12 @@
   <script src="market-chart.js?v=20261216-1" defer></script>
   <script src="bitc-chart.js?v=20261216-1" defer></script>
   <script src="electricity.js?v=20261212-5" defer></script>
+  <script src="lab-numbers.js?v=20261222-1" defer></script>
   <script src="bank.js?v=20261215-2" defer></script>
   <script src="bank-transfer.js?v=20261215-1" defer></script>
   <script src="bank-deposit.js?v=20261215-1" defer></script>
   <script src="bank-request.js?v=20261215-1" defer></script>
-  <script src="game.js?v=20261216-2" defer></script>
+  <script src="game.js?v=20261222-1" defer></script>
 </head>
 <body>
 
@@ -102,6 +103,11 @@
     </nav>
 
     <section class="page-section" id="page-farm">
+      <button class="lab-banner" id="labBanner" type="button" hidden>
+        <span class="lab-banner-art" aria-hidden="true"></span>
+        <span class="lab-banner-title" aria-hidden="true">ЛАБОРАТОРІЯ</span>
+        <span class="lab-banner-line" id="labBannerLine" aria-hidden="true"><b id="labBannerChip"></b><span id="labBannerGo">Відкрити →</span></span>
+      </button>
       <section class="panel farm-panel">
         <div class="section-heading">
           <div><h2>Ферма</h2></div>
