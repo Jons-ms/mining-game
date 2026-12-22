@@ -362,7 +362,7 @@
 .lab-book .shelf h1 { color: #FFFFFF; font-size: 34px; font-weight: 700; line-height: 36px; text-align: center; }
 .lab-book .shelf > div { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 .lab-book .spine { position: relative; display: flex; flex-direction: column; gap: 4px; background: transparent; color: #F1EEFF; font-size: 19px; line-height: 20px; text-align: center; }
-.lab-book .spine > img { display: block; width: 174px; margin: 0 auto; image-rendering: pixelated; filter: drop-shadow(0 6px 0 rgba(0, 0, 0, .35)); }
+.lab-book .spine > img { display: block; width: 174px; height: auto; margin: 0 auto; image-rendering: pixelated; filter: drop-shadow(0 6px 0 rgba(0, 0, 0, .35)); }
 .lab-book .spine > span { margin-top: 10px; text-wrap: balance; color: #D9D2F7; }
 .lab-book .spine > em { position: absolute; left: 50%; top: -14px; z-index: 1; transform: translateX(-50%); padding: 3px 10px; background: #FBBF24; box-shadow: 3px 3px 0 #92400E; color: #2A1503; font-size: 19px; font-style: normal; font-weight: 700; white-space: nowrap; }
 

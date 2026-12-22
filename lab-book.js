@@ -243,10 +243,10 @@
   const ART = "assets/lab/book-";
   const pageOf = (id) => GUIDE.findIndex((page) => page.id === id);
 
-  // The covers (docs/lab/book-covers): the closed book of the shelf, and the front for a short and a tall page.
-  const coverHtml = (book, art) => ["", "-tall"].map((size) => `<img class="front${size}" src="${art}${book}${size}.png" alt="${BOOKS[book].name}" draggable="false">`).join("");
-  function pageHtml(book, n, art = ART) {
-    if (n === 0) return coverHtml(book, art);
+  // The covers (drawn by docs/lab/book-covers/covers.py): the closed book of the shelf, and the front for a short and a tall page.
+  const coverHtml = (book) => ["", "-tall"].map((size) => `<img class="front${size}" src="${ART}${book}${size}.png" alt="${BOOKS[book].name}" draggable="false">`).join("");
+  function pageHtml(book, n) {
+    if (n === 0) return coverHtml(book);
     const { tone, section, title, body, more } = BOOKS[book].pages[n];
     const top = book === "start" ? `<span>${n}</span><button type="button" data-go="guide:${more}">У Довіднику: ${GUIDE[pageOf(more)].title} ›</button>` : `<span>${section || "Довідник"}</span><span>${n}</span>`;
     return `<div class="text ${tone} ${book}"><div class="top">${top}</div><h2>${title}</h2><div class="body">${body}</div></div>`;
@@ -255,13 +255,13 @@
   // ---- The shelf and the open book ----
   const arrow = (d) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
 
-  function open(place, { pages = {}, calm = false, art = ART, onTurn = () => {}, onHide = () => {}, onClose }) {
+  function open(place, { pages = {}, calm = false, onTurn = () => {}, onHide = () => {}, onClose }) {
     let book = null, n = 0, count = 0; // the open book, its page and the number of its leaves; no book: the shelf
     let leaves = [], darkness = [];
     let wide = false; // two pages at once
     let frame = 0, turning = false, drag = null, moved = false, closing = false;
     const fresh = !pages.start && !pages.guide;
-    const spine = (id) => `<button type="button" class="spine" data-go="${id}"><img src="${art}${id}-shelf.png" alt="${BOOKS[id].name}" draggable="false">${id === "start" && fresh ? '<em>Почни тут</em>' : ""}<span>${BOOKS[id].about}</span></button>`;
+    const spine = (id) => `<button type="button" class="spine" data-go="${id}"><img src="${ART}${id}-shelf.png" width="116" height="165" alt="${BOOKS[id].name}" draggable="false">${id === "start" && fresh ? '<em>Почни тут</em>' : ""}<span>${BOOKS[id].about}</span></button>`;
     place.innerHTML = `<div class="lab-book" role="dialog" aria-modal="true" aria-label="Посібник лаборанта"><i class="veil"></i><div class="hold"><div class="fly"><div class="shelf"><h1>Посібник лаборанта</h1><div>${spine("start")}${spine("guide")}</div></div>`
       + `<div class="zoom"><div class="bk" hidden><div class="tome"><i class="cover-back"></i><i class="cover-back left"></i><div class="stage"><div class="leaves"></div><i class="shade"></i><i class="more-below" aria-hidden="true">${arrow("M6 9l6 6 6-6")}</i><div class="rings" aria-hidden="true">${"<i></i>".repeat(9)}</div></div></div>`
       + `<button type="button" class="books" data-book="shelf">${arrow("M15 5l-7 7 7 7")}Книги</button><div class="nav"><button type="button" data-book="prev" aria-label="Попередня сторінка">${arrow("M15 5l-7 7 7 7")}</button><button type="button" data-go="guide:contents"></button><div class="progress"><span></span><i><u></u></i></div><button type="button" data-book="next" aria-label="Наступна сторінка">${arrow("M9 5l7 7-7 7")}</button></div></div></div>`
@@ -374,7 +374,7 @@
       const first = page === null && !pages[id];
       book = id;
       count = BOOKS[id].pages.length;
-      sheets.innerHTML = BOOKS[id].pages.map((_, i) => `<article class="${i ? (i % 2 ? "odd" : "even") : "first even"}">${pageHtml(id, i, art)}<i class="dark"></i></article>`).join("") + (count % 2 ? "" : `<article class="even blank">${picture(id === "start" ? "card" : "store")}<i class="dark"></i></article>`);
+      sheets.innerHTML = BOOKS[id].pages.map((_, i) => `<article class="${i ? (i % 2 ? "odd" : "even") : "first even"}">${pageHtml(id, i)}<i class="dark"></i></article>`).join("") + (count % 2 ? "" : `<article class="even blank">${picture(id === "start" ? "card" : "store")}<i class="dark"></i></article>`);
       leaves = [...sheets.children];
       darkness = leaves.map((leaf) => leaf.lastElementChild);
       leaves.forEach((leaf) => leaf.addEventListener("scroll", hint, { passive: true }));
@@ -466,6 +466,7 @@
     });
 
     fit();
+    Object.keys(BOOKS).forEach((id) => { new Image().src = `${ART}${id}${root.classList.contains("tall") ? "-tall" : ""}.png`; }); // ready before a book is opened
     watcher.observe(root);
     if (!calm) {
       veil.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 420, easing: "ease-out" });

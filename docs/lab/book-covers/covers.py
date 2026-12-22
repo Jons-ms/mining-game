@@ -1,5 +1,6 @@
-# Pixel covers for the two books: every variant is a pair. Logical pixels; the page shows them 1.5 and about 3.3 times bigger.
-import json, os, re, random, base64, io
+# Draws the covers of the two books of the laboratory guide into assets/lab: python3 docs/lab/book-covers/covers.py (needs Pillow).
+# Every pixel here is one pixel of the drawing; the game shows them 1.5 to 3.3 times bigger.
+import math, os, re, random
 from PIL import Image, ImageDraw, ImageFont
 D=os.path.dirname(os.path.abspath(__file__))+'/'; R=D+'../../../'; sheet=Image.open(R+'assets/lab/sprites.png').convert('RGBA')
 S={m[0]:list(map(int,m[1].split(','))) for m in re.findall(r'(\w+): \[([\d, ]+)\]',open(R+'lab-numbers.js').read().split('const SPRITES')[1].split('};')[0])}
@@ -7,14 +8,6 @@ def spr(n): x,y,w,h=S[n]; return sheet.crop((x,y,x+w,y+h))
 def hx(c): c=c.lstrip('#'); return tuple(int(c[i:i+2],16) for i in (0,2,4))
 def mix(a,b,t): a,b=hx(a) if isinstance(a,str) else a,hx(b) if isinstance(b,str) else b; return tuple(round(p+(q-p)*t) for p,q in zip(a,b))
 lum=lambda p:(.3*p[0]+.59*p[1]+.11*p[2])/255
-def duo(im,ramp,lo=.05,hi=.85):
-    im=im.copy(); px=im.load(); r=[hx(c) for c in ramp]
-    for y in range(im.height):
-        for x in range(im.width):
-            p=px[x,y]
-            if p[3]>90: t=max(0,min(.999,(lum(p)-lo)/(hi-lo))); px[x,y]=r[int(t*len(r))]+(255,)
-            else: px[x,y]=(0,0,0,0)
-    return im
 def edges(im,color,thr=.10):
     px=im.load(); out=Image.new('RGBA',(im.width+2,im.height+2)); o=out.load(); c=hx(color)+(255,)
     g=lambda x,y:px[x,y] if 0<=x<im.width and 0<=y<im.height else (0,0,0,0)
@@ -50,7 +43,6 @@ def finish(im,base,dark='#0d0a14'):
     for y in range(1,H-1): px[W-2,y]=mix(px[W-2,y][:3],'#000000',.22)+(255,)
     d.rectangle((0,0,W-1,H-1),outline=hx(dark)); [px.__setitem__(p,(0,0,0,0)) for p in((W-1,0),(W-1,H-1))]; return im
 CX=58
-def paste(im,s,cx,cy): im.alpha_composite(s,(int(cx-s.width/2),int(cy-s.height/2)))
 def glowtext(d,im,cx,y,t,c,g):
     for dx,dy in((-1,0),(1,0),(0,-1),(0,1)): text(d,cx+dx,y+dy,t,g)
     text(d,cx,y,t,c)
@@ -66,58 +58,53 @@ def halo(im,s,cx,cy,color,base):
     im.alpha_composite(s,(x0,y0))
 card=spr('card').rotate(90,expand=True); T={'start':'ЗНАЙОМСТВО','guide':'ДОВІДНИК'}
 mid=lambda H,a,b:(a+b)//2
+def robot(color):
+    """The repair robots as clean neon lines: the same 1 px outline, double frames, fans and connector as the card of the other book."""
+    W,H=76,100; on=set()
+    def put(draw, hollow=True):      # a shape hides what is behind it and leaves its own outline
+        m=Image.new('1',(W,H),0); draw(ImageDraw.Draw(m)); q=m.load(); inside={(x,y) for y in range(H) for x in range(W) if q[x,y]}
+        on.difference_update(inside)
+        on.update(p for p in inside if not hollow or any((p[0]+a,p[1]+b) not in inside for a,b in((1,0),(-1,0),(0,1),(0,-1))))
+    def both(f):
+        f(lambda x:x); f(lambda x:W-1-x)
+    rect=lambda x0,y0,x1,y1,hollow=True: put(lambda d:d.rectangle((min(x0,x1),y0,max(x0,x1),y1),fill=1),hollow)
+    disc=lambda x,y,r,hollow=True: put(lambda d:d.ellipse((x-r,y-r,x+r,y+r),fill=1),hollow)
+    def limb(a,b,r):
+        n=math.hypot(b[0]-a[0],b[1]-a[1]); dx,dy=(b[1]-a[1])/n*r,-(b[0]-a[0])/n*r
+        put(lambda d:d.polygon([(a[0]+dx,a[1]+dy),(b[0]+dx,b[1]+dy),(b[0]-dx,b[1]-dy),(a[0]-dx,a[1]-dy)],fill=1))
+    rect(36,18,39,52)                                                  # the pole and the screen
+    rect(23,0,52,20); rect(26,3,49,17); rect(29,7,40,8,False); rect(29,11,45,12,False)
+    rect(0,80,75,99); rect(3,83,72,96)                                 # the base with its stripes
+    for i in range(8): put(lambda d,i=i:d.polygon([(7+i*8,93),(10+i*8,93),(13+i*8,86),(10+i*8,86)],fill=1),False)
+    rect(19,74,56,80)
+    for x in range(22,54,3): rect(x,71,x+1,74,False)                   # the card on it
+    rect(14,47,61,71); rect(16,49,59,69)
+    for cx in(27,48):
+        disc(cx,59,9); disc(cx,59,7)
+        for k in range(6):
+            for s in range(0,11):
+                r=2.2+s*.42; a=k*math.pi/3+s*.085; on.add((round(cx+r*math.cos(a)),round(59+r*math.sin(a))))
+        disc(cx,59,1,False)
+    def arm(f):
+        X=lambda x:f(x); P=lambda x,y:(f(x),y)
+        limb(P(9,72),P(7,37),4); limb(P(7,36),P(24,27),4); limb(P(25,28),P(26,44),3); rect(X(21),42,X(31),47)
+        disc(X(25),27,4); disc(X(25),27,1,False); disc(X(7),36,6); disc(X(7),36,3); disc(X(7),36,1,False)
+        rect(X(1),73,X(17),80); disc(X(9),72,5); disc(X(9),72,2)
+    both(arm)
+    im=Image.new('RGBA',(W+2,H+2)); p=im.load()
+    for x,y in on:
+        if 0<=x<W and 0<=y<H: p[x+1,y+1]=tuple(int(color[i:i+2],16) for i in(1,3,5))+(255,)
+    return im
 def neon(k,H):
     base='#15141b'; c,g=(('#ff5fae','#7a1f50') if k=='start' else ('#ffc53d','#7a4c08')); im,d=frame(H,base,3,.08)
     for y in range(6,H-6,6):
         for x in range(16,W-6,6): d.point((x,y),fill=hx('#23222d'))
     d.rectangle((14,5,W-7,H-6),outline=mix(base,c,.32)); [d.rectangle((x,y,x+3,y+3),fill=hx(c)) for x in(13,W-9) for y in(4,H-8)]
-    s=edges(card if k=='start' else spr('mem'),c,.13); halo(im,s,CX,mid(H,34,H-16)+2,c,base); glowtext(d,im,CX,17,T[k],'#fff1f8' if k=='start' else '#fff6da',hx(g)); return finish(im,base)
-def passport(k,H):
-    base='#ead9b0'; ink='#2a211c'; c='#d8452a' if k=='start' else '#2f5fa8'; im,d=frame(H,base,5,.12); y0=int(H*.30); y1=H-26
-    d.rectangle((10,y0,W,y1),fill=hx(c)); d.rectangle((10,y0-3,W,y0-3),fill=hx(ink)); d.rectangle((10,y1+3,W,y1+3),fill=hx(ink))
-    text(d,CX,11,T[k],hx(ink)); d.line((22,22,94,22),fill=hx(ink)); text(d,CX,25,'№ 1' if k=='start' else '№ 2',hx(c))
-    r=[ink,mix(c,ink,.55),c,'#f0c7a0' if k=='start' else '#b9cbe6','#fff6df']; r=['#%02x%02x%02x'%v if isinstance(v,tuple) else v for v in r]
-    paste(im,duo(card if k=='start' else spr('mem'),r),CX,mid(H,y0,y1)); text(d,CX,H-18,'CRYP LAB',hx(ink)); return finish(im,base)
-def gold(k,H):
-    base='#8a1c24' if k=='start' else '#26201d'; g='#efbf55'; g2='#a8742a'; im,d=frame(H,base,7,.10)
-    d.rectangle((12,4,W-5,H-5),outline=hx(g)); d.line((14,H-8,W-7,H-8),fill=hx(g2)); d.line((14,7,W-7,7),fill=hx(g2))
-    for x,sx in((12,1),(W-5,-1)):
-        for y,sy in((4,1),(H-5,-1)):
-            for i in range(9): d.line((x,y+sy*i,x+sx*(8-i),y+sy*i),fill=hx(g if i%3 else g2))
-    s=duo(spr('ch_cryp' if k=='start' else 'ch_bitc').resize((66,64),0),['#3a1a10',g2,'#c8913a',g,'#ffe9ae']); cy=mid(H,40,H-20); paste(im,s,CX,cy)
-    text(d,CX+1,20,T[k],hx('#3a0d10' if k=='start' else '#000000')); text(d,CX,19,T[k],hx('#ffe08a')); d.line((26,32,90,32),fill=hx(g)); d.rectangle((56,31,60,33),fill=hx('#ffe08a')); return finish(im,base)
-def blueprint(k,H):
-    base='#1f5fbf' if k=='start' else '#173a73'; w='#eaf4ff'; im,d=frame(H,base,9,.03)
-    for x in range(10,W,5): d.line((x,0,x,H),fill=mix(base,'#ffffff',.10 if (x-10)%20 else .2))
-    for y in range(0,H,5): d.line((10,y,W,y),fill=mix(base,'#ffffff',.10 if y%20 else .2))
-    d.rectangle((15,6,W-8,H-7),outline=hx(w)); s=edges(card if k=='start' else spr('firm'),w,.13); s=s.crop(s.getbbox()); cy=mid(H,38,H-24); paste(im,s,CX,cy); hw,hh=s.width//2,s.height//2
-    dy=cy+hh+5; d.line((CX-hw,dy,CX+hw,dy),fill=hx('#9cc4f5')); [d.line((x,dy-2,x,dy+2),fill=hx('#9cc4f5')) for x in(CX-hw,CX+hw-1)]
-    d.rectangle((15,13,W-8,29),fill=hx(base),outline=hx(w)); text(d,CX,18,T[k],hx(w)); return finish(im,base)
-def hazard(k,H):
-    base='#f3b61f' if k=='start' else '#2b2a30'; dk='#1c1a1d'; ye='#f3b61f'; im,d=frame(H,base,11,.10)
-    for y0 in(0,H-15):
-        d.rectangle((10,y0,W,y0+14),fill=hx(ye if k=='start' else dk))
-        for i in range(-20,W+20,16): d.polygon([(i,y0+14),(i+8,y0+14),(i+22,y0),(i+14,y0)],fill=hx(dk if k=='start' else ye))
-        d.line((10,y0+(14 if y0==0 else 0),W,y0+(14 if y0==0 else 0)),fill=hx(dk if k=='start' else ye))
-    d.rectangle((14,22,W-7,38),fill=hx(dk if k=='start' else ye)); text(d,CX,27,T[k],hx(ye if k=='start' else dk))
-    s=duo(card if k=='start' else spr('multi'),[dk,'#4a3b1c','#8a6a1e','#d99a14','#fff0bf'] if k=='start' else ['#121114','#5a4614','#b98412',ye,'#fff0bf']); paste(im,s,CX+1,mid(H,40,H-16)); return finish(im,base)
-def board(k,H):
-    base='#0f6b47' if k=='start' else '#1b1f24'; tr=mix(base,'#ffffff',.16); g='#e9b949'; g2='#a87a24'; im,d=frame(H,base,13,.04); r=random.Random(21 if k=='start' else 8); cy=mid(H,34,H-14)
-    for i in range(15):         # tracks run from the chip to the edges
-        x=26+i*5
-        for s_ in(-1,1):
-            y=cy+s_*30; e=(39 if s_<0 else H-8); m=r.randrange(4,16); xx=x+(i-7)*r.choice((0,0,1)); d.line((x,y,x,y+s_*m),fill=tr); d.line((x,y+s_*m,xx,y+s_*(m+abs(xx-x))),fill=tr); y2=y+s_*(m+abs(xx-x)); ye_=y2+s_*r.randrange(4,max(5,abs(e-y2)+1)) if abs(e-y2)>4 else y2; ye_=max(39,min(H-8,ye_)); d.line((xx,y2,xx,ye_),fill=tr); d.rectangle((xx-1,ye_-1,xx+1,ye_+1),fill=hx(g2)); d.point((xx,ye_),fill=hx(base))
-    for y in range(12,H-10,8): d.rectangle((W-5,y,W-2,y+4),fill=hx(g)); d.line((W-5,y+4,W-2,y+4),fill=hx(g2))
-    chip=spr('ch_cryp' if k=='start' else 'ch_bitc').resize((66,64),0); q=duo(chip,['#0e0d12','#26242e','#6f5420',g,'#fff2c4']); paste(im,q,CX-2,cy)
-    for x,y in((16,8),(W-14,8),(16,H-9),(W-14,H-9)): d.ellipse((x-3,y-3,x+3,y+3),fill=hx(g),outline=hx(g2)); d.rectangle((x-1,y-1,x+1,y+1),fill=hx('#0d0a14'))
-    d.rectangle((14,17,W-9,30),fill=hx(base)); text(d,CX-1,20,T[k],hx('#f4fff0' if k=='start' else '#ffe08a')); return finish(im,base)
-V=[('neon','Чорний неон',neon,('#15141b','#ff5fae'),('#15141b','#ffc53d')),('passport','Технічний паспорт',passport,('#ead9b0','#d8452a'),('#ead9b0','#2f5fa8')),('gold','Червоний і чорний із золотом',gold,('#8a1c24','#efbf55'),('#26201d','#efbf55')),
-   ('blueprint','Креслення',blueprint,('#1f5fbf','#eaf4ff'),('#173a73','#eaf4ff')),('hazard','Жовта майстерня',hazard,('#f3b61f','#1c1a1d'),('#2b2a30','#f3b61f')),('board','Друкована плата',board,('#0f6b47','#e9b949'),('#1b1f24','#e9b949'))]
+    s=edges(card,c,.13) if k=='start' else robot(c); halo(im,s,CX,mid(H,34,H-16)+2,c,base); glowtext(d,im,CX,17,T[k],'#fff1f8' if k=='start' else '#fff6da',hx(g)); return finish(im,base)
 def shelf(front):       # the closed book with its pages
     h=front.height; im=Image.new('RGBA',(116,h+7)); d=ImageDraw.Draw(im); d.rectangle((3,4,115,h+6),fill=hx('#0d0a14')); b=front.getpixel((40,h-4))[:3]; d.rectangle((4,5,114,h+5),fill=mix(b,'#000000',.45))
     d.rectangle((9,3,111,h+3),fill=hx('#EFEBFA')); [d.line((x,3,x,h+3),fill=hx('#B9A9E4')) for x in(109,111)]; [d.line((9,y,111,y),fill=hx('#B9A9E4')) for y in(h+1,h+3)]; d.line((112,3,112,h+4),fill=hx('#0d0a14')); d.line((9,h+4,112,h+4),fill=hx('#0d0a14')); im.alpha_composite(front,(0,0)); return im
 if __name__=='__main__':
-    row=[]
-    for vid,name,fn,*_ in V:
-        for k in('start','guide'):
-            a,b=fn(k,158),fn(k,213); a.save(f'{D}{vid}-{k}.png',optimize=True); b.save(f'{D}{vid}-{k}-tall.png',optimize=True); s=shelf(a); s.save(f'{D}{vid}-{k}-shelf.png',optimize=True); row.append((s,b))
+    for k in('start','guide'):      # the front for a short and a tall page, and the closed book for the shelf
+        a,b=neon(k,158),neon(k,213)
+        for im,size in((a,''),(b,'-tall'),(shelf(a),'-shelf')): im.save(f'{R}assets/lab/book-{k}{size}.png',optimize=True)

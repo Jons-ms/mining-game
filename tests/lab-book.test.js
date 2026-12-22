@@ -1,6 +1,8 @@
 'use strict';
 /* The guide of the laboratory (lab-book.js): two books, and their numbers are the numbers of the game. */
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const test = require('node:test');
 const book = require('../lab-book.js');
 const N = require('../lab-numbers.js');
@@ -60,6 +62,15 @@ test('every picture of the books is on the sheet', () => {
       assert.ok(Object.values(N.SPRITES).some((sprite) => sprite.join() === [x, y, width, height].join()), `${name} ${n}`);
     }
   });
+});
+
+test('each book has its cover: closed on the shelf, short and tall', () => {
+  for (const [name, { cover }] of Object.entries(book.BOOKS)) {
+    const files = [...book.pageHtml(name, 0).matchAll(/src="([^"]+)"/g)].map(([, file]) => file);
+    assert.deepEqual(files, [`assets/lab/book-${name}.png`, `assets/lab/book-${name}-tall.png`]);
+    for (const file of [...files, `assets/lab/book-${name}-shelf.png`]) assert.ok(fs.existsSync(path.join(__dirname, '..', file)), file);
+    assert.equal(cover.length, 2, 'the colours of the binding');
+  }
 });
 
 test('the books never tell the formula of the sliders', () => {
