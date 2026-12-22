@@ -48,13 +48,36 @@ test('everything pressable stands where assets/lab/layout.json puts it', () => {
 
 test('an empty laboratory shows no layers; what the player has lights up', () => {
   const empty = lab.art(context(publicLab()));
-  for (const layer of ['mem', 'multi', 'store', 'fund', 'meter', 'vault', 'rack']) assert.ok(!empty.includes(`assets/lab/${layer}.png`), layer);
+  for (const layer of ['mem', 'multi', 'store', 'fund', 'meter', 'vault', 'server-2', 'server-3']) assert.ok(!empty.includes(`assets/lab/${layer}.png`), layer);
   const rich = publicLab((value) => {
     value.raw.cu = 1000; value.multi = { level: 1, job: null }; value.fund = 10; value.parts.mem = { 0: 1 }; value.vault.cryp = 1; value.servers[1] = { columns: 1, slots: Array(6).fill(null) };
   }, [card('a')]);
   const html = lab.art(context(rich));
-  for (const layer of ['mem', 'multi', 'store', 'fund', 'meter', 'vault', 'rack']) assert.ok(html.includes(`assets/lab/${layer}.png`), layer);
+  for (const layer of ['mem', 'multi', 'store', 'fund', 'meter', 'vault', 'server-1', 'server-2']) assert.ok(html.includes(`assets/lab/${layer}.png`), layer);
   assert.ok(lab.art(context(publicLab(), {}, { cards: [card('b')] })).includes('assets/lab/store.png'), 'only cards in the storage');
+});
+
+test('every server has its own look; only cards that mine turn', () => {
+  const field = [card('a'), card('b', { chip: 'bitc' }), card('w', { worn: true })];
+  const value = (change = () => {}) => publicLab((stored) => { stored.servers[1] = { columns: 2, slots: Array(6).fill(null) }; stored.servers[2] = { columns: 1, slots: Array(6).fill(null) }; change(stored); }, field);
+  // The pictures of the slots on a sheet: [server, kind, step], the rack itself (the first 94 rows) left out.
+  const kinds = ['shut', '', 'worn', 'cryp', 'blue', 'bitc'];
+  const slots = (html) => [...html.matchAll(/server-(\d)\.png\) (-?\d+)px (-?\d+)px/g)].filter((found) => -found[3] >= 188)
+    .map(([, server, x]) => { const column = -x / 124; return [Number(server), kinds[column < 6 ? column : 3 + column % 3], column < 6 ? 0 : column / 3 - 1 | 0]; });
+  const still = (list, server) => list.filter((item) => item[0] === server && item[2] === 0).map((item) => item[1]);
+  const shown = slots(lab.art(context(value())));
+  assert.deepEqual(still(shown, 1), ['worn', 'shut', 'shut', 'shut', 'cryp', 'bitc']);
+  assert.deepEqual(still(shown, 2), ['', '', '', '', '', '']);
+  assert.deepEqual(still(shown, 3), ['', '', '', 'shut', 'shut', 'shut']);
+  assert.deepEqual(shown.filter((item) => item[2] > 0), [1, 2, 3].flatMap((step) => [[1, 'cryp', step], [1, 'bitc', step]]));
+  const debt = slots(lab.art(context(value((stored) => { stored.electricity.debt = 100; }))));
+  assert.equal(debt.filter((item) => item[2] > 0).length, 0, 'nothing turns during a debt');
+  assert.equal(debt.length, 18);
+  // The sheets hold everything lab.js asks for.
+  for (const n of [1, 2, 3]) {
+    const png = fs.readFileSync(path.join(root, `assets/lab/server-${n}.png`));
+    assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [930, 364]);
+  }
 });
 
 test('between two answers the wallets, the meter and the bills move like on the server', () => {
