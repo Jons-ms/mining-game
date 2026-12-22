@@ -98,6 +98,7 @@
 .lab-map b { position: absolute; left: 0; top: 0; height: 28px; border: 2px solid #FFE4F1; background: rgba(255, 228, 241, .12); }
 
 /* The guide: the icon rocks and turns its pages until the player opens it for the first time. */
+.lab-rest { visibility: hidden; }
 .lab-book-icon { position: absolute; right: 14px; top: calc(13px + var(--safe-top)); width: 62px; height: 54px; background: #0C0822; box-shadow: inset 0 0 0 2px #FBBF24, 3px 3px 0 #92400E; }
 .lab-book-icon span { position: absolute; left: 5px; top: 5px; display: block; }
 .lab-book-icon .lab-p1, .lab-book-icon .lab-p2, .lab-book-icon .lab-p3 { opacity: 0; }
@@ -116,6 +117,15 @@
 @keyframes lab-page1 { 0% { opacity: 0; } 30% { opacity: 1; } 35% { opacity: 0; } 48% { opacity: 1; } 53%, 100% { opacity: 0; } }
 @keyframes lab-page2 { 0% { opacity: 0; } 35% { opacity: 1; } 40% { opacity: 0; } 53% { opacity: 1; } 58%, 100% { opacity: 0; } }
 @keyframes lab-page3 { 0% { opacity: 0; } 40% { opacity: 1; } 45% { opacity: 0; } 58% { opacity: 1; } 63%, 100% { opacity: 0; } }
+
+/* The debt under the title and the cards that have stopped. */
+.lab-root .lab-strip { position: absolute; left: 0; top: calc(80px + var(--safe-top)); display: flex; align-items: center; justify-content: space-between; width: 100%; height: 44px; padding: 0 16px; border-top: 2px solid #FF4860; border-bottom: 2px solid #FF4860; background: #4A0A22; color: #FFFFFF; font-size: 21px; font-weight: 600; }
+.lab-strip span:last-child { color: #FFC2CC; }
+.lab-note { position: absolute; left: 16px; right: 16px; bottom: calc(60px + var(--safe-bottom)); display: grid; grid-template-columns: minmax(0, 1fr) 44px; gap: 10px 12px; padding: 12px; background: #0C0822; border: 2px solid #FBBF24; box-shadow: 4px 4px 0 #92400E; }
+.lab-note b { display: block; font-size: 22px; font-weight: 600; line-height: 23px; }
+.lab-note p { color: #C9C0EE; font-size: 18px; line-height: 19px; }
+.lab-note > button:not(.lab-btn) { display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; background: #1A1442; box-shadow: inset 0 0 0 2px #FBBF24; }
+.lab-note .lab-btn { grid-column: 1 / 3; }
 
 /* ---- Panels ---- */
 .lab-panel { position: absolute; left: 0; bottom: 0; display: flex; flex-direction: column; gap: 14px; width: 100%; max-height: calc(100% - 84px - var(--safe-top)); padding: 16px 16px 0; background: #0C0822; border-top: 3px solid var(--c); box-shadow: 0 -10px 30px rgba(10, 7, 34, .8); }
@@ -281,6 +291,120 @@
 .lab-switch i::after { content: ""; position: absolute; left: 3px; top: 3px; width: 14px; height: 14px; background: #C9C0EE; }
 [aria-checked="true"] .lab-switch i { background: #14604E; }
 [aria-checked="true"] .lab-switch i::after { left: 21px; background: #4ADE80; }
+
+/* ---- The guide (lab-book.js): drawn for 390 x 844, `--k` is its scale and `--h` its height. ---- */
+.lab-book { position: absolute; inset: 0; z-index: 4; overflow: hidden; color: #211A4E; font-weight: 500; }
+.lab-book > .veil { position: absolute; inset: 0; background: #0B0724; }
+.lab-book .hold { position: absolute; left: 50%; top: 50%; width: 390px; height: var(--h); margin: calc(var(--h) / -2) 0 0 -195px; transform: scale(var(--k)); }
+.lab-book .bk { position: absolute; inset: 0; transform-origin: 344px 40px; }
+.lab-book .cover-back { position: absolute; left: 8px; top: 62px; width: 376px; height: calc(var(--h) - 126px); background: #2A1A5E; box-shadow: inset 0 0 0 2px #6B52B8, 5px 5px 0 #05030F; }
+.lab-book .edges { position: absolute; left: 20px; top: 70px; width: 358px; height: calc(var(--h) - 140px); background: repeating-linear-gradient(90deg, #EFEBFA 0 2px, #B9A9E4 2px 3px); }
+.lab-book .stage { position: absolute; left: 14px; top: 68px; width: 358px; height: calc(var(--h) - 138px); perspective: 1500px; touch-action: pan-y; cursor: grab; }
+.lab-book article { position: absolute; inset: 0; overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: none; background: #EFEBFA; transform-origin: 0 50%; backface-visibility: hidden; visibility: hidden; touch-action: pan-y; }
+.lab-book article.first { overflow: hidden; background: #2A1A5E url(assets/lab/book-cover.png) 0 0 / 100% 100%; image-rendering: pixelated; }
+.lab-book article .dark { position: fixed; inset: 0; background: linear-gradient(90deg, rgba(18, 13, 51, .55), #120D33); opacity: 0; pointer-events: none; }
+.lab-book .shade { position: absolute; inset: 0; z-index: 2; background: linear-gradient(90deg, rgba(18, 13, 51, .7), rgba(18, 13, 51, .15)); opacity: 0; pointer-events: none; }
+.lab-book .rings { position: absolute; left: -12px; top: 0; bottom: 0; z-index: 9; width: 40px; overflow: hidden; pointer-events: none; }
+.lab-book .rings i { display: block; position: relative; width: 34px; height: 12px; margin: 26px 0 70px; border: 3px solid #C9C4E8; border-bottom-color: #8E86BE; box-shadow: 0 2px 0 #120D33; }
+.lab-book .rings i + i { margin-top: 0; }
+.lab-book .rings i::after { content: ""; position: absolute; left: 24px; top: -4px; width: 12px; height: 14px; background: #120D33; }
+.lab-book .close { position: absolute; right: 12px; top: 10px; display: flex; align-items: center; justify-content: center; width: 46px; height: 44px; background: #1A1442; box-shadow: inset 0 0 0 2px #FF4FA8, 3px 3px 0 #B8237A; color: #FFE4F1; }
+.lab-book .close svg { stroke-width: 2.6; }
+.lab-book .nav { position: absolute; left: 12px; bottom: 6px; display: grid; grid-template-columns: 64px 1fr 64px; gap: 10px; width: 366px; }
+.lab-book .nav button { display: flex; align-items: center; justify-content: center; min-height: 50px; background: #1A1442; box-shadow: inset 0 0 0 2px #4B3A9A; color: #F1EEFF; font-size: 22px; font-weight: 600; line-height: 24px; }
+.lab-book .nav svg { width: 22px; height: 22px; stroke: currentColor; stroke-width: 3; }
+.lab-book .nav [data-book="prev"] { box-shadow: inset 0 0 0 2px #8B6CFF; }
+.lab-book .nav [data-book="next"] { background: #FF4FA8; box-shadow: none; color: #1A0514; }
+.lab-book .nav button:disabled { background: #1A1442; box-shadow: inset 0 0 0 2px #33297A; color: #6D5FA8; opacity: 1; }
+
+.lab-book .cover { position: absolute; left: 0; top: 0; width: 358px; height: 706px; transform: scale(var(--fit)); transform-origin: 193px 0; }
+.lab-book .cover h1 { position: absolute; left: 50px; top: 78px; width: 286px; color: #FFE4F1; font: 400 24px/40px "Press Start 2P", monospace; text-align: center; text-shadow: 3px 3px 0 #B8237A; }
+.lab-book .cover p { position: absolute; left: 50px; top: 494px; width: 286px; color: #F1EEFF; font-size: 25px; font-weight: 600; line-height: 28px; text-align: center; }
+.lab-book .cover .hint { top: 606px; color: #FFD98A; font-size: 21px; font-weight: 500; line-height: 24px; }
+.lab-book .text { padding: 18px 18px 16px 38px; }
+.lab-book .contents { padding-top: 24px; }
+.lab-book h2 { margin: 0 0 12px; color: #211A4E; font-size: 33px; font-weight: 700; line-height: 34px; }
+.lab-book .contents h2 { font-size: 36px; line-height: 38px; }
+.lab-book .contents button { background: transparent; display: flex; align-items: center; justify-content: space-between; width: 302px; min-height: 46px; padding: 0 4px; border-bottom: 2px solid #C6B7EC; color: #211A4E; font-size: 22px; font-weight: 600; line-height: 24px; text-align: left; }
+.lab-book .contents button span:last-child { color: #5A3FC0; }
+.lab-book .pink { --t: #B3206F; }
+.lab-book .brown { --t: #8A4B00; }
+.lab-book .violet { --t: #5A3FC0; }
+.lab-book .blue { --t: #0B6388; }
+.lab-book .green { --t: #1B6E4C; }
+.lab-book .top { display: flex; justify-content: space-between; margin-bottom: 9px; padding-bottom: 5px; border-bottom: 3px solid var(--t); color: var(--t); font-size: 19px; font-weight: 600; line-height: 20px; }
+.lab-book .body { display: flex; flex-direction: column; gap: 12px; }
+.lab-book .tight .body { gap: 11px; }
+.lab-book strong { font-weight: 700; }
+.lab-book .body p { color: #211A4E; font-size: 20px; line-height: 23px; }
+.lab-book .body .low { margin-top: 8px; }
+.lab-book .body .note { padding: 9px 12px; background: #DCD2F7; border: 2px solid var(--t); font-size: 19px; line-height: 21px; }
+.lab-book ul, .lab-book ol { display: flex; flex-direction: column; gap: 9px; margin: 0; padding: 0; list-style: none; }
+.lab-book ul li { display: grid; grid-template-columns: 12px 1fr; gap: 9px; font-size: 20px; line-height: 23px; }
+.lab-book ul li > i { width: 10px; height: 10px; margin-top: 7px; background: var(--t); }
+.lab-book .pic { display: block; flex: none; }
+.lab-book .badge { width: 26px; height: 26px; background: #211A4E; color: #FFFFFF; font-size: 22px; font-weight: 700; line-height: 26px; text-align: center; }
+.lab-book .view .badge { position: absolute; }
+/* Squared paper under the pictures. */
+.lab-book ol li, .lab-book .paper, .lab-book .view, .lab-book .chip, .lab-book .soon { border: 2px solid #211A4E; background: linear-gradient(rgba(90, 63, 192, .16) 1px, transparent 1px) 0 0 / 12px 12px, linear-gradient(90deg, rgba(90, 63, 192, .16) 1px, transparent 1px) 0 0 / 12px 12px, #D6CAF4; }
+.lab-book ol { gap: 8px; }
+.lab-book ol li { display: grid; grid-template-columns: 26px 88px 1fr; align-items: center; gap: 8px; min-height: 90px; padding: 5px 8px; font-size: 19px; line-height: 20px; }
+.lab-book ol li > span:nth-child(2) { display: flex; justify-content: center; }
+.lab-book .view { position: relative; width: 302px; overflow: hidden; box-shadow: 4px 4px 0 #BBA9EA; }
+.lab-book .view svg { position: absolute; left: 0; top: 0; width: 100%; height: 100%; fill: var(--t); stroke: #211A4E; stroke-width: 2; }
+.lab-book .lift { display: grid; grid-template-columns: 116px 1fr; align-items: start; gap: 14px; margin-bottom: 4px; }
+.lab-book .lift .paper { display: flex; align-items: center; justify-content: center; height: 318px; }
+.lab-book .lift li { grid-template-columns: 26px 1fr; align-items: start; gap: 8px; font-size: 19px; line-height: 20px; }
+.lab-book .lift .badge { background: #544A8C; font-size: 21px; }
+.lab-book .raw { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.lab-book .raw .paper { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 6px; height: 136px; padding: 8px; font-size: 20px; line-height: 20px; text-align: center; }
+.lab-book .chip { display: grid; grid-template-columns: 70px 1fr; align-items: center; gap: 10px; padding: 8px 10px; font-size: 20px; line-height: 21px; }
+.lab-book .chip strong { font-size: 23px; }
+.lab-book .chip small { font-size: 18px; line-height: 19px; }
+.lab-book .spots { display: flex; flex-direction: column; gap: 2px; font-size: 19px; line-height: 21px; }
+.lab-book .body .gives { color: var(--t); font-size: 23px; font-weight: 700; line-height: 25px; }
+.lab-book .scale { display: grid; grid-template-columns: 1fr 1fr; gap: 5px 16px; font-size: 19px; line-height: 20px; }
+.lab-book .scale > div { grid-column: 1 / 3; display: grid; grid-template-columns: repeat(10, 1fr); gap: 3px; }
+.lab-book .scale > span:last-child { text-align: right; }
+.lab-book .scale i { height: 14px; background: var(--t); opacity: .18; }
+.lab-book .scale i:nth-child(2) { opacity: .27; }
+.lab-book .scale i:nth-child(3) { opacity: .36; }
+.lab-book .scale i:nth-child(4) { opacity: .45; }
+.lab-book .scale i:nth-child(5) { opacity: .54; }
+.lab-book .scale i:nth-child(6) { opacity: .63; }
+.lab-book .scale i:nth-child(7) { opacity: .72; }
+.lab-book .scale i:nth-child(8) { opacity: .81; }
+.lab-book .scale i:nth-child(9) { opacity: .9; }
+.lab-book .scale i:nth-child(10) { opacity: .99; }
+.lab-book .sliders { display: flex; flex-direction: column; gap: 8px; padding: 12px; }
+.lab-book .sliders div { display: grid; grid-template-columns: 78px 1fr; align-items: center; gap: 10px; font-size: 19px; line-height: 20px; }
+.lab-book .sliders i { position: relative; height: 22px; background: linear-gradient(#211A4E, #211A4E) 0 8px / 100% 6px no-repeat; }
+.lab-book .sliders u { position: absolute; top: 0; width: 14px; height: 22px; border: 2px solid #211A4E; }
+.lab-book .six { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.lab-book .six div { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 3px; height: 58px; font-size: 18px; line-height: 18px; }
+.lab-book .bars { display: flex; flex-direction: column; gap: 6px; }
+.lab-book .bars div { display: grid; grid-template-columns: 100px 1fr 40px; align-items: center; gap: 8px; font-size: 19px; line-height: 20px; }
+.lab-book .bars i { height: 14px; background: #C6B7EC; }
+.lab-book .bars u { display: block; height: 14px; }
+.lab-book .bars span:last-child { text-align: right; }
+.lab-book .soon { display: grid; grid-template-columns: 40px 1fr; align-items: center; gap: 12px; min-height: 112px; padding: 8px 12px; font-size: 20px; line-height: 22px; }
+.lab-book .soon strong { font-size: 24px; }
+.lab-book .soon .badge { width: 40px; height: 40px; font-size: 30px; line-height: 40px; }
+.lab-book .table > div { display: grid; grid-template-columns: var(--cols); align-items: center; gap: 6px; min-height: 38px; padding: 3px 6px; font-size: 20px; line-height: 21px; }
+.lab-book .table span { text-align: right; }
+.lab-book .table > div > span:first-child { font-weight: 600; text-align: left; }
+.lab-book .table > .head { align-items: end; min-height: 0; padding: 0 6px 5px; border-bottom: 2px solid #211A4E; }
+.lab-book .table > .head > span, .lab-book .table > .head > span:first-child { color: #544A8C; font-size: 17px; font-weight: 500; line-height: 18px; }
+.lab-book .striped > div:nth-child(odd):not(.head) { background: #E2D9FA; }
+.lab-book .recipes { --cols: 1fr 34px 38px 38px 40px; }
+.lab-book .recipes > div:not(.head) { font-size: 19px; }
+.lab-book .recipes > div > span:first-child { display: flex; align-items: center; gap: 6px; }
+.lab-book .recipes > div > span > span { display: flex; justify-content: center; width: 44px; }
+.lab-book .levels { --cols: 50px 78px 1fr; }
+.lab-book .servers { --cols: 56px 1fr 1fr; }
+.lab-book .multi { --cols: 1fr repeat(5, 28px); }
+.lab-book .light { --cols: 42px 48px 1fr 1fr 60px; }
+.lab-book .fees { --cols: 1fr 1fr; }
 
 /* A short message of the laboratory itself: server errors and small news. */
 .lab-toast { position: absolute; left: 16px; right: 16px; bottom: calc(64px + var(--safe-bottom)); z-index: 5; text-align: center; pointer-events: none; }

@@ -22,7 +22,7 @@ function publicLab(change = () => {}, onServer = []) {
 }
 const context = (value, ui = {}, more = {}) => ({
   lab: value, cards: [], wait: false, now: NOW, player: { cash: 1000000 }, accounts: { uah: {}, cryp: {} }, tries: () => [],
-  ui: { floor: 4, ride: null, sel: null, tab: 'make', step: null, result: null, filter: 'all', sliders: {}, table: {}, amount: '', ...ui }, ...more
+  ui: { floor: 4, ride: null, sel: null, tab: 'make', step: null, result: null, filter: 'all', sliders: {}, table: {}, amount: '', typed: false, ...ui }, ...more
 });
 const words = (html) => html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
 
@@ -185,6 +185,47 @@ test('the meter: no bills, a bill, too little in the vault', () => {
   assert.match(meter((value) => { value.electricity.bills = [bill]; value.vault.uah = 5000; }), /Рахунок за годину 1\s240 ₴ Спожито 124 кВт·год × 10 ₴ Сплатити до 15:00 .*Сплатити 1\s240 ₴$/);
   assert.match(meter((value) => { value.electricity.bills = [bill]; value.vault.uah = 240; }), /бракує 1\s000 ₴\. Поповнити Сховище$/);
   assert.match(meter((value) => { value.electricity.bills = [{ ...bill, paid: 1240, status: 'paid' }]; }, [card('a')]), /Неоплачених рахунків немає Карти споживають зараз 30 кВт/);
+});
+
+test('worn cards: the note on the entry, the card, the way to the multi-machine', () => {
+  const worn = card('a', { worn: true });
+  const value = publicLab((stored) => { stored.raw = { cu: 36, al: 0, pl: 75, si: 9 }; }, [worn, strong]);
+  const note = (source, on = true) => words(lab.alerts(context(source, {}), on));
+  assert.match(note(value), /^Карта CRYP зупинилась Їй потрібен ремонт на мультистанку\. Купити мультистанок · 150\s000 ₴$/);
+  assert.equal(note(value, false), '');
+  const machine = (stored) => { stored.multi = { level: 1, job: null }; };
+  assert.match(note(publicLab(machine, [worn, card('c', { worn: true }), card('d', { worn: true })])), /^Зупинились 3 карти Їм потрібен ремонт на мультистанку\. До мультистанка$/);
+  assert.match(words(lab.panel(context(value, { sel: 's1' }))), /CRYP · 20 % Потрібен ремонт/);
+  assert.match(words(lab.panel(context(value, { sel: 's1', step: 'card', view: 'a' }))), /До ремонту 0 год .*Карта зупинилась: плата зношена\. Після ремонту рейтинг не зміниться\. Відремонтувати Зняти на склад$/);
+
+  const multi = (ui, change = () => {}, more = { cards: [] }) => words(lab.panel(context(publicLab((stored) => { machine(stored); stored.raw = { cu: 36, al: 0, pl: 75, si: 9 }; change(stored); }, [strong]), { sel: 'multi', tab: 'repair', ...ui }, more)));
+  assert.match(words(lab.panel(context(value, { sel: 'multi', tab: 'repair' }))), /Мультистанок Ще не куплено .*повертає 30 % матеріалів\. Одночасно одна робота Ремонт карти 30 хв Купити · 150\s000 ₴$/);
+  assert.match(multi({}), /Сировина 36 г міді · 75 г пластику · 9 г кремнію Час 30 хв Обрати карту$/);
+  assert.match(multi({}, (stored) => { stored.raw.cu = 35; }), /Купити сировину в Магазині Обрати карту$/);
+  const cards = [engine.publicCard(worn), engine.publicCard(card('z'))];
+  assert.match(multi({ step: 'worn' }, undefined, { cards }), /Обери карту .*CRYP На складі 20 %$/);
+  assert.match(multi({ step: 'worn' }), /Жодна карта не потребує ремонту/);
+  assert.match(multi({ step: 'repair', view: 'a' }, undefined, { cards }), /Відремонтувати карту\? .*Триватиме 30 хв .*Запущену роботу скасувати не можна\. Назад Запустити$/);
+  assert.match(multi({ tab: 'melt', step: 'melt', view: 'mem:248' }), /Переплавити деталь\? Пам’ять 62 % Повернеться 18 г міді · 12 г пластику · 45 г кремнію Триватиме 10 хв/);
+  assert.match(multi({ tab: 'level' }), /Ремонт карти 30 хв → 20 хв Переплавка 10 хв → 7 хв .*Покращити мультистанок · 40\s000 ₴$/);
+  // A card in repair lies in the storage list, but nothing can be done with it.
+  const busy = publicLab((stored) => { stored.multi = { level: 1, job: { kind: 'repair', cardId: 'a', startedAt: NOW, endsAt: NOW + 30 * 60000 } }; });
+  assert.match(words(lab.panel(context(busy, { sel: 'store', tab: 'cards' }, { cards }))), /CRYP У ремонті 20 %/);
+  assert.match(words(lab.panel(context(busy, { sel: 'store', tab: 'cards', step: 'card', view: 'a' }, { cards }))), /У ремонті на мультистанку .*Прошивка 100 %$/);
+});
+
+test('a debt: the strip, what can be paid, paying in parts', () => {
+  const bill = { id: '1', hour: NOW - 2 * H, kwh: 124, amount: 1240, paid: 0, dueAt: NOW - H, status: 'debt' };
+  const debt = (uah) => publicLab((stored) => { stored.electricity.bills = [bill]; stored.electricity.debt = 1240; stored.vault.uah = uah; }, [card('a')]);
+  assert.match(words(lab.alerts(context(debt(0), {}), true)), /^Борг 1\s240 ₴ Сплатити →$/);
+  const meter = (uah, ui = {}) => lab.panel(context(debt(uah), { sel: 'meter', ...ui }));
+  assert.match(meter(5000), /data-amount="1"[^>]* value="1\s240"/);
+  assert.match(words(meter(5000)), /Борг 1\s240 ₴ Поле стоїть, доки борг не сплачено повністю\. Майстерня працює\. За перекази зі Сховища — комісія 25 %\. ₴ у Сховищі 5\s000 ₴ Сума оплати, ₴ Усе Сплатити Автооплата зі Сховища вимкнена$/);
+  assert.match(meter(300), /value="300"/);
+  assert.match(words(meter(300)), /Сплатити Поповнити Сховище/);
+  assert.match(words(meter(0)), /₴ у Сховищі 0 ₴ Поповнити Сховище Автооплата/);
+  assert.doesNotMatch(meter(5000, { typed: true, amount: '240,5' }), /data-do="pay"[^>]* disabled/);
+  assert.match(meter(5000, { typed: true, amount: '1240,01' }), /data-do="pay"[^>]* disabled/);
 });
 
 test('the Farm loads none of the laboratory but its banner; the files come on the first visit', () => {

@@ -16,7 +16,7 @@ test('every number the browser has is the server\'s', () => {
   assert.ok(shared.length >= 24, String(shared.length));
   for (const key of shared) assert.deepEqual(numbers[key], rules[key], key);
   const own = Object.keys(numbers).filter((key) => typeof numbers[key] !== 'function' && !(key in rules));
-  assert.deepEqual(own.sort(), ['CHIP_NAMES', 'RAW_NAMES', 'SPRITES'], 'only names and pictures are the browser\'s own');
+  assert.deepEqual(own.sort(), ['CHIP_NAMES', 'RAW_NAMES', 'SPRITES', 'TRIES_KEPT'], 'only names, pictures and the list kept on the device are the browser\'s own');
 });
 
 test('the browser counts a card, a job and a top-up like the server', () => {

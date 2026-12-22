@@ -65,6 +65,7 @@
   // ---- What the player reads ----
   const COINS = { cryp: ["CRYP", PINK, "с"], blue: ["Blue", CYAN, "с"], bitc: ["Bitc", "#FFAD3D", "год"] };
   const CARD_PRICES = { cryp: 10000, blue: 1000, bitc: 20 }; // the bank card of a currency costs its own coins (bank.js)
+  const RAW_OF = { cu: "міді", al: "алюмінію", pl: "пластику", si: "кремнію" };
   const RAW_COLORS = { cu: "#E08A4A", al: "#B9C6E8", pl: PINK, si: "#6FD6E8" };
   // [name, picture, colour, "choose ...", "improving of ..."]
   const PARTS = {
@@ -77,7 +78,6 @@
     board: ["Товщина шару", "Температура печі", "Кількість шарів"]
   };
   const START_SLIDERS = [50, 50, 50, 50];
-  const TRIES_KEPT = 10;
   const PART_TYPES = ["chip"].concat(MACHINES);
 
   const num = (value, digits = 0) => Number(value).toLocaleString("uk-UA", { maximumFractionDigits: digits });
@@ -218,6 +218,15 @@
     return `<div class="lab-map" aria-hidden="true">${dots}<i class="lift" style="left:${((WORLD.lift + 36) / WORLD.width * 100).toFixed(2)}%"></i><b></b></div>`;
   }
 
+  // Over the building: the debt under the title, the cards that have stopped at the bottom (said once, on the entry).
+  function alerts({ lab, now }, note) {
+    const { debt } = live(lab, now);
+    const worn = placed(lab).filter((item) => item.card.worn);
+    const [title, more] = worn.length === 1 ? [`Карта ${CHIP_NAMES[worn[0].card.chip]} зупинилась`, "Їй потрібен ремонт на мультистанку."] : ["Зупинились " + count(worn.length, "карта", "карти", "карт"), "Їм потрібен ремонт на мультистанку."];
+    return (debt > 0 ? `<button type="button" class="lab-strip" data-do="open" data-arg="meter"><span>Борг ${uah(debt)}</span><span>Сплатити →</span></button>` : "")
+      + (note && worn.length ? `<div class="lab-note" role="status"><div><b>${title}</b><p>${more}</p></div><button type="button" data-do="noted" aria-label="Закрити">${icon("close")}</button>${button(lab.multi ? "До мультистанка" : "Купити мультистанок · " + uah(PRICES.multi), "open", { arg: "multi", kind: "gold" })}</div>` : "");
+  }
+
   const bookIcon = ({ lab }) => {
     const page = (n) => `<span class="lab-p${n}">${sprite("bk" + n, 2)}</span>`;
     return `<button type="button" class="lab-book-icon ${lab.bookOpened ? "" : "new"}" data-do="book" aria-label="Відкрити посібник лаборанта">${[0, 1, 2, 3].map(page).join("")}${lab.bookOpened ? "" : '<b aria-hidden="true">!</b>'}</button>`;
@@ -306,6 +315,8 @@
   const throttle = (mem, cool) => warn(`Тротлінг: пам’ять ${percent(mem)} працює як ${percent(cool)}, бо охолодження слабше.`, "slim");
   // Parts lying on the table: only those that are still in the storage.
   const onTable = (lab, table) => Object.fromEntries(Object.entries(table).filter(([type, value]) => (type === "chip" ? lab.chips[value] : lab.parts[type][value]) > 0));
+  // Raw materials a melted part gives back: [[item, grams]].
+  const backTo = (part) => Object.entries(N.meltReturn(part)).filter(([, count]) => count);
   const inRepair = ({ multi }) => (multi && multi.job && multi.job.cardId) || null;
 
   function cardRow(card, act, { note = "", off = false } = {}) {
@@ -331,8 +342,8 @@
     const bars = MACHINES.map((type, i) => `<div><span>${PARTS[type][0]}</span><i><u style="width:${card.parts[i] / 4}%;background:${PARTS[type][2]}"></u></i><b>${percent(card.parts[i])}</b></div>`).join("");
     return { title: "Карта " + CHIP_NAMES[card.chip], sub: spot ? "Стоїть на сервері " + (spot.server + 1) : repair ? "У ремонті на мультистанку" : "Лежить на складі", back: true,
       body: main(`<div class="lab-face ${card.worn ? "worn" : ""}" style="--c:${COINS[card.chip][1]}">${sprite("card", 2)}<span>Рейтинг<b>${num(card.rating, 1)} %</b></span></div>`, cardCells(card), `<div class="lab-bars">${bars}</div>`,
-        card.throttled ? throttle(card.parts[0], card.parts[1]) : "",
-        spot ? button("Зняти на склад", "remove", { arg: `${spot.server}:${spot.slot}`, kind: "sec", wait: c.wait }) : repair ? "" : button("Поставити на сервер", "hand", { arg: id })) };
+        card.worn && !repair ? warn("Карта зупинилась: плата зношена. Після ремонту рейтинг не зміниться.") + button("Відремонтувати", "fix", { arg: id, wait: c.wait }) : card.throttled ? throttle(card.parts[0], card.parts[1]) : "",
+        spot ? button("Зняти на склад", "remove", { arg: `${spot.server}:${spot.slot}`, kind: "sec", wait: c.wait }) : repair || card.worn ? "" : button("Поставити на сервер", "hand", { arg: id })) };
   }
 
   // The new card: six parts fly together, a flash, and it is there.
@@ -367,7 +378,7 @@
       const tries = c.tries(id);
       if (ui.step === "log") {
         const rows = tries.map(([q, ...places], i) => `<button type="button" class="lab-try" data-do="again" data-arg="${i}"><b>${percent(q)}</b><span>Час ${timeOf(places[0])} · ${places.slice(1).join(" · ")}</span></button>`).join("");
-        return { ...view, title: "Останні спроби", sub: view.title, back: true, body: main(rows ? text(`Останні ${TRIES_KEPT} спроб на цьому станку. Натисни, щоб повернути повзунки на ці місця.`) + `<div class="lab-tries">${rows}</div>` : none("Тут з’являться налаштування і результати твоїх покращень."), text("Список зберігається лише на цьому пристрої.")) };
+        return { ...view, title: "Останні спроби", sub: view.title, back: true, body: main(rows ? text(`Останні ${N.TRIES_KEPT} спроб на цьому станку. Натисни, щоб повернути повзунки на ці місця.`) + `<div class="lab-tries">${rows}</div>` : none("Тут з’являться налаштування і результати твоїх покращень."), text("Список зберігається лише на цьому пристрої.")) };
       }
       if (ui.step === "level") return { ...view, body: confirm(c, `Покращити станок до рівня ${machine.level + 1}?`, PRICES.levels[machine.level], "Покращити", "upgrade", id) };
       view.tabs = [["make", "Виготовити"], ["up", "Покращити"], ["level", "Рівень"]];
@@ -499,6 +510,62 @@
         pair(button("Поповнити ₴", "vault", { arg: "topUp", kind: "sec" }), button("Забрати в банк", "vault", { arg: "withdraw" }), "even")) };
     },
 
+    multi(c) {
+      const { lab, ui, player } = c;
+      const machine = lab.multi;
+      if (!machine) {
+        if (ui.step === "multi") return { sub: "Ще не куплено", body: confirm(c, "Купити мультистанок?", PRICES.multi, "Купити", "buyMulti") };
+        return { sub: "Ще не куплено", body: main(text(`Ремонтує карти, які зупинилися, і переплавляє непотрібні деталі: повертає ${num(N.MELT_RETURN * 100)} % матеріалів.`), row("Одночасно", "одна робота"), row("Ремонт карти", N.REPAIR_MINUTES[0] + " хв"),
+          player.cash < PRICES.multi ? text(`На рахунку ${uah(player.cash)}, бракує ${uah(PRICES.multi - player.cash)}.`) : "", button("Купити · " + uah(PRICES.multi), "step", { arg: "multi", kind: "gold", off: player.cash < PRICES.multi })) };
+      }
+      const view = { sub: machineSub(machine, jobOf(machine, c.now)) };
+      const time = { repair: N.REPAIR_MINUTES[machine.level - 1] + " хв", melt: N.MELT_MINUTES[machine.level - 1] + " хв" };
+      if (ui.result) {
+        const { kind, card, part } = ui.result;
+        if (kind === "melt") return { ...view, body: main(`<h3>Деталь переплавлено</h3>`, ...backTo(part).map(([item, count]) => row(RAW_NAMES[item], "+ " + grams(count), "good")), text("Сировина вже на складі."), button("Гаразд", "shut")) };
+        return { ...view, body: main(card ? bigResult("Рейтинг карти " + CHIP_NAMES[card.chip], num(card.rating, 1) + " %") : "<h3>Карту відремонтовано</h3>", text("Карта знову як нова й лежить на складі."),
+          card ? button("Поставити на сервер", "hand", { arg: card.id }) + button("На склад", "stored", { kind: "sec" }) : button("На склад", "stored")) };
+      }
+      const work = working(c, "multi", machine, {
+        busy: "Мультистанок зайнятий: одночасно він робить лише одну роботу. Коли закінчить, на табличці з’явиться «Готово».",
+        ready: machine.job && machine.job.kind === "melt" ? "Сировина чекає в мультистанку. Забери її, щоб звільнити його." : "Карта чекає в мультистанку. Забери її, щоб звільнити його."
+      });
+      if (work) return { ...view, body: work };
+      view.tabs = [["repair", "Ремонт"], ["melt", "Переплавка"], ["level", "Рівень"]];
+      if (ui.step === "level") return { ...view, tabs: null, body: confirm(c, `Покращити мультистанок до рівня ${machine.level + 1}?`, PRICES.levels[machine.level], "Покращити", "upgrade", "multi") };
+      if (ui.tab === "repair") {
+        const needs = RAW.filter((item) => N.REPAIR_COST[item]);
+        const enough = needs.every((item) => lab.raw[item] >= N.REPAIR_COST[item]);
+        const cost = row("Сировина", needs.map((item) => `${N.REPAIR_COST[item]} г ${RAW_OF[item]}`).join(" · "), enough ? "" : "bad");
+        const toShop = text(`На складі ${needs.map((item) => `${grams(lab.raw[item])} ${RAW_OF[item]}`).join(", ")}. Сировину продають у Магазині, у розділі «Лабораторія».`) + button("Купити сировину в Магазині", "shop", { kind: "sec" });
+        const all = placed(lab).map(({ card, server }) => ({ card, server })).concat((c.cards || []).map((card) => ({ card }))).filter(({ card }) => card.worn).sort((a, b) => b.card.rating - a.card.rating);
+        if (ui.step === "worn") {
+          return { ...view, tabs: null, title: "Обери карту", sub: "Зупинені, найсильніші зверху", back: true, body: !c.cards ? cardList(c) : main(all.length ? list("worn", all.map(({ card, server }) => cardRow(card, "fix", { note: server === undefined ? "На складі" : "На сервері " + (server + 1), off: c.wait }))) : none("Жодна карта не потребує ремонту.")) };
+        }
+        const chosen = ui.step === "repair" && all.find(({ card }) => card.id === ui.view);
+        if (chosen) {
+          return { ...view, tabs: null, title: "Відремонтувати карту?", back: true, body: main(cardRow(chosen.card, "", { off: true }), cost, row("Триватиме", time.repair), text("Лічильник роботи обнулиться, рейтинг не зміниться. Запущену роботу скасувати не можна."),
+            enough ? pair(button("Назад", "back", { kind: "sec", wait: c.wait }), button("Запустити", "repair", { arg: ui.view, wait: c.wait })) : toShop) };
+        }
+        return { ...view, body: main(text("Обери карту, яка зупинилася. Лічильник роботи обнулиться, рейтинг не зміниться."), cost, row("Час", time.repair), enough ? "" : toShop, button("Обрати карту", "step", { arg: "worn" })) };
+      }
+      if (ui.tab === "melt") {
+        if (ui.step === "parts") {
+          const piles = MACHINES.flatMap((type) => pilesOf(lab, type));
+          return { ...view, tabs: null, title: "Обери деталь", sub: "Зі складу", back: true, body: main(piles.length ? list("melt", piles.map((pile) => pileRow(pile, { act: "scrap" }))) : none("На складі немає деталей.")) };
+        }
+        if (ui.step === "melt") {
+          const [part, q] = ui.view.split(":");
+          return { ...view, tabs: null, body: askStart(c, "Переплавити деталь?", time.melt, "melt", row(PARTS[part][0], percent(Number(q))) + row("Повернеться", backTo(part).map(([item, count]) => `${count} г ${RAW_OF[item]}`).join(" · "), "get")) };
+        }
+        return { ...view, body: main(text("Непотрібну деталь можна переплавити на сировину."), row("Повертається", `${num(N.MELT_RETURN * 100)} % матеріалів`), row("Час", time.melt), button("Обрати деталь", "step", { arg: "parts" })) };
+      }
+      const last = machine.level === N.MAX_LEVEL;
+      const change = (times) => (last ? `${times[machine.level - 1]} хв` : `${times[machine.level - 1]} хв → ${times[machine.level]} хв`);
+      return { ...view, body: main(levelCells(machine.level, N.REPAIR_MINUTES), row("Ремонт карти", change(N.REPAIR_MINUTES), "good"), row("Переплавка", change(N.MELT_MINUTES), "good"),
+        text("Рівень лише пришвидшує мультистанок."), last ? none("Найвищий рівень") : offer(c, "Покращити мультистанок", PRICES.levels[machine.level], "level")) };
+    },
+
     fund: ({ lab }) => ({ sub: "Для майбутніх власних монет", body: main(row("У фонді", uah(lab.fund), "money"), text(`Сюди йде ${num(N.FUND_RATE * 100)} % кожної оплати за світло лабораторії. Поки що фонд лише накопичується, зняти гроші не можна.`)) }),
 
     meter(c) {
@@ -506,6 +573,15 @@
       const state = live(lab, now);
       const view = { sub: "Світло лабораторії" };
       const auto = `<button type="button" class="lab-row link" role="switch" aria-checked="${state.autoPay}" data-do="autoPay"${wait ? " disabled" : ""}><span>Автооплата зі Сховища</span><b class="lab-switch">${state.autoPay ? "увімкнена" : "вимкнена"}<i></i></b></button>`;
+      if (state.debt > 0) {
+        // Until the player types a sum, everything that can be paid is offered: the debt first, then the bills.
+        const most = Math.min(state.owed, state.vault.uah), amount = c.ui.typed ? typed(c.ui.amount) : most;
+        const known = amount >= 0.01 && amount <= most;
+        return { ...view, body: main(row("Борг", uah(state.debt), "bad"), state.due.length ? row("Рахунок, сплатити до " + clock(state.dueAt), uah(state.unpaid), "money") : "",
+          warn(`Поле стоїть, доки борг не сплачено повністю. Майстерня працює. За перекази зі Сховища — комісія ${num(N.DEBT_FEE_RATE * 100)} %.`), row("₴ у Сховищі", uah(state.vault.uah)),
+          most >= 0.01 ? amountField("Сума оплати, ₴", c.ui.typed ? c.ui.amount : num(most, 2)) + button("Сплатити", "pay", { off: !known, wait }) : "",
+          state.vault.uah < state.debt ? button("Поповнити Сховище", "fill", { kind: most >= 0.01 ? "sec" : "" }) : "", auto) };
+      }
       if (state.due.length) {
         const kwh = state.due.reduce((total, bill) => total + bill.kwh, 0), sum = state.unpaid;
         return { ...view, body: main(row(state.due.length > 1 ? "Рахунки, " + state.due.length : "Рахунок за годину", uah(sum), "money"), row("Спожито", `${num(kwh, 1)} кВт·год × ${N.LIGHT_PRICE} ₴`), row("Сплатити до", clock(state.dueAt)), auto,
@@ -602,13 +678,16 @@
     let night = null; // the scene outside; null inside the laboratory
     let wait = false; // a request is on the way
     let tries = null; // the last attempts, read from this device
+    let note = false; // the message about the cards that have stopped: once, on the entry
+    let book = null; // the open guide
     let made = null; // the card that has just been assembled, shown over everything
     let camera = { x: 0, cabin: null };
     let drag = null, moved = false, toastTimer = null, ticker = null, watcher = null, timers = [], skipped = false, leaving = null;
 
-    const context = () => ({ lab, ui, cards, wait, now: host.serverNow(), player: host.player(), accounts: host.accounts(), tries: (id) => readTries()[id] || [] });
+    // A card that already stands on a server (put there on another device) is no longer in the storage.
+    const context = () => ({ lab, ui, cards: cards && cards.filter((card) => !lab.field[card.id]), wait, now: host.serverNow(), player: host.player(), accounts: host.accounts(), tries: (id) => readTries()[id] || [] });
     // What is open. Between two panels only the filter, the sliders and the parts on the table are kept.
-    const freshUi = ({ filter = "all", sliders = {}, table = {} } = {}) => ({ floor: 4, ride: null, sel: null, tab: "", step: null, result: null, pick: null, slot: null, view: null, hand: null, currency: "uah", amount: "", all: false, filter, sliders, table });
+    const freshUi = ({ filter = "all", sliders = {}, table = {} } = {}) => ({ floor: 4, ride: null, sel: null, tab: "", step: null, result: null, pick: null, slot: null, view: null, hand: null, currency: "uah", amount: "", typed: false, all: false, filter, sliders, table });
 
     // The last attempts of every machine live on this device only: [[q, time, a, b, c], ...], the newest first.
     const triesKey = () => "crypLabTries:" + host.uid;
@@ -618,12 +697,12 @@
       try {
         const saved = JSON.parse(localStorage.getItem(triesKey())) || {};
         const good = (item) => Array.isArray(item) && item.length === 5 && item.every((value, i) => Number.isInteger(value) && value >= 0 && value <= (i ? N.SLIDER_MAX : N.Q_MAX));
-        MACHINES.forEach((id) => { if (Array.isArray(saved[id])) tries[id] = saved[id].filter(good).slice(0, TRIES_KEPT); });
+        MACHINES.forEach((id) => { if (Array.isArray(saved[id])) tries[id] = saved[id].filter(good).slice(0, N.TRIES_KEPT); });
       } catch (error) { /* no storage: the list is simply empty */ }
       return tries;
     }
     function keepTry(id, q, sliders) {
-      readTries()[id] = [[q, ...sliders]].concat(tries[id] || []).slice(0, TRIES_KEPT);
+      readTries()[id] = [[q, ...sliders]].concat(tries[id] || []).slice(0, N.TRIES_KEPT);
       try { localStorage.setItem(triesKey(), JSON.stringify(tries)); } catch (error) { /* the list lives until the page is closed */ }
     }
     const size = () => ({ width: el.col.clientWidth, height: el.col.clientHeight });
@@ -667,6 +746,7 @@
       patch(el.icon, bookIcon(c));
       patch(el.made, made ? madeScreen(made) : "");
       patch(el.low, ui.sel ? "" : minimap(c));
+      patch(el.alerts, ui.sel ? "" : alerts(c, note));
       el.panel.hidden = !ui.sel;
       if (ui.sel) {
         el.panel.style.setProperty("--c", THINGS[ui.sel][3]);
@@ -768,6 +848,8 @@
       const result = { ...job, ...data.result };
       if (!data.result && before) result.q = Number(Object.keys(lab.parts[id]).find((q) => (lab.parts[id][q] || 0) > (before[q] || 0)) || 0);
       if (result.kind === "improve") keepTry(id, result.q, result.sliders);
+      // The repaired card lies in the storage as a new one; without the answer the list is asked for again.
+      if (result.kind === "repair") cards = cards && result.card ? cards.map((card) => (card.id === result.card.id ? result.card : card)) : null;
       set({ result });
     }
 
@@ -797,19 +879,27 @@
       put: (id) => install(ui.slot, id),
       remove,
       cards: needCards,
+      noted: () => { note = false; render(); },
+      buyMulti: () => act("buyMulti"),
+      fix,
+      repair: async (id) => { if (await send("repair", { cardId: id })) set({ step: null, view: null }); else askCards(); },
+      scrap: (value) => set({ step: "melt", view: value }),
+      melt: () => { const [part, q] = ui.view.split(":"); act("melt", { part, q: Number(q) }, { view: null }); },
+      stored: () => go("store", { tab: "cards" }),
       buyServer: (server) => act("buyServer", { server: Number(server) }),
       buyColumn: (server) => act("buyColumn", { server: Number(server) }),
       vault: (step) => set({ step, amount: "", all: false }),
       currency: (currency) => set({ currency, amount: "", all: false }),
-      all: () => { if (document.activeElement) document.activeElement.blur(); set(ui.step === "topUp" ? { amount: num(host.player().cash, 2) } : { all: true }); },
+      all: () => { if (document.activeElement) document.activeElement.blur(); set(ui.step === "topUp" ? { amount: num(host.player().cash, 2) } : { all: true, typed: false }); },
       topUp: () => pay("topUp", { amount: typed(ui.amount) }, ({ receive }) => `У Сховище надійшло ${uah(receive)}.`),
       withdraw: () => pay("withdraw", { currency: ui.currency, ...(ui.all ? { all: true } : { amount: typed(ui.amount) }) }, ({ currency, receive }) => `У банк надійшло ${moneyOf(currency, receive)}.`),
       payAll: () => pay("pay", { all: true }, ({ amount }) => `Сплачено ${uah(amount)}.`),
+      pay: () => pay("pay", ui.typed ? { amount: typed(ui.amount) } : { all: true }, ({ amount }) => `Сплачено ${uah(amount)}.`),
       fill: () => go("vault", { step: "topUp" }),
       autoPay: () => act("autoPay", { on: !lab.electricity.autoPay }),
       upgrade: () => act("upgrade", { machine: ui.sel }),
       again: (index) => set({ step: null, tab: "up", sliders: { ...ui.sliders, [ui.sel]: readTries()[ui.sel][index].slice(1) } }),
-      book: () => {},
+      book: openBook,
       ask: () => { night.step = "ask"; render(); },
       unask: () => { night.step = "buy"; render(); },
       buyLab, skip, retry: enter
@@ -827,7 +917,7 @@
       const data = await send(type, payload);
       if (!data) return;
       toast(data.result ? message(data.result) : "Готово.");
-      set({ step: null, amount: "", all: false });
+      set({ step: null, amount: "", typed: false, all: false });
     }
 
     async function assemble() {
@@ -854,15 +944,33 @@
       all("txt").forEach((node) => play(node, [{ opacity: 0, transform: "translateY(14px)" }, { opacity: 1, transform: "none" }], { duration: 340, delay: 1480, easing: "ease-out", fill: "backwards" }));
     }
 
+    // A refusal may mean that the card has already been moved on another device.
+    function askCards() {
+      if (!ui) return;
+      cards = null;
+      needCards();
+    }
+
     // To the first server with a free slot; the card waits "in hand" for a tap on the slot.
     function toServer(id) {
       const free = lab.servers.findIndex((server) => server && server.slots.slice(0, server.columns * N.SLOTS_PER_COLUMN).includes(null));
       go(SERVERS[Math.max(0, free)], { hand: id });
     }
     async function install(slot, cardId) {
-      if (!(await send("install", { server: SERVERS.indexOf(ui.sel), slot, cardId }))) return;
+      if (!(await send("install", { server: SERVERS.indexOf(ui.sel), slot, cardId }))) return askCards();
       if (cards) cards = cards.filter((card) => card.id !== cardId);
       set({ step: null, slot: null, hand: null });
+    }
+    // To the multi-machine with this card already chosen; a card on a server goes to the storage first.
+    async function fix(id) {
+      const spot = placed(lab).find((item) => item.card.id === id);
+      const free = lab.multi && !lab.multi.job;
+      if (free && spot) {
+        if (!(await send("remove", { server: spot.server, slot: spot.slot }))) return;
+        if (cards) cards = cards.concat(spot.card);
+      }
+      note = false;
+      go("multi", free ? { step: "repair", view: id } : {});
     }
     async function remove(spot) {
       const [server, slot] = spot.split(":").map(Number);
@@ -872,8 +980,28 @@
       set({ step: null, view: null });
     }
 
+    // The guide opens where it was closed; its page is remembered on this device.
+    const pageKey = () => "crypLabPage:" + host.uid;
+    function openBook() {
+      if (book || !window.CrypLabBook) return;
+      let page = 0;
+      try { page = Number(localStorage.getItem(pageKey())) || 0; } catch (error) { /* from the cover */ }
+      book = window.CrypLabBook.open(el.book, {
+        page, calm: calm(),
+        onTurn: (n) => { try { localStorage.setItem(pageKey(), String(n)); } catch (error) { /* remembered until the page is closed */ } },
+        onHide: (hidden) => { if (el) el.lab.classList.toggle("lab-rest", hidden); },
+        onClose: () => { book = null; const button = el && el.icon.querySelector("button"); if (button) button.focus({ preventScroll: true }); }
+      });
+      if (lab.bookOpened) return;
+      // The icon calms down at once; if the server does not hear about it, the icon will only call once more on the next visit.
+      const mine = session;
+      lab = { ...lab, bookOpened: true };
+      host.request("bookOpened", {}).catch(() => {});
+      if (mine === session) render();
+    }
+
     function onInput(event) {
-      if (event.target.dataset.amount) { set({ amount: event.target.value, all: false }); return; }
+      if (event.target.dataset.amount) { set({ amount: event.target.value, typed: true, all: false }); return; }
       const { slide } = event.target.dataset;
       if (slide === undefined) return;
       const sliders = (ui.sliders[ui.sel] || START_SLIDERS).slice();
@@ -920,9 +1048,10 @@
       setTimeout(() => { moved = false; }, 0);
     }
     function onKey(event) {
+      if (book && ["ArrowLeft", "ArrowRight"].includes(event.key)) book.turn(event.key === "ArrowLeft" ? -1 : 1);
       if (event.key === "Escape") {
         event.preventDefault();
-        if (made) ACTS.madeStore(); else if (ui && ui.sel) shut(); else if (!night || night.step !== "light") leave();
+        if (book) book.close(); else if (made) ACTS.madeStore(); else if (ui && ui.sel) shut(); else if (!night || night.step !== "light") leave();
       } else if (el && event.target === el.cabinButton && ["ArrowUp", "ArrowDown"].includes(event.key)) {
         event.preventDefault();
         ui = { ...ui, floor: Math.max(0, Math.min(5, ui.floor + (event.key === "ArrowUp" ? -1 : 1))) };
@@ -951,12 +1080,12 @@
         + `<div class="lab-cabin"><i></i><button type="button"><img src="${ART}lift-cabin.png" alt="" draggable="false"></button><div class="lab-ride-place"></div></div></nav></div>`
         + `<div class="lab-signs">${FLOORS.map((name, floor) => `<span style="top:${WORLD.tops[floor] - 20}px">${name}</span>`).join("")}</div></div>`
         + `<div class="lab-top"></div><button type="button" class="lab-exit" data-do="exit" aria-label="Вийти з лабораторії">${icon("back")}</button><h1 class="lab-title">ЛАБОРАТОРІЯ</h1><div class="lab-icon-place"></div>`
-        + `<div class="lab-low"></div><section class="lab-panel" hidden></section></div><div class="lab-made-place"></div><div class="lab-toast" role="status"></div></div><div class="lab-veil" aria-hidden="true"></div>`;
+        + `<div class="lab-alerts"></div><div class="lab-low"></div><section class="lab-panel" hidden></section></div><div class="lab-made-place"></div><div class="lab-book-place"></div><div class="lab-toast" role="status"></div></div><div class="lab-veil" aria-hidden="true"></div>`;
       const find = (selector) => node.querySelector(selector);
       el = {
         root: node, col: find(".lab-col"), night: find(".lab-night"), lab: find(".lab"), view: find(".lab-view"), world: find(".lab-world"), art: find(".lab-art"),
         plates: find(".lab-plates"), floors: [...node.querySelectorAll(".lab-shaft > button")], cabin: find(".lab-cabin"), cabinButton: find(".lab-cabin button"), ride: find(".lab-ride-place"),
-        signs: find(".lab-signs"), icon: find(".lab-icon-place"), low: find(".lab-low"), panel: find(".lab-panel"), made: find(".lab-made-place"), toast: find(".lab-toast"), veil: find(".lab-veil")
+        signs: find(".lab-signs"), icon: find(".lab-icon-place"), alerts: find(".lab-alerts"), low: find(".lab-low"), panel: find(".lab-panel"), made: find(".lab-made-place"), book: find(".lab-book-place"), toast: find(".lab-toast"), veil: find(".lab-veil")
       };
       node.addEventListener("click", onClick);
       node.addEventListener("input", onInput);
@@ -976,7 +1105,7 @@
       if (el) return;
       session += 1;
       host = next;
-      lab = cards = night = tries = made = null;
+      lab = cards = night = tries = made = book = null;
       wait = skipped = false;
       leaving = null;
       ui = freshUi();
@@ -1005,6 +1134,7 @@
       window.removeEventListener("popstate", out);
       document.removeEventListener("keydown", onKey);
       document.documentElement.classList.remove("lab-open");
+      if (book) book.destroy();
       el.root.remove();
       el = host = lab = cards = ui = night = null;
     }
@@ -1054,7 +1184,7 @@
         const { lab: loaded } = await host.request("state");
         // Only cards may be left in the storage: the shelf is drawn full only if they are known.
         const stored = isStoreEmpty(loaded, null) ? (await host.request("cards")).result.cards : null;
-        if (mine === session) { lab = loaded; cards = stored; }
+        if (mine === session) { lab = loaded; cards = stored; note = placed(lab).some((item) => item.card.worn); }
       };
       const loading = Promise.all([load(), buildingPictures(), new Promise((resolve) => setTimeout(resolve, calm() ? 0 : 760))]);
       if (again) render(); else dip(() => { el.root.classList.add("on"); render(); });
@@ -1143,5 +1273,5 @@
   }
 
   const running = typeof document === "undefined" ? {} : create();
-  return { ...running, WORLD, THINGS, cabinAt, scrollUp, nearestFloor, live, art, plates, minimap, panel, tagOf, nightPanel, effectOf, timeLeft, uah, num, count };
+  return { ...running, WORLD, THINGS, cabinAt, scrollUp, nearestFloor, live, art, plates, minimap, alerts, panel, tagOf, nightPanel, effectOf, timeLeft, uah, num, count };
 });

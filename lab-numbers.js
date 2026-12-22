@@ -48,6 +48,7 @@
   const MELT_MINUTES = [10, 7, 5, 3, 2];
   const TIME_MIN = 10;
   const SLIDER_MAX = 100;
+  const TRIES_KEPT = 10; // the last attempts of a machine remembered on this device
   const CHIPS = {
     cryp: { min: 0.02, max: 0.3, per: "s", kw: 30 },
     blue: { min: 0.015, max: 0.16, per: "s", kw: 60 },
@@ -108,7 +109,7 @@
 
   return {
     Q_MAX, MINUTE_MS, HOUR_MS, MACHINES, RAW, CHIP_IDS, MAX_LEVEL, SLOTS_PER_COLUMN, PRICES, MAX_RAW_KG, LIGHT_PRICE, FUND_RATE, DEBT_FEE_RATE,
-    TOP_UP_FREE, TOP_UP_FEE_RATE, RECIPES, REPAIR_COST, MELT_RETURN, FULL_MINUTES, REPAIR_MINUTES, MELT_MINUTES, TIME_MIN, SLIDER_MAX, CHIPS,
+    TOP_UP_FREE, TOP_UP_FEE_RATE, RECIPES, REPAIR_COST, MELT_RETURN, FULL_MINUTES, REPAIR_MINUTES, MELT_MINUTES, TIME_MIN, SLIDER_MAX, TRIES_KEPT, CHIPS,
     round, improveMs, meltReturn, speedPerMs, cardStats, topUpPrice, RAW_NAMES, CHIP_NAMES, SPRITES, spriteStyle
   };
 });
