@@ -57,24 +57,23 @@
       "file": "vault.png"
     }
   },
-  "rack": {
-    "file": "rack.png",
-    "w": 90,
-    "h": 86,
-    "servers": [
+  "servers": {
+    "files": ["server-1.png", "server-2.png", "server-3.png"],
+    "at": [
       [649, 451],
       [433, 451],
       [187, 451]
     ],
-    "slotX": [4, 46],
-    "slotY": [5, 30, 55]
-  },
-  "slots": {
-    "file": "slots.png",
-    "w": 40,
-    "h": 23,
-    "columns": ["empty", "cryp", "blue", "bitc", "worn"],
-    "rows": 3
+    "w": 90,
+    "h": 86,
+    "rackTile": { "x": -8, "y": -8, "w": 106, "h": 94, "columns": ["rest", "step0", "step1", "step2", "step3"] },
+    "slotTile": {
+      "x": [-7, 35],
+      "y": [-6, 19, 44],
+      "w": 62,
+      "h": 45,
+      "columns": ["shut", "empty", "worn", "cryp", "blue", "bitc", "cryp1", "blue1", "bitc1", "cryp2", "blue2", "bitc2", "cryp3", "blue3", "bitc3"]
+    }
   },
   "lamp": {
     "file": "lamp.png",

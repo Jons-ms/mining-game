@@ -53,7 +53,9 @@
     mem: [34, 617, 56, 6], multi: [410, 531, 190, 134], store: [600, 545, 169, 120], fund: [377, 665, 93, 150], meter: [470, 665, 120, 143], vault: [590, 665, 167, 125]
   };
   const RACKS = [[649, 451], [433, 451], [187, 451]];
-  const SLOT_X = [4, 46], SLOT_Y = [5, 30, 55], SLOT_KINDS = ["", "cryp", "blue", "bitc", "worn"];
+  // Every server has its own look, server-1.png ... server-3.png (drawn by docs/lab/mockups/servers/servers.py): the first row is the rack
+  // (at rest, then the 4 steps of its movement), the others are the slots: SLOT_KINDS, then the three coins in steps 1 to 3.
+  const RACK_TILE = [106, 94], SLOT_TILE = [62, 45], SLOT_KINDS = ["shut", "", "worn", "cryp", "blue", "bitc"];
   const FRAMES = ["", "lab-f1", "lab-f2", "lab-f3"];
 
   // The camera: where floor `f` is, how far the picture is moved up for a cabin at `c`, and back.
@@ -167,13 +169,22 @@
     });
     lab.servers.forEach((server, s) => {
       if (!server) return;
-      const [x, y] = RACKS[s];
-      if (s) html += box(x, y, 90, 86, `background:url(${ART}rack.png) 0 0/100% 100%`);
-      server.slots.slice(0, server.columns * N.SLOTS_PER_COLUMN).forEach((id, slot) => {
+      const [x, y] = RACKS[s], [rackW, rackH] = RACK_TILE, [slotW, slotH] = SLOT_TILE;
+      const tile = (left, top, w, h, sheetX, sheetY) => box(left, top, w, h, `background:url(${ART}server-${s + 1}.png) ${-sheetX * 2}px ${-sheetY * 2}px/1860px 728px`);
+      const kinds = server.slots.map((id, slot) => {
         const card = id && lab.field[id];
-        const kind = SLOT_KINDS.indexOf(card ? (card.worn ? "worn" : card.chip) : "");
-        html += box(x + SLOT_X[Math.floor(slot / 3)], y + SLOT_Y[slot % 3], 40, 23, `background:url(${ART}slots.png) ${-kind * 80}px ${-(slot % 3) * 46}px/400px 138px`);
+        return slot >= server.columns * N.SLOTS_PER_COLUMN ? "shut" : !card ? "" : card.worn ? "worn" : card.chip;
       });
+      const rack = (step) => tile(0, 0, rackW, rackH, step * rackW, 0);
+      const slots = (list, step) => list.map((slot) => tile(1 + Math.floor(slot / 3) * 42, 2 + (slot % 3) * 25, slotW, slotH, (SLOT_KINDS.indexOf(kinds[slot]) + step * 3) * slotW, rackH + slot * slotH)).join("");
+      const all = kinds.map((_, slot) => slot), shining = all.filter((slot) => CHIP_IDS.includes(kinds[slot]));
+      // The shining cards come last: their light falls on the slots around them.
+      let inner = rack(0) + slots(all.filter((slot) => !shining.includes(slot)), 0) + slots(shining, 0);
+      // During a debt nothing works, so nothing turns.
+      if (debt <= 0 && shining.length) inner += rack(1) + FRAMES.slice(1).map((tone, i) => `<i class="${tone}">${rack(i + 2)}${slots(shining, i + 1)}</i>`).join("");
+      // The cabinet (server 2) has a lamp for each slot at the top.
+      if (s === 1) inner += all.filter((slot) => kinds[slot] === "worn" || shining.includes(slot)).map((slot) => box(81 + (slot % 3) * 4, 12 + Math.floor(slot / 3) * 3, 3, 2, `background:${kinds[slot] === "worn" ? GOLD : COINS[kinds[slot]][1]}`)).join("");
+      html += box(x - 8, y - 8, rackW, rackH, "", inner);
     });
     if (debt > 0) {
       html += box(0, 432, 754, 109, "background:rgba(6,3,20,.7)");
@@ -1357,7 +1368,7 @@
       image.onload = image.onerror = resolve;
       image.src = ART + name + ".png";
     })));
-    const buildingPictures = () => pictures(["building", "building-f1", "building-f2", "building-f3", "lift-shaft", "lift-cabin", "sprites", "slots"]);
+    const buildingPictures = () => pictures(["building", "building-f1", "building-f2", "building-f3", "lift-shaft", "lift-cabin", "sprites", "server-1", "server-2", "server-3"]);
 
     // The usual visit: the lit building at night, then the flight into the lift. The server is asked meanwhile.
     async function enter() {
