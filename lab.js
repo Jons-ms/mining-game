@@ -60,6 +60,9 @@
   const cabinAt = (floor) => WORLD.tops[floor] + (floor === 5 ? 122 : 116);
   const LIFT_TOP = cabinAt(0), LIFT_BOTTOM = cabinAt(5);
   const scrollUp = (c, height) => Math.max(0, WORLD.height - height) * (c - LIFT_TOP) / (LIFT_BOTTOM - LIFT_TOP);
+  // A wide screen (a computer) shows every floor whole: the picture (1666 px with the shaft) is scaled to the width.
+  const FULL_WIDTH = 1666, WIDE = 760;
+  const fitOf = (width) => (width >= WIDE ? Math.min(2, width / FULL_WIDTH) : 1);
   const FLOOR_STEP = WORLD.tops[1] - WORLD.tops[0], LIFT_PULL = 90; // one floor of the lift for 90 px of the finger
   const nearestFloor = (c) => WORLD.tops.reduce((best, _, floor) => (Math.abs(cabinAt(floor) - c) < Math.abs(cabinAt(best) - c) ? floor : best), 0);
 
@@ -683,7 +686,7 @@
     let book = null; // the open guide
     let made = null; // the card that has just been assembled, shown over everything
     let camera = { x: 0, cabin: null };
-    let drag = null, rider = null, scrub = null, moved = false, toastTimer = null, ticker = null, watcher = null, timers = [], skipped = false, leaving = null;
+    let drag = null, rider = null, scrub = null, lastView = null, signsTimer = null, moved = false, toastTimer = null, ticker = null, watcher = null, timers = [], skipped = false, leaving = null;
 
     // A card that already stands on a server (put there on another device) is no longer in the storage.
     const context = () => ({ lab, ui, cards: cards && cards.filter((card) => !lab.field[card.id]), wait, now: host.serverNow(), player: host.player(), accounts: host.accounts(), tries: (id) => readTries()[id] || [] });
@@ -746,7 +749,7 @@
       patch(el.ride, ui.ride === null ? "" : `<span class="lab-ride ${WORLD.lift - camera.x < 170 ? "right" : ""}">${FLOORS[ui.ride]}</span>`);
       patch(el.icon, bookIcon(c));
       patch(el.made, made ? madeScreen(made) : "");
-      patch(el.low, ui.sel ? "" : minimap(c));
+      patch(el.low, ui.sel || size().width >= WIDE ? "" : minimap(c)); // a wide screen shows the floor whole
       patch(el.alerts, ui.sel ? "" : alerts(c, note));
       el.panel.hidden = !ui.sel;
       if (ui.sel) {
@@ -762,21 +765,43 @@
     const fitMade = (height) => el.made.style.setProperty("--k", Math.max(0.5, Math.min(1, (height - 330) / 400)));
 
     // Puts the camera and the cabin. `animated`: true glides, false jumps, null keeps the running movement.
+    // Where the building is drawn: `k` its scale, `ox` its left edge, `up` how far it is moved up (screen px).
+    function frameOf(width, height, cabin) {
+      const k = fitOf(width), wide = width >= WIDE;
+      if (wide) camera.x = 0;
+      else camera.x = Math.max(0, Math.min(WORLD.width - width, camera.x));
+      return { k, wide, ox: wide ? Math.max(0, (width - FULL_WIDTH * k) / 2) : 0, up: scrollUp(cabin, height / k) * k };
+    }
     function place(animated) {
       const { width, height } = size();
       fitMade(height);
-      camera.x = Math.max(0, Math.min(WORLD.width - width, camera.x));
-      const cabin = camera.cabin ?? cabinAt(ui.floor), up = scrollUp(cabin, height);
+      const cabin = camera.cabin ?? cabinAt(ui.floor), { k: fit, wide, ox, up } = frameOf(width, height, cabin);
+      el.lab.classList.toggle("wide", wide);
       if (animated !== null) {
         const ease = animated && !calm() ? "transform .45s cubic-bezier(.3,.7,.2,1)" : "none";
         el.world.style.transition = el.cabin.style.transition = ease;
+        el.signs.style.transition = ease === "none" ? "opacity .3s" : ease + ", opacity .3s";
       }
       if (ui.sel) {
-        const [, x, floor] = THINGS[ui.sel], k = 1.55;
+        const [, x, floor] = THINGS[ui.sel], k = (wide ? 1.35 : 1.55) * fit;
         const y = WORLD.tops[floor] + (floor === 5 ? 150 : 140);
-        el.world.style.transform = `translate(${width / 2 - (x ?? camera.x + width / 2) * k}px,${238 - y * k}px) scale(${k})`;
-      } else el.world.style.transform = `translate(${-camera.x}px,${-up}px) scale(1)`;
+        let tx = width / 2 - (x ?? camera.x + width / 2 / fit) * k, ty = (wide ? height * 0.3 : 238) - y * k;
+        // On a wide screen the zoomed building still covers the whole window: nothing beyond its walls is shown.
+        if (wide) { tx = Math.min(0, Math.max(width - FULL_WIDTH * k, tx)); ty = Math.min(0, Math.max(height - WORLD.height * k, ty)); }
+        el.world.style.transform = `translate(${tx}px,${ty}px) scale(${k})`;
+      } else el.world.style.transform = `translate(${ox - camera.x * fit}px,${-up}px) scale(${fit})`;
+      el.signs.style.transform = `translate(${ox}px,${-up}px) scale(${fit})`;
       el.signs.classList.toggle("off", Boolean(ui.sel));
+      // The names of the floors are seen only while the building moves, and fade a moment after it stops.
+      const view = el.world.style.transform + el.cabin.style.transform;
+      if (view !== lastView) {
+        if (lastView !== null && !ui.sel) {
+          el.signs.classList.add("on");
+          clearTimeout(signsTimer);
+          signsTimer = setTimeout(() => el && el.signs.classList.remove("on"), 900);
+        }
+        lastView = view;
+      }
       el.cabin.style.transform = `translateY(${cabin + 6}px)`;
       const frame = el.low.querySelector(".lab-map b");
       if (frame) {
@@ -789,7 +814,7 @@
     // The night picture is 390 x 844; on a bigger screen it grows to cover the column.
     function fitNight() {
       const { width, height } = size();
-      const scale = Math.max(1, width / 390, height / 844);
+      const scale = width >= WIDE ? height / 844 : Math.max(1, width / 390, height / 844);
       const fit = el.night.querySelector(".lab-night-fit");
       if (fit) fit.style.transform = `scale(${scale}) translateX(-195px)`;
       return { width, height, scale };
@@ -984,12 +1009,16 @@
 
     // The guide opens where it was closed; its page is remembered on this device.
     const pageKey = () => "crypLabPage:" + host.uid;
+    // The flight into the lift on every visit can be turned off in the guide; remembered on this device.
+    const introKey = () => "crypLabIntro:" + host.uid;
+    function introOn() { try { return localStorage.getItem(introKey()) !== "off"; } catch (error) { return true; } }
+    function setIntro(on) { try { localStorage.setItem(introKey(), on ? "on" : "off"); } catch (error) { /* until the page is closed */ } }
     function openBook() {
       if (book || !window.CrypLabBook) return;
       let page = 0;
       try { page = Number(localStorage.getItem(pageKey())) || 0; } catch (error) { /* from the cover */ }
       book = window.CrypLabBook.open(el.book, {
-        page, calm: calm(),
+        page, calm: calm(), intro: introOn(), onIntro: setIntro,
         onTurn: (n) => { try { localStorage.setItem(pageKey(), String(n)); } catch (error) { /* remembered until the page is closed */ } },
         onHide: (hidden) => { if (el) el.lab.classList.toggle("lab-rest", hidden); },
         onClose: () => { book = null; const button = el && el.icon.querySelector("button"); if (button) button.focus({ preventScroll: true }); }
@@ -1022,7 +1051,7 @@
       const dx = event.clientX - drag.x, dy = event.clientY - drag.y;
       if (!drag.way) {
         if (drag.lift && Math.abs(dy) > 6 && Math.abs(dy) >= Math.abs(dx)) drag.way = "lift";
-        else if (Math.abs(dx) > 7) drag.way = "side";
+        else if (Math.abs(dx) > 7 && size().width < WIDE) drag.way = "side";
         else return;
         moved = true;
         el.view.setPointerCapture(event.pointerId);
@@ -1076,6 +1105,20 @@
     }
     function onScrubMove(event) { if (scrub === event.pointerId) scrubTo(event, false); }
     function onScrubUp(event) { if (scrub === event.pointerId) scrub = null; }
+    // The wheel: sideways on a phone-sized window; on a wide screen the floor is whole, so it rides the lift.
+    let wheelSum = 0, wheelAt = 0;
+    function onWheel(event) {
+      if (ui.sel) return;
+      if (size().width < WIDE) { camera.x += event.deltaX || event.deltaY; place(false); return; }
+      const now = performance.now();
+      if (now - wheelAt > 250) wheelSum = 0;
+      wheelAt = now;
+      wheelSum += event.deltaY;
+      if (Math.abs(wheelSum) < 60) return;
+      const floor = Math.max(0, Math.min(5, ui.floor + Math.sign(wheelSum)));
+      wheelSum = 0;
+      if (floor !== ui.floor) { ui = { ...ui, floor }; render(true); }
+    }
     function onKey(event) {
       if (book && ["ArrowLeft", "ArrowRight"].includes(event.key)) book.turn(event.key === "ArrowLeft" ? -1 : 1);
       if (event.key === "Escape") {
@@ -1106,8 +1149,8 @@
       node.setAttribute("aria-label", "Лабораторія");
       node.innerHTML = `<div class="lab-col"><div class="lab-night" hidden></div><div class="lab away" hidden><div class="lab-view"><div class="lab-world"><div class="lab-art"></div><div class="lab-plates"></div>`
         + `<nav class="lab-shaft" aria-label="Ліфт"><img src="${ART}lift-shaft.png" alt="" draggable="false">${FLOORS.map((name, floor) => `<button type="button" class="${floor < 3 ? "dim" : ""}" data-do="floor" data-arg="${floor}" aria-label="Викликати ліфт: ${name.slice(4)}" style="top:${WORLD.tops[floor]}px"><span>${name[0]}</span></button>`).join("")}`
-        + `<div class="lab-cabin"><i></i><button type="button"><img src="${ART}lift-cabin.png" alt="" draggable="false"></button><div class="lab-ride-place"></div></div></nav>`
-        + `<div class="lab-signs">${FLOORS.map((name, floor) => `<span style="top:${WORLD.tops[floor] - 20}px">${name}</span>`).join("")}</div></div></div>`
+        + `<div class="lab-cabin"><i></i><button type="button"><img src="${ART}lift-cabin.png" alt="" draggable="false"></button><div class="lab-ride-place"></div></div></nav></div>`
+        + `<div class="lab-signs">${FLOORS.map((name, floor) => `<span style="top:${WORLD.tops[floor] - 20}px">${name}</span>`).join("")}</div></div>`
         + `<div class="lab-top"></div><button type="button" class="lab-exit" data-do="exit" aria-label="Вийти з лабораторії">${icon("back")}</button><h1 class="lab-title">ЛАБОРАТОРІЯ</h1><div class="lab-icon-place"></div>`
         + `<div class="lab-alerts"></div><div class="lab-low"></div><section class="lab-panel" hidden></section></div><div class="lab-made-place"></div><div class="lab-book-place"></div><div class="lab-toast" role="status"></div></div><div class="lab-veil" aria-hidden="true"></div>`;
       const find = (selector) => node.querySelector(selector);
@@ -1127,7 +1170,7 @@
       el.low.addEventListener("pointermove", onScrubMove);
       el.low.addEventListener("pointerup", onScrubUp);
       el.low.addEventListener("pointercancel", onScrubUp);
-      el.view.addEventListener("wheel", (event) => { if (!ui.sel) { camera.x += event.deltaX || event.deltaY; place(false); } }, { passive: true });
+      el.view.addEventListener("wheel", onWheel, { passive: true });
       el.view.addEventListener("scroll", () => { el.view.scrollLeft = el.view.scrollTop = 0; }); // the browser must not scroll to a focused button
       document.body.append(node);
       watcher = new ResizeObserver(() => { if (night) fitNight(); if (lab) place(false); });
@@ -1142,6 +1185,7 @@
       wait = skipped = false;
       leaving = null;
       ui = freshUi();
+      markOpen(true);
       build();
       document.documentElement.classList.add("lab-open");
       history.pushState({ crypLab: true }, "");
@@ -1156,6 +1200,14 @@
       }
     }
 
+    // Read by game.js on the next start: a laboratory left open (the game was closed in it) opens again.
+    function markOpen(on) {
+      try {
+        if (on) localStorage.setItem("crypLabWasOpen:" + host.uid, "1");
+        else localStorage.removeItem("crypLabWasOpen:" + host.uid);
+      } catch (error) { /* no storage: the game starts on the Farm */ }
+    }
+
     // Removes everything at once (signed out, another account).
     function stop() {
       if (!el) return;
@@ -1163,6 +1215,8 @@
       stopTimers();
       clearInterval(ticker);
       clearTimeout(toastTimer);
+      clearTimeout(signsTimer);
+      lastView = null;
       watcher.disconnect();
       window.removeEventListener("popstate", out);
       document.removeEventListener("keydown", onKey);
@@ -1183,6 +1237,7 @@
       const then = leaving;
       leaving = () => {};
       session += 1; // an answer that comes now is too late
+      markOpen(false); // the player left: the next start of the game is on the Farm
       dip(() => {
         el.root.classList.remove("on");
         el.col.hidden = true;
@@ -1211,15 +1266,16 @@
     async function enter() {
       const mine = session;
       const again = Boolean(night);
-      night = { step: "light", stage: 4, lit: true, sale: false };
-      skipped = false;
+      const quick = !introOn(); // straight into the laboratory: no night and no flight
+      night = quick ? null : { step: "light", stage: 4, lit: true, sale: false };
+      skipped = quick;
       const load = async () => {
         const { lab: loaded } = await host.request("state");
         // Only cards may be left in the storage: the shelf is drawn full only if they are known.
         const stored = isStoreEmpty(loaded, null) ? (await host.request("cards")).result.cards : null;
         if (mine === session) { lab = loaded; cards = stored; note = placed(lab).some((item) => item.card.worn); }
       };
-      const loading = Promise.all([load(), buildingPictures(), new Promise((resolve) => setTimeout(resolve, calm() ? 0 : 760))]);
+      const loading = Promise.all([load(), buildingPictures(), new Promise((resolve) => setTimeout(resolve, calm() || quick ? 0 : 760))]);
       if (again) render(); else dip(() => { el.root.classList.add("on"); render(); });
       try {
         await loading;
@@ -1228,7 +1284,7 @@
         if (skipped) arrive(); else fly();
       } catch (error) {
         if (mine !== session) return;
-        night = { ...night, step: "failed", error: error.message };
+        night = { step: "failed", stage: 4, lit: true, sale: false, error: error.message };
         render();
       }
     }
@@ -1274,8 +1330,8 @@
       play(el.night.querySelector(".lab-scene"), zoom(24, -82, height / 2 / scale - 428, (t) => Math.pow(t, 1.7)), { duration: long, easing: "linear" });
       play(el.veil, [{ opacity: 0 }, { opacity: 0, offset: .55, easing: "ease-in-out" }, { opacity: 1, offset: .96 }, { opacity: 1 }], { duration: long });
       at(long, () => {
-        const cabin = cabinAt(ui.floor);
-        const x = width - 65, y = cabin + 19 - scrollUp(cabin, height); // the middle of the cabin
+        const cabin = cabinAt(ui.floor), { k, ox, up } = frameOf(width, height, cabin);
+        const x = ox + (WORLD.lift + 33 - camera.x) * k, y = (cabin + 19) * k - up; // the middle of the cabin
         el.lab.style.transformOrigin = `${x}px ${y}px`;
         play(el.lab, zoom(12, width / 2 - x, height / 2 - y, (t) => 1 - Math.pow(1 - t, 3), true), { duration: 1400, easing: "linear", fill: "backwards" });
         play(el.veil, [{ opacity: 1 }, { opacity: 0 }], { duration: 850, delay: 80, easing: "ease-in-out" });
