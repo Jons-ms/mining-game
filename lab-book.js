@@ -8,163 +8,279 @@
   "use strict";
 
   /*
-   * "Посібник лаборанта": 25 pages that turn around the rings. The texts are approved by the owner (docs/lab/DESIGN.md,
-   * section 5); every number of the game comes from lab-numbers.js, so a new price changes the book by itself.
-   * lab.js opens it: CrypLabBook.open(place, { page, intro, onIntro, onTurn, onHide, onClose }); `intro`: the switch of the entry animation. `onHide(true)`: nothing under the book is seen.
+   * "Посібник лаборанта": two books on one shelf (docs/lab/DESIGN.md, section 5).
+   *  - "start", "Знайомство": read once, in order. Every page is one thought: a picture, a few plain sentences, "Запам'ятай".
+   *  - "guide", "Довідник": opened when a number is needed. Every page: a picture or a chart, the numbers, the rules.
+   * Every number of the game comes from lab-numbers.js, so a new price changes the books by itself.
+   * lab.js opens the shelf: CrypLabBook.open(place, { pages, calm, onTurn, onHide, onClose }); `pages`: where each book was closed;
+   * `onHide(true)`: nothing under the books is seen.
    */
   const { CHIP_IDS, RAW, MACHINES, PRICES, CHIPS, CHIP_NAMES, RAW_NAMES } = N;
   const num = (value) => value.toLocaleString("uk-UA");
   const uah = (value) => `${num(value)}\u00a0₴`;
   const percent = (rate) => `${num(N.round(rate * 100, 1))}\u00a0%`;
   const PART_NAMES = { mem: "Пам’ять", cool: "Охолодження", power: "Живлення", board: "Плата", firm: "Прошивка" };
+  const PART_COLORS = { mem: "#D6307F", cool: "#1C9DC4", power: "#D98A00", board: "#2F9E6E", firm: "#7A5BE0" };
 
   // The ideal, the plain and any other card, counted by the formulas of the game. `all`: quality of the five parts, 0-1.
   const card = (chip, ...all) => N.cardStats(chip, all.map((part) => part * N.Q_MAX));
   const plain = [0, 0, 0, 0, 0], ideal = [1, 1, 1, 1, 1];
-  const partsPrice = MACHINES.reduce((total, part) => total + RAW.reduce((sum, item) => sum + (N.RECIPES[part][item] / 1000) * PRICES.raw[item], 0), 0);
+  const costOf = (part) => RAW.reduce((sum, item) => sum + (N.RECIPES[part][item] / 1000) * PRICES.raw[item], 0);
+  const partsPrice = MACHINES.reduce((total, part) => total + costOf(part), 0);
   const places = PRICES.servers.length * 2 * N.SLOTS_PER_COLUMN;
-  const hours = (parts) => { const { repairFrom, repairTo } = card("cryp", ...parts); return `від ${repairFrom} до ${repairTo} годин`; };
 
   // ---- Pieces of a page ----
   const b = (value) => `<strong>${value}</strong>`;
-  const p = (value, style = "") => `<p${style}>${value}</p>`;
+  const p = (value) => `<p>${value}</p>`;
   const note = (value) => `<p class="note">${value}</p>`;
   const dots = (...items) => `<ul>${items.map((item) => `<li><i></i><span>${item}</span></li>`).join("")}</ul>`;
-  const picture = (name, k, label = "", at = "") => `<span class="pic" ${label ? `role="img" aria-label="${label}"` : 'aria-hidden="true"'} style="${N.spriteStyle(name, k)}${at}"></span>`;
-  const badge = (value, at = "") => `<b class="badge"${at ? ` aria-hidden="true" style="${at}"` : ""}>${value}</b>`;
-  // A framed picture on squared paper: it stands on the bottom line unless `top` is given.
-  const view = (height, name, left, { top = null, bottom = 6, label, over = "" }) => `<div class="view" style="height:${height}px">${picture(name, 2, label, `;position:absolute;left:${left}px;${top === null ? `bottom:${bottom}` : `top:${top}`}px`)}${over}</div>`;
+  const badge = (value, color = "") => `<b class="badge"${color ? ` style="background:${color}"` : ""}>${value}</b>`;
+  // One picture of the sheet inside an SVG: at x, y, `k` times bigger.
+  function sprite(name, x = 0, y = 0, k = 1) {
+    const [left, top, width, height] = N.SPRITES[name];
+    return `<svg x="${x}" y="${y}" width="${width * k}" height="${height * k}" viewBox="${left} ${top} ${width} ${height}"><image href="assets/lab/sprites.png" width="300" height="465"/></svg>`;
+  }
+  // The same picture alone: it fills the box it stands in.
+  const picture = (name, label = "") => `<svg class="pic" viewBox="0 0 ${N.SPRITES[name][2]} ${N.SPRITES[name][3]}" ${label ? `role="img" aria-label="${label}"` : 'aria-hidden="true"'}>${sprite(name)}</svg>`;
+  // A framed picture on squared paper; it takes the room the text leaves.
+  const view = (inner) => `<div class="view">${inner}</div>`;
+  const drawing = (width, height, label, inner) => `<svg class="pic" viewBox="0 0 ${width} ${height}" role="img" aria-label="${label}">${inner}</svg>`;
   const cells = (tag, items) => items.map((item) => `<span role="${tag}">${item}</span>`).join("");
-  const table = (kind, head, rows, striped = true) => `<div role="table" class="table ${kind} ${striped ? "striped" : ""}"><div role="row" class="head">${cells("columnheader", head)}</div>${rows.map((row) => `<div role="row">${cells("cell", row)}</div>`).join("")}</div>`;
-  const page = (tone, section, title, ...body) => ({ tone, section, title, body: body.join("") });
+  const table = (kind, head, rows) => `<div role="table" class="table ${kind}"><div role="row" class="head">${cells("columnheader", head)}</div>${rows.map((row) => `<div role="row">${cells("cell", row)}</div>`).join("")}</div>`;
+  // Horizontal bars: [name, share 0-1, text, colour].
+  const bars = (kind, rows) => `<div class="bars ${kind}">${rows.map(([name, share, value, color]) => `<div><span>${name}</span><i><u style="width:${(share * 100).toFixed(1)}%${color ? `;background:${color}` : ""}"></u></i><span>${value}</span></div>`).join("")}</div>`;
 
-  // A machine: where its three secret places are, what the part gives from 0 to 100 %.
-  // `spots`: [text, badge x, badge y, line end x, line end y].
-  function machine(id, tone, { height, left, top, spots, gives, from, to, more }) {
-    const lines = spots.map(([, x, y, toX, toY]) => `<path d="M${x + 13} ${y + 13}L${toX} ${toY}"/><rect x="${toX - 3}" y="${toY - 3}" width="6" height="6"/>`).join("");
-    const over = `<svg aria-hidden="true">${lines}</svg>${spots.map(([, x, y], i) => badge(i + 1, `left:${x}px;top:${y}px`)).join("")}`;
-    return page(tone + " tight", "Станки", PART_NAMES[id], view(height, id, left, { top, label: PART_NAMES[id], over }),
-      `<div class="spots">${spots.map(([name], i) => `<span>${b(i + 1)}&nbsp; ${name}</span>`).join("")}</div>`, `<p class="gives">${gives}</p>`,
-      `<div class="scale"><div aria-hidden="true">${"<i></i>".repeat(10)}</div><span>${b("0 %")}<br>${from}</span><span>${b("100 %")}<br>${to}</span></div>`, p(more));
+  /*
+   * A chart of what one part gives: from the plain part (0 %, on the left) to the ideal one (100 %).
+   * `lines`: lists of values at equal steps, two lines are drawn as a band. `top`: the highest value of the axis.
+   * `from`, `to`: what is written at the two ends of the line; `mark`: [share, value] of a square on it.
+   */
+  function chart(title, lines, top, from, to, mark = null) {
+    const X = 10, Y = 52, W = 282, H = 78;
+    const high = (value) => Y + H - H * value / top;
+    const point = (value, i, all) => `${(X + W * i / (all.length - 1)).toFixed(1)},${high(value).toFixed(1)}`;
+    const path = (line) => line.map(point).join(" ");
+    // A text at an end of the line stands above everything the line does over its width.
+    const upper = lines[0], valueAt = (share) => { const at = share * (upper.length - 1), i = Math.min(upper.length - 2, Math.floor(at)); return upper[i] + (upper[i + 1] - upper[i]) * (at - i); };
+    const above = (value, end) => { const share = Math.min(1, value.length * 9 / W); return (high(Math.max(valueAt(end), valueAt(end ? 1 - share : share))) - 8).toFixed(1); };
+    const under = lines.length > 1 ? lines[1].map(point).reverse().join(" ") : `${X + W},${Y + H} ${X},${Y + H}`;
+    return `<svg class="chart" viewBox="0 0 302 158" role="img" aria-label="${title}: ${from} при 0 %, ${to} при 100 %">`
+      + `<text x="10" y="19">${title}</text>`
+      + [0, 0.5, 1].map((share) => `<path class="grid" d="M${X} ${Y + H * share}h${W}"/>`).join("")
+      + `<polygon class="area" points="${path(lines[0])} ${under}"/>${lines.map((line) => `<polyline class="line" points="${path(line)}"/>`).join("")}`
+      + (mark ? `<rect class="mark" x="${X + W * mark[0] - 5}" y="${(high(mark[1]) - 5).toFixed(1)}" width="10" height="10"/>` : "")
+      + `<text class="end" x="${X + 2}" y="${above(from, 0)}">${from}</text><text class="end" x="${X + W}" y="${above(to, 1)}" text-anchor="end">${to}</text>`
+      + `<text class="axis" x="10" y="150">деталь 0 %</text><text class="axis" x="292" y="150" text-anchor="end">100 %</text></svg>`;
   }
 
-  const CONTENTS = [["Перші кроки", 2], ["Будівля і ліфт", 3], ["Сировина і рецепти", 4], ["Чипи", 6], ["Станки й деталі", 7], ["Як покращити деталь", 13], ["Стіл збирання і рейтинг", 15], ["Сервери", 17], ["Ремонт і переплавка", 18], ["Світло і рахунки", 19], ["Сховище і перекази", 21], ["Що ще буде", 24]];
-  const COVER = [["p_chip", 58, 198], ["p_mem", 146, 192], ["p_cool", 262, 196], ["p_power", 60, 392], ["p_board", 150, 398], ["p_firm", 252, 394]];
-  const step = (n, name, k, title, more) => `<li>${badge(n)}<span>${picture(name, k)}</span><span>${b(title)}<br>${more}</span></li>`;
-  const floor = (n, title, more, color = "") => `<li>${`<b class="badge"${color ? ` style="background:${color}"` : ""}>${n}</b>`}<span>${b(title)}<br>${more}</span></li>`;
-  const chipCard = (chip) => {
-    const { min, max, per } = CHIPS[chip];
-    return `<div class="chip">${picture("ch_" + chip, 2)}<span>${b(CHIP_NAMES[chip])} · ${uah(PRICES.chips[chip])}<br><small>від ${num(min)} до ${num(max)} ${CHIP_NAMES[chip]} за ${per === "h" ? "годину" : "секунду"}</small></span></div>`;
-  };
-  const slider = (name, left, color) => `<div><span>${name}</span><i><u style="left:${left}%;background:${color}"></u></i></div>`;
-  const EXAMPLE = [80, 90, 50, 40, 40];
-  const example = EXAMPLE.reduce((total, value) => total + value, 0);
-  const soon = (n, title, more, color) => `<div class="soon"><b class="badge" style="background:${color}">${n}</b><span>${b(title)}<br>${more}</span></div>`;
+  // ---- "Знайомство": how the laboratory works ----
+  // `more`: the page of the other book with the numbers.
+  const story = (tone, title, picture, text, remember, more) => ({ tone, title, more, body: `${picture}${p(text)}<p class="note"><b>Запам’ятай</b>${remember}</p>` });
 
-  const PAGES = [
-    null, // the cover
-    null, // the contents
-    page("pink", "Початок", "Перші кроки", p("Від сировини до першої карти. П’ять кроків:"),
-      `<ol>${step(1, "cu", 2, "Купи сировину й чип", "у Магазині")}${step(2, "p_mem", 2, "Зроби 5 деталей", "кожну на своєму станку")}${step(3, "firm", 1, "Покращ деталі", "можна пропустити, але карта буде слабша")}${step(4, "card", 1, "Збери карту", "на столі збирання")}${step(5, "server", 1, "Постав на сервер", "і карта почне майнити")}</ol>`,
-      p("Намайнені монети самі йдуть у Сховище.")),
-    page("pink", "Початок", "Будівля і ліфт",
-      `<div class="lift"><div class="paper">${picture("lift", 3, "Ліфт")}</div><ul>${floor(5, "Ринок монет", "скоро")}${floor(4, "Аукціон", "скоро")}${floor(3, "Дизайн", "скоро")}${floor(2, "Поле", "сервери з картами", "#0B6388")}${floor(1, "Майстерня", "станки, стіл, склад", "#5A3FC0")}${floor("П", "Підвал", "Сховище, Щитова, Фонд", "#8A4B00")}</ul></div>`,
-      dots(b("Гортай убік") + ", щоб побачити всю будівлю.", b("Тягни жовтий ліфт") + " угору чи вниз, щоб змінити поверх.", b("Смужка внизу") + " екрана показує, де ти. Зелений квадрат: деталь готова. Жовтий: станок працює.")),
+  const step = (n, name, title, more) => `<li>${badge(n)}<span>${picture(name)}</span><span>${b(title)}<br>${more}</span></li>`;
+  const chain = (...steps) => `<ol class="chain">${steps.map((item, i) => step(i + 1, ...item)).join("")}</ol>`;
+  const floor = (n, title, more, color) => `<li>${badge(n, color)}<span>${b(title)}<br>${more}</span></li>`;
+  const role = (part, does) => `<li><span>${picture("p_" + part)}</span><span>${b(PART_NAMES[part])}<br>${does}</span></li>`;
 
-    page("brown", "Сировина", "Чотири матеріали", p("Кожну деталь станок робить із цих матеріалів:"),
-      `<div class="raw">${RAW.map((item) => `<div class="paper">${picture(item, 2)}<span>${b(RAW_NAMES[item])}<br>${uah(PRICES.raw[item])} за кг</span></div>`).join("")}</div>`,
-      dots("Купуєш кілограмами, а станок бере грами. Залишок лежить на складі.", "Усе для лабораторії купується зі звичайного банку.", "Покращення деталей сировини не бере.")),
-    page("brown", "Сировина", "Рецепти деталей", p("Скільки грамів іде на одну деталь:"),
-      table("recipes", ["Деталь", "Мідь", "Алюм.", "Пласт.", "Кремн."], MACHINES.map((part) => [`<span>${picture("p_" + part, 1)}</span>${part === "cool" ? "Охолодж." : PART_NAMES[part]}`, ...RAW.map((item) => N.RECIPES[part][item] || "—")])
-        .concat([["Разом", ...RAW.map((item) => MACHINES.reduce((total, part) => total + N.RECIPES[part][item], 0))]])),
-      note(`Сировина на 5 деталей коштує приблизно ${b(uah(partsPrice))}. Чип купується окремо.`), p(`Не потрібна деталь? Мультистанок переплавить її й поверне ${percent(N.MELT_RETURN)} матеріалів.`)),
-    page("brown", "Сировина", "Чипи", p("Чип вирішує, яку монету майнить карта і з якої швидкості вона починає."), CHIP_IDS.map(chipCard).join(""),
-      dots("Чипи лише купують у Магазині, станка для них немає.", "Чип не можна вийняти з готової карти.", "Перше число: проста пам’ять, 0 %. Друге: ідеальна, 100 %, із таким самим охолодженням.")),
+  // How money and things go round: boxes with pictures and arrows between them.
+  function links() {
+    const box = (x, y, name, k, label) => {
+      const [, , width, height] = N.SPRITES[name];
+      return `<rect class="box" x="${x}" y="${y}" width="86" height="66"/>${sprite(name, x + 43 - width * k / 2, y + 25 - height * k / 2, k)}<text x="${x + 43}" y="${y + 60}" text-anchor="middle">${label}</text>`;
+    };
+    const arrow = (d, x, y, turn) => `<path class="way" d="${d}"/><path class="tip" d="M0 -6L8 0L0 6z" transform="translate(${x} ${y}) rotate(${turn})"/>`;
+    return `<svg class="links" viewBox="0 0 302 244" role="img" aria-label="Твій банк, Магазин, Майстерня, Сервери, Сховище і знову твій банк. Світло для серверів оплачує Сховище.">`
+      + arrow("M86 33h14", 100, 33, 0) + arrow("M194 33h14", 208, 33, 0) + arrow("M259 66v15", 259, 81, 90) + arrow("M216 122h-14", 202, 122, 180) + arrow("M108 122h-14", 94, 122, 180) + arrow("M43 89v-15", 43, 74, -90)
+      + arrow("M43 155v56h157", 200, 211, 0) + arrow("M259 155v15", 259, 170, 90)
+      + `<rect class="box" x="0" y="0" width="86" height="66"/><text x="43" y="35" class="big" text-anchor="middle">₴</text><text x="43" y="60" text-anchor="middle">Твій банк</text>`
+      + box(108, 0, "cu", 0.9, "Магазин") + box(216, 0, "firm", 0.52, "Майстерня") + box(216, 89, "server", 0.44, "Сервери")
+      + `<rect class="box" x="108" y="89" width="86" height="66"/><rect x="125" y="104" width="16" height="16" fill="#D6307F" stroke="#211A4E" stroke-width="2"/><rect x="143" y="104" width="16" height="16" fill="#3FE0FF" stroke="#211A4E" stroke-width="2"/><rect x="161" y="104" width="16" height="16" fill="#FFAD3D" stroke="#211A4E" stroke-width="2"/><text x="151" y="149" text-anchor="middle">Монети</text>`
+      + box(0, 89, "vault", 0.44, "Сховище") + box(216, 178, "meter", 0.46, "Щитова") + `<text x="122" y="203" text-anchor="middle">₴ за світло</text></svg>`;
+  }
 
-    page("violet", "Станки", "Як працює станок", view(160, "board", 71, { label: "Станок" }),
-      dots(`${b("Виготовити.")} Із сировини виходить проста деталь, 0 %. На першому рівні це ${N.FULL_MINUTES[0]} хв.`, b("Покращити.") + " Проста деталь стає сильнішою. Зробити це можна лише раз.", b("Одна робота за раз.") + " Запущену роботу не можна скасувати.", b("«Готово»") + " на табличці: натисни «Забрати», і деталь піде на склад."),
-      note("Усі 5 станків входять у ціну лабораторії. Світла вони не споживають.")),
-    machine("mem", "pink", { height: 184, left: 69, top: 8, spots: [["Прес: «Тиск преса»", 8, 8, 149, 64], ["Плати: «Синхронізація шин»", 264, 140, 197, 100], ["Пульт: «Частота калібрування»", 8, 140, 103, 56]],
-      gives: "Швидкість майнінгу", from: "як найслабша карта з Магазину", to: "удвічі швидше за найкращу", more: `Чим сильніша пам’ять, тим більше світла бере карта: до +${percent(card("cryp", 1, 0, 0, 0, 0).kw / card("cryp", ...plain).kw - 1)}. І їй потрібне добре охолодження.` }),
-    machine("cool", "blue", { height: 184, left: 69, top: 12, spots: [["Бак: «В’язкість пасти»", 264, 112, 201, 112], ["Вентилятор: «Кут лопатей»", 8, 8, 125, 88], ["Ребра: «Щільність радіатора»", 264, 8, 201, 52]],
-      gives: "Дає пам’яті працювати на повну", from: "пам’ять не дає приросту", to: "пам’ять працює вся", more: "Пам’ять 80 % з охолодженням 50 % працює як 50 %. На карті з’явиться значок «Тротлінг», а світло вона бере, як і раніше." }),
-    machine("power", "brown", { height: 184, left: 71, top: 9, spots: [["Котушка: «Напруга пайки»", 8, 70, 99, 89], ["Розряд: «Фаза струму»", 264, 8, 163, 27], ["Екран: «Пульсація струму»", 264, 140, 155, 141]],
-      gives: "Менший рахунок за світло", from: "звичайне споживання", to: "удвічі менше світла", more: "Найбільше допомагає картам Bitc: вони споживають найбільше." }),
-    machine("board", "green", { height: 176, left: 71, top: 10, spots: [["Лазер: «Товщина шару»", 8, 8, 103, 50], ["Камера: «Температура печі»", 264, 74, 175, 70], ["Заготовка: «Кількість шарів»", 8, 130, 123, 94]],
-      gives: "Скільки карта пропрацює до ремонту", from: hours(plain), to: hours(ideal), more: "Точний час щоразу випадковий. Зношена карта зупиняється, але її можна відремонтувати." }),
-    machine("firm", "violet", { height: 176, left: 65, top: 12, spots: [["Екран: «Глибина компіляції»", 8, 8, 137, 44], ["Гніздо чипа: «Ключ шифрування»", 8, 128, 149, 126], ["Графік: «Рівень оптимізації»", 264, 8, 213, 60]],
-      gives: "Скільки карта майнить без тебе", from: `${card("cryp", ...plain).offlineMin} хвилина`, to: `${card("cryp", ...ideal).offlineMin} хвилин`, more: "Відлік починається, щойно ти виходиш із гри." }),
-    page("violet", "Станки", "Як покращити деталь", `<div class="paper sliders">${slider("Час", 78, "#4ADE80")}${slider("Секрет 1", 30, "#FF4FA8")}${slider("Секрет 2", 62, "#3FE0FF")}${slider("Секрет 3", 14, "#FBBF24")}</div>`,
-      dots(`Кожен із 4 повзунків дає до ${b("25 %")} вдалості.`, b("Час") + " чесний: довша робота дає більше.", b("Три секретні") + " мають приховане правильне місце. Чим ближче повзунок, тим краще.",
-        "Правильні місця в кожного гравця свої, і для кожної деталі теж. Вони ніколи не змінюються: знайдене один раз працює завжди.", "Вдалість деталі лишається назавжди. Щоб спробувати ще, зроби нову деталь.", `Станок пам’ятає ${N.TRIES_KEPT} останніх спроб, але лише на цьому пристрої.`)),
-    page("violet", "Станки", "Рівні станка", p("Рівень пришвидшує і виготовлення, і покращення:"),
-      table("levels", ["Рівень", "Повний час", "Ціна"], N.FULL_MINUTES.map((time, i) => [i + 1, `${time} хв`, i ? uah(PRICES.levels[i]) : "у ціні лабораторії"])),
-      dots("Рівень піднімається миттєво.", "На вдалість деталі рівень не впливає: сильна деталь виходить і на першому.", "Кожен станок покращується окремо.", "Найменше значення повзунка «Час» — десята частина повного часу.")),
-
-    page("blue", "Карта", "Стіл збирання", view(150, "table", 67, { label: "Стіл збирання" }), `<div class="six">${["chip", ...MACHINES].map((part) => `<div>${picture("p_" + part, 1)}<span>${part === "chip" ? "Чип" : PART_NAMES[part]}</span></div>`).join("")}</div>`,
-      dots("Потрібні всі 6 деталей. Прості, на 0 %, теж підходять.", "Перед збиранням видно рейтинг, швидкість, кВт, автономність і чи буде тротлінг.", `Збирання миттєве, але ${b("розібрати карту не можна")}.`, "Готова карта йде на склад, звідти на сервер.")),
-    page("blue", "Карта", "Рейтинг карти", view(132, "card", 48, { bottom: 10, label: "Готова карта" }), p("Рейтинг — це середня вдалість п’яти деталей. Чип не рахується. Приклад:"),
-      `<div class="bars">${MACHINES.map((part, i) => `<div><span>${PART_NAMES[part]}</span><i><u style="width:${EXAMPLE[i]}%;background:${["#FF4FA8", "#1C9DC4", "#D98A00", "#2F9E6E", "#7A5BE0"][i]}"></u></i><span>${EXAMPLE[i]}</span></div>`).join("")}</div>`,
-      note(`${EXAMPLE.join(" + ")} = ${example} із 500. Рейтинг карти ${b(`${example / 5} %`)}.`), p("Рейтинг 100 % має карта, у якої всі п’ять деталей ідеальні.")),
-    page("blue", "Карта", "Сервери", view(196, "server", 53, { label: "Сервер" }),
-      table("servers", ["Сервер", `${N.SLOTS_PER_COLUMN} слоти`, `ще ${N.SLOTS_PER_COLUMN} слоти`], PRICES.servers.map((price, i) => [i + 1, price ? uah(price) : "у ціні", uah(PRICES.columns[i])])),
-      dots(`Новий сервер має один стовпчик на ${N.SLOTS_PER_COLUMN} карти. Другий стовпчик купується окремо.`, `Усього поміщається ${places} карт.`, "Сюди стають лише карти, зібрані в лабораторії.")),
-    page("blue", "Карта", "Ремонт і переплавка", view(172, "multi", 60, { label: "Мультистанок" }), p(`${b("Мультистанок")} купується окремо, ${uah(PRICES.multi)}. Одна робота за раз.`),
-      dots(`${b("Ремонт.")} Зношену карту зніми з сервера. Потрібно ${N.REPAIR_COST.cu} г міді, ${N.REPAIR_COST.pl} г пластику і ${N.REPAIR_COST.si} г кремнію. Карта знову як нова, рейтинг не змінюється.`, `${b("Переплавка.")} Непотрібна деталь повертає ${percent(N.MELT_RETURN)} матеріалів.`),
-      table("multi", ["Рівень", ...N.REPAIR_MINUTES.map((_, i) => i + 1)], [["Ремонт, хв", ...N.REPAIR_MINUTES], ["Переплавка, хв", ...N.MELT_MINUTES]], false), p("Рівні коштують стільки ж, як у станків.")),
-
-    page("brown", "Світло і банк", "Скільки світла бере карта", p(`1 кВт·год коштує ${b(uah(N.LIGHT_PRICE))}. Споживання карти в кВт:`),
-      table("light", ["Чип", "усе 0&nbsp;%", "лише пам’ять 100&nbsp;%", "лише живлення 100&nbsp;%", "усе 100&nbsp;%"], CHIP_IDS.map((chip) => [CHIP_NAMES[chip], ...[plain, [1, 0, 0, 0, 0], [0, 0, 1, 0, 0], ideal].map((parts) => num(card(chip, ...parts).kw))])),
-      note(`Приклад: проста карта Bitc бере ${num(CHIPS.bitc.kw)} кВт. За годину це ${num(CHIPS.bitc.kw)} × ${N.LIGHT_PRICE} = ${b(uah(CHIPS.bitc.kw * N.LIGHT_PRICE))}.`),
-      dots("Платять усі карти лабораторії, навіть CRYP.", "Пам’ять збільшує споживання, живлення зменшує.", "Зношена карта й карта на ремонті світла не беруть.", "Рахунок лабораторії окремий від рахунку ферми.")),
-    page("brown", "Світло і банк", "Щитова", view(188, "meter", 73, { label: "Щитова" }),
-      dots("Рахунок приходить щогодини. На оплату є час до наступного рахунку.", `Несплачений рахунок стає ${b("боргом")}. Поки є борг, усі сервери стоять, а за перекази зі Сховища береться комісія ${percent(N.DEBT_FEE_RATE)}.`, "Борг можна гасити частинами.", b("Автооплата") + " спершу вимкнена. Вона бере ₴ лише зі Сховища. Якщо їх не вистачить, решта стане боргом.")),
-    page("brown", "Світло і банк", "Сховище", view(196, "vault", 23, { label: "Сховище" }), p("Це банк лабораторії, окремий від звичайного."),
-      dots("Намайнені монети самі йдуть у гаманці Сховища. Усі гаманці відкриті одразу.", "₴ у Сховищі потрібні, щоб платити за світло.", "Станки, сервери й сировину купуєш зі звичайного банку.", "У Подіумі лабораторія та її Сховище поки не рахуються.")),
-    page("brown", "Світло і банк", "Перекази між банками", p(b("У Сховище") + " зі звичайного банку, щоб платити за світло:"),
-      table("fees", ["₴ за добу", "Комісія"], [[`до ${num(N.TOP_UP_FREE)}`, "немає"], [`понад ${num(N.TOP_UP_FREE)}`, `${percent(N.TOP_UP_FEE_RATE)} із перевищення`]]), p(b("Зі Сховища") + " у свій звичайний банк:", ' class="low"'),
-      dots("Можна забрати CRYP, Blue, Bitc і ₴.", `Без лімітів і без комісії, якщо немає боргу. Під час боргу комісія ${percent(N.DEBT_FEE_RATE)}.`, "Якщо у твоєму звичайному банку немає картки цієї валюти, переказ не пройде. Гроші лишаться у Сховищі.")),
-    page("brown", "Світло і банк", "Фонд", view(190, "fund", 101, { bottom: 7, label: "Фонд" }), p(`Щоразу, коли ти платиш за світло лабораторії, ${b(percent(N.FUND_RATE))} цієї суми повертається у твій Фонд.`),
-      dots("Поки що Фонд лише накопичується, зняти гроші не можна.", "Він знадобиться, коли з’являться власні монети гравців.")),
-
-    page("green", "Далі", "Що ще буде", p("Три верхні поверхи вже стоять, але світла там поки немає:"), soon(3, "Дизайн", "Власний вигляд твоїх карт.", "#5A3FC0"), soon(4, "Аукціон", "Продаж зібраних карт іншим гравцям.", "#8A4B00"), soon(5, "Ринок монет", "Торгівля монетами, які створять гравці.", "#B3206F"),
-      dots("Поверх засвітиться, коли вийде його система. Доплачувати за нього не треба.", "Непотрібні карти поки зберігай на складі."))
+  const START = [
+    { id: "cover", title: "Знайомство" },
+    story("pink", "Навіщо лабораторія", view(drawing(190, 76, "Відеокарта, зібрана в лабораторії", sprite("card", 14, 12) + `<rect x="128" y="20" width="48" height="36" fill="#211A4E"/><text x="152" y="46" text-anchor="middle" style="font-size:28px;fill:#FFFFFF">×2</text>`)),
+      `На Фермі працюють карти з Магазину. Тут ти збираєш ${b("власні")}. Найкраща з них майнить удвічі швидше за найкращу карту з Магазину і ще до години працює, коли ти вийшов із гри. Натомість лабораторія бере світло, і за нього треба платити.`,
+      "Що кращі деталі, то краща карта.", "chips"),
+    { tone: "pink", title: "Увесь шлях", more: "floors", body: p("Усе йде одним ланцюжком: кожен крок готує наступний.")
+      + chain(["cu", "Сировина й чип", "купуєш у Магазині"], ["p_board", "Деталі", "робиш і покращуєш на станках"], ["card", "Карта", "збираєш на столі з 6 деталей"], ["server", "Монети", "карта майнить на сервері"], ["vault", "Сховище", "сюди йдуть намайнені монети"])
+      + `<p class="note"><b>Запам’ятай</b>Щось не виходить? Подивись, якого кроку бракує.</p>` },
+    { tone: "pink", title: "Як усе пов’язано", more: "vault", body: links()
+      + p(`У лабораторії свій банк — ${b("Сховище")}. Купуєш ти все зі звичайного банку, а монети й гроші на світло лежать у Сховищі.`)
+      + `<p class="note"><b>Запам’ятай</b>Тримай у Сховищі трохи ₴, щоб було чим платити за світло.</p>` },
+    { tone: "violet", title: "Як ходити будівлею", more: "floors", body: `<div class="lift"><div class="paper">${picture("lift", "Ліфт")}</div><ul>${floor("3–5", "Верхні поверхи", "відкриються згодом", "#544A8C")}${floor(2, "Поле", "сервери з картами", "#0B6388")}${floor(1, "Майстерня", "станки, стіл, склад", "#5A3FC0")}${floor("П", "Підвал", "Сховище і Щитова", "#8A4B00")}</ul></div>`
+      + p(`${b("Гортай убік")}, щоб побачити весь поверх. ${b("Тягни жовтий ліфт")}, щоб змінити поверх. ${b("Натисни на річ")}, щоб відкрити її.`)
+      + `<p class="note"><b>Запам’ятай</b>Зелений квадрат на смужці внизу: деталь готова.</p>` },
+    story("brown", "Сировина й чип", view(drawing(190, 84, "Мідь, алюміній, пластик, кремній і три чипи", sprite("cu", 4, 12) + sprite("al", 56, 3) + sprite("pl", 109, 0) + sprite("si", 154, 1) + sprite("ch_cryp", 34, 46) + sprite("ch_blue", 79, 46) + sprite("ch_bitc", 124, 46))),
+      `Деталі роблять із міді, алюмінію, пластику й кремнію. Сировину й чипи продає Магазин, розділ «Лабораторія». ${b("Чип")} вирішує, яку монету майнитиме карта: CRYP, Blue чи Bitc.`,
+      "Чип лишається в карті назавжди.", "raw"),
+    story("violet", "Станок", view(picture("board", "Станок")),
+      `Для кожної деталі є свій станок, усього їх п’ять. Він бере сировину зі складу і за якийсь час робить ${b("просту деталь")}, на 0 %. Станок працює й тоді, коли тебе немає в грі.`,
+      "Готову деталь треба забрати, інакше станок стоїть. Запущену роботу не скасувати.", "machine"),
+    story("violet", "Як покращити деталь", view(drawing(200, 92, "Чотири повзунки", ["Час", "?", "?", "?"].map((name, i) => `<text x="10" y="${20 + i * 21}">${name}</text><path d="M48 ${14 + i * 21}h142" stroke="#211A4E" stroke-width="4"/><rect x="${[150, 80, 118, 62][i]}" y="${6 + i * 21}" width="10" height="16" fill="${["#4ADE80", "#FF4FA8", "#3FE0FF", "#FBBF24"][i]}" stroke="#211A4E" stroke-width="2"/>`).join(""))),
+      `Ставиш чотири повзунки, і деталь отримує ${b("вдалість")}: від 0 до 100 %. Довший час завжди кращий. В інших трьох є таємне правильне місце. Воно лише твоє, не змінюється, і знайти його можна тільки спробами.`,
+      "Одна деталь — одна спроба. Рухай по одному повзунку, так видно, що допомогло.", "sliders"),
+    { tone: "violet", title: "П’ять деталей", more: "mem", body: p("Кожна деталь відповідає за щось одне:")
+      + `<ul class="roles">${role("mem", "карта майнить швидше")}${role("cool", "дає пам’яті працювати на повну")}${role("power", "менший рахунок за світло")}${role("board", "карта довше працює до ремонту")}${role("firm", "карта довше майнить без тебе")}</ul>`
+      + `<p class="note"><b>Запам’ятай</b>Пам’ять і охолодження покращуй разом: слабше охолодження її стримує.</p>` },
+    story("blue", "Карта", view(picture("table", "Стіл збирання")),
+      `На столі збирання чип і п’ять деталей стають картою. ${b("Рейтинг")} карти — це середня вдалість п’яти деталей. Його видно ще до збирання, тож можна спокійно приміряти різні деталі.`,
+      "Розібрати готову карту не можна.", "rating"),
+    story("blue", "Сервер і монети", view(drawing(240, 96, "Сервер і Сховище", sprite("server", 2, 2) + sprite("vault", 112, 2) + `<path d="M98 43h6v-7l10 12l-10 12v-7h-6z" fill="#211A4E"/>`)),
+      "Постав карту на сервер, і вона почне майнити. Монети самі падають у Сховище в підвалі. Звідти ти забираєш їх у свій банк і продаєш на біржі, як звичайні.",
+      "Щоб забрати монети, у твоєму банку має бути картка цієї валюти.", "servers"),
+    story("brown", "Світло", view(picture("meter", "Щитова")),
+      `Карти на серверах беруть світло, і щогодини в Щитову приходить рахунок. Платиш ₴ зі Сховища, на це є година. Не встиг — рахунок стає ${b("боргом")}, і всі сервери стоять, доки його не сплатиш.`,
+      "Увімкни автооплату і поповнюй Сховище.", "bill"),
+    story("green", "Ремонт", view(picture("multi", "Мультистанок")),
+      `Плата потроху зношується, і колись карта зупиниться. Її полагодить ${b("мультистанок")}, його купують окремо. Після ремонту карта знову як нова. А ще він переплавляє зайві деталі й повертає частину сировини.`,
+      "Що краща плата, то рідше ремонт.", "repair"),
+    { tone: "green", title: "Твоя перша карта", more: "recipes", body: p("Тепер ти знаєш, як усе працює. Почни так:")
+      + `<ol class="todo">${[`Купи по 1 кг кожної сировини (${uah(RAW.reduce((sum, item) => sum + PRICES.raw[item], 0))}) і чип CRYP (${uah(PRICES.chips.cryp)})`, "Зроби по деталі на кожному з 5 станків", "Збери карту на столі", "Поклади ₴ у Сховище на світло", "Постав карту на сервер"].map((item, i) => `<li>${badge(i + 1)}<span>${item}</span></li>`).join("")}</ol>`
+      + `<p class="note"><b>Запам’ятай</b>Перша карта може бути проста. Покращувати деталі почнеш потім.</p><button type="button" class="next-book" data-go="guide:contents">Відкрити Довідник</button>` }
   ];
 
-  function pageHtml(n) {
-    if (n === 0) {
-      return `<div class="cover"><h1>ПОСІБНИК<br>ЛАБОРАНТА</h1>${picture("card", 2, "Відеокарта, зібрана в лабораторії", ";position:absolute;left:92px;top:262px")}${COVER.map(([name, x, y]) => picture(name, 2, "", `;position:absolute;left:${x}px;top:${y}px`)).join("")}<p>Як працює лабораторія:<br>від сировини до монет</p><p class="hint">Гортай пальцем →</p></div>`;
-    }
-    if (n === 1) return `<div class="text contents"><h2>Зміст</h2>${CONTENTS.map(([name, to]) => `<button type="button" data-page="${to}"><span>${name}</span><span>${to}</span></button>`).join("")}</div>`;
-    const { tone, section, title, body } = PAGES[n];
-    return `<div class="text ${tone}"><div class="top"><span>${section}</span><span>${n}</span></div><h2>${title}</h2><div class="body">${body}</div></div>`;
+  // ---- "Довідник": all the numbers ----
+  const sheet = (id, tone, section, title, ...body) => ({ id, tone, section, title, body: body.join("") });
+
+  // A part: its machine, the three secret sliders, the chart from 0 to 100 %, the rules.
+  const partPage = (part, tone, gives, sliders, graph, ...rules) => sheet(part, tone, "Деталі", PART_NAMES[part],
+    `<div class="part"><div class="view">${picture(part, "Станок")}</div><div><p class="gives">${gives}</p><p class="small">Повзунки:<br>${sliders.join(",<br>")}</p></div></div>`, graph, dots(...rules));
+  const hours = (value) => card("cryp", 0, 0, 0, value, 0);
+  const steps = [0, 0.25, 0.5, 0.75, 1];
+  const chipRow = (chip) => {
+    const { min, max, per, kw } = CHIPS[chip];
+    return `<div class="chip"><span>${picture("ch_" + chip)}</span><span>${b(CHIP_NAMES[chip])} · ${uah(PRICES.chips[chip])}<br><small>${num(min)} → ${num(max)} за ${per === "h" ? "годину" : "секунду"}<br>світло від ${num(kw)} кВт</small></span></div>`;
+  };
+  const EXAMPLE = [80, 90, 50, 40, 40];
+  const example = EXAMPLE.reduce((total, value) => total + value, 0);
+  const TILES = [["raw", "cu", "Сировина"], ["recipes", "store", "Рецепти"], ["chips", "p_chip", "Чипи"], ["machine", "board", "Станки"], ["sliders", "p_firm", "Повзунки"], ["mem", "p_mem", "П’ять деталей"], ["rating", "card", "Карта"], ["servers", "server", "Сервери"], ["light", "meter", "Світло"], ["repair", "multi", "Ремонт"], ["vault", "vault", "Сховище"], ["floors", "lift", "Поверхи"]];
+
+  const GUIDE = [
+    { id: "cover", title: "Довідник" },
+    { id: "contents", title: "Зміст", tone: "violet", body: `<div class="tiles">${TILES.map(([id, name, title]) => `<button type="button" data-go="guide:${id}"><span>${picture(name)}</span><b>${title}</b></button>`).join("")}</div>` },
+
+    sheet("raw", "brown", "Сировина", "Чотири матеріали",
+      `<div class="raw">${RAW.map((item) => `<div class="paper"><span>${picture(item)}</span><span>${b(RAW_NAMES[item])}<br>${uah(PRICES.raw[item])} за кг</span></div>`).join("")}</div>`,
+      dots("Купуєш цілими кілограмами в Магазині, станок бере грами.", "Залишок лежить на складі, ліміту немає.", "Платиш зі звичайного банку, не зі Сховища.")),
+    sheet("recipes", "brown", "Сировина", "Рецепти деталей",
+      table("recipes", ["Грами", "Мідь", "Алюм.", "Пласт.", "Кремн."], MACHINES.map((part) => [PART_NAMES[part], ...RAW.map((item) => N.RECIPES[part][item] || "—")])
+        .concat([["Разом", ...RAW.map((item) => MACHINES.reduce((total, part) => total + N.RECIPES[part][item], 0))]])),
+      dots("Рецепт іде на виготовлення. Покращення сировини не бере.", "Чипи не виготовляють, їх купують готовими.")),
+    sheet("cost", "brown", "Сировина", "Скільки коштує деталь",
+      bars("cost", MACHINES.map((part) => [PART_NAMES[part], costOf(part) / Math.max(...MACHINES.map(costOf)), uah(costOf(part)), PART_COLORS[part]])),
+      note(`Сировина на всі 5 деталей: ${b(uah(partsPrice))}. Чип окремо.`),
+      dots("Це ціна сировини, яка піде на одну деталь.", "Найдорожчий матеріал — кремній, тому пам’ять коштує найбільше.")),
+    sheet("chips", "brown", "Сировина", "Чипи", CHIP_IDS.map(chipRow).join(""),
+      dots("Перше число: пам’ять 0 %, як у найслабшої карти з Магазину.", "Друге: пам’ять і охолодження 100 %, удвічі швидше за найкращу.")),
+
+    sheet("machine", "violet", "Станки", "Що робить станок",
+      table("does", ["", "Виготовити", "Покращити"], [["Бере", "сировину", "просту деталь"], ["Дає", "деталь 0 %", "від 0 до 100 %"], ["Триває", "повний час", `від ${N.TIME_MIN} % часу`], ["Скільки разів", "завжди", "лише раз"]]),
+      dots("Одна робота за раз, скасувати її не можна.", "Працює й тоді, коли тебе немає в грі.", "Готова деталь чекає, доки не натиснеш «Забрати».", "Усі 5 станків уже в ціні лабораторії. Світла вони не беруть.")),
+    sheet("levels", "violet", "Станки", "Рівні станка",
+      bars("levels", N.FULL_MINUTES.map((time, i) => [badge(i + 1), time / N.FULL_MINUTES[0], `${b(`${time} хв`)}<br>${i ? uah(PRICES.levels[i]) : "одразу"}`])),
+      dots("Смужка — повний час роботи.", "На вдалість деталі рівень не впливає.", "Кожен станок покращується окремо й миттєво.")),
+    sheet("sliders", "violet", "Станки", "Повзунки",
+      `<div class="quarters">${[["Час", "#2F9E6E"], ["Секрет 1", "#D6307F"], ["Секрет 2", "#1C7FA6"], ["Секрет 3", "#A86400"]].map(([name, color]) => `<div style="background:${color}">${b("25 %")}<span>${name}</span></div>`).join("")}</div>`,
+      p("Кожен повзунок дає до 25 % вдалості."),
+      dots(`${b("Час")}: більше — краще.`, `${b("Секрети")}: чим ближче до правильного місця, тим краще. Місця свої в кожного гравця й на кожному станку.`, "Правильні місця ніколи не змінюються.", `Станок показує ${N.TRIES_KEPT} останніх спроб стовпчиками. Натисни стовпчик, і повзунки стануть як тоді. Список живе лише на цьому пристрої.`)),
+
+    partPage("mem", "pink", "Швидкість", ["Частота калібрування", "Тиск преса", "Синхронізація шин"],
+      chart("Швидкість карти з чипом Bitc за годину", [steps.map((value) => card("bitc", value, value, 0, 0, 0).speed)], CHIPS.bitc.max, `${num(CHIPS.bitc.min)} Bitc`, `${num(CHIPS.bitc.max)} Bitc`),
+      `Сильна пам’ять бере більше світла: до +${percent(card("cryp", 1, 0, 0, 0, 0).kw / card("cryp", ...plain).kw - 1)}.`, "Потребує охолодження, не слабшого за неї."),
+    partPage("cool", "blue", "Не стримує пам’ять", ["В’язкість пасти", "Кут лопатей", "Щільність радіатора"],
+      chart("Скільки працює пам’ять 80 %", [[0, 20, 40, 60, 80, 80]], 100, "не працює", "80 %", [0.8, 80]),
+      "Охолодження слабше за пам’ять — це «Тротлінг». Пам’ять 80 % з охолодженням 50 % працює як 50 %.", "Світло така карта бере за повною пам’яттю."),
+    partPage("power", "brown", "Менше світла", ["Напруга пайки", "Фаза струму", "Пульсація струму"],
+      chart("Споживання карти", [steps.map((value) => card("cryp", 0, 0, value, 0, 0).kw / CHIPS.cryp.kw * 100)], 100, "звичайне", "удвічі менше"),
+      "Найбільше допомагає картам Bitc: вони беруть найбільше світла."),
+    partPage("board", "green", "Довше до ремонту", ["Товщина шару", "Температура печі", "Кількість шарів"],
+      chart("Годин роботи до ремонту", [steps.map((value) => hours(value).repairTo), steps.map((value) => hours(value).repairFrom)], hours(1).repairTo, `${hours(0).repairFrom}–${hours(0).repairTo} год`, `${hours(1).repairFrom}–${hours(1).repairTo} год`),
+      "Точний час щоразу випадковий, у межах смуги.", "Рахується лише час, коли карта майнить."),
+    partPage("firm", "violet", "Довше без тебе", ["Глибина компіляції", "Ключ шифрування", "Рівень оптимізації"],
+      chart("Хвилин роботи без тебе", [steps.map((value) => card("cryp", 0, 0, 0, 0, value).offlineMin)], 60, `${num(card("cryp", ...plain).offlineMin)} хв`, `${num(card("cryp", ...ideal).offlineMin)} хв`),
+      "Відлік починається, щойно ти виходиш із гри.", "Потім карта чекає, доки ти повернешся."),
+
+    sheet("rating", "blue", "Карта", "Рейтинг карти", p("Рейтинг — середня вдалість п’яти деталей. Чип не рахується. Приклад:"),
+      bars("", MACHINES.map((part, i) => [PART_NAMES[part], EXAMPLE[i] / 100, EXAMPLE[i] + " %", PART_COLORS[part]])),
+      note(`${EXAMPLE.join(" + ")} = ${example}<br>${example} : 5 = рейтинг ${b(`${example / 5} %`)}`)),
+    sheet("depends", "blue", "Карта", "Що від чого залежить",
+      table("depends", ["Характеристика", "Деталі"], [["Монета", "чип"], ["Швидкість", "чип, пам’ять, охолодження"], ["Світло, кВт", "чип, пам’ять, живлення"], ["Час без тебе", "прошивка"], ["До ремонту", "плата"]]),
+      dots("Усе це видно на столі ще до збирання.", "Збирання миттєве й безкоштовне. Прості деталі, 0 %, теж підходять.", "Розібрати карту чи вийняти чип не можна.")),
+    sheet("servers", "blue", "Карта", "Сервери",
+      table("servers", ["Сервер", `${N.SLOTS_PER_COLUMN} слоти`, `ще ${N.SLOTS_PER_COLUMN} слоти`], PRICES.servers.map((price, i) => [i + 1, price ? uah(price) : "у ціні", uah(PRICES.columns[i])])),
+      dots(`Усього поміщається ${places} карт.`, "Сюди стають лише карти, зібрані в лабораторії.", "Ставити й знімати карту можна безкоштовно і скільки завгодно.")),
+
+    sheet("light", "brown", "Світло", "Скільки світла бере карта",
+      table("light", ["кВт", "усе 0&nbsp;%", "пам’ять 100&nbsp;%", "живлення 100&nbsp;%", "усе 100&nbsp;%"], CHIP_IDS.map((chip) => [CHIP_NAMES[chip], ...[plain, [1, 0, 0, 0, 0], [0, 0, 1, 0, 0], ideal].map((parts) => num(card(chip, ...parts).kw))])),
+      note(`1 кВт·год коштує ${b(uah(N.LIGHT_PRICE))}. Проста карта Bitc за годину: ${num(CHIPS.bitc.kw)} × ${N.LIGHT_PRICE} = ${b(uah(CHIPS.bitc.kw * N.LIGHT_PRICE))}.`),
+      dots("Платять усі карти лабораторії, навіть CRYP.", "Зношена карта й карта на ремонті світла не беруть.")),
+    sheet("bill", "brown", "Світло", "Рахунок і борг",
+      `<ol class="todo">${[`${b("Щогодини")} приходить рахунок, окремий від рахунку ферми.`, `${b("Година")} на оплату: до наступного рахунку.`, `${b("Не сплачено")} — це борг. Сервери стоять, переказ зі Сховища коштує ${percent(N.DEBT_FEE_RATE)}.`, `${b("Сплачено все")} — карти запускаються самі.`].map((item, i) => `<li>${badge(i + 1)}<span>${item}</span></li>`).join("")}</ol>`,
+      dots("Борг можна гасити частинами.", "Автооплата спершу вимкнена. Бере ₴ лише зі Сховища, а чого бракує, стане боргом.")),
+
+    sheet("repair", "green", "Ремонт", "Ремонт карти",
+      bars("levels", N.REPAIR_MINUTES.map((time, i) => [badge(i + 1), time / N.REPAIR_MINUTES[0], b(`${time} хв`)])),
+      dots(`Мультистанок коштує ${b(uah(PRICES.multi))}, рівні — як у станків.`, `На ремонт треба ${N.REPAIR_COST.cu} г міді, ${N.REPAIR_COST.pl} г пластику, ${N.REPAIR_COST.si} г кремнію.`, "Зношену карту спершу зніми з сервера.", "Рейтинг не змінюється, відлік до ремонту починається знову.")),
+    sheet("melt", "green", "Ремонт", "Переплавка деталей",
+      table("recipes", ["Повертає, г", "Мідь", "Алюм.", "Пласт.", "Кремн."], MACHINES.map((part) => { const back = N.meltReturn(part); return [PART_NAMES[part], ...RAW.map((item) => back[item] || "—")]; })),
+      dots(`Це ${percent(N.MELT_RETURN)} рецепта. Вдалість деталі не важлива.`, `Триває ${N.MELT_MINUTES.join(", ")} хв на рівнях 1–${N.MAX_LEVEL}.`, "Чип переплавити не можна.")),
+
+    sheet("vault", "pink", "Сховище", "Сховище і перекази",
+      table("fees", ["Переказ", "Комісія"], [[`У Сховище, до ${uah(N.TOP_UP_FREE)} за добу`, "немає"], [`Понад ${uah(N.TOP_UP_FREE)}`, `${percent(N.TOP_UP_FEE_RATE)} з решти`], ["Зі Сховища у свій банк", "немає"], ["Зі Сховища під час боргу", percent(N.DEBT_FEE_RATE)]]),
+      dots("Намайнене йде в Сховище само, усі гаманці вже відкриті.", "Для CRYP, Blue чи Bitc у твоєму банку має бути картка. Без неї монети лишаться у Сховищі.", "У Подіумі лабораторія поки не рахується.")),
+    sheet("fund", "pink", "Сховище", "Фонд", view(picture("fund", "Фонд")),
+      p(`Щоразу, коли ти платиш за світло лабораторії, ${b(percent(N.FUND_RATE))} цієї суми повертається у твій Фонд.`),
+      dots("Поки що він лише накопичується, зняти гроші не можна.", "Знадобиться, коли з’являться власні монети гравців.")),
+    sheet("floors", "green", "Будівля", "Поверхи",
+      `<ul class="floors">${floor(5, "Ринок монет", "скоро: торгівля монетами гравців", "#544A8C")}${floor(4, "Аукціон", "скоро: продаж карт іншим гравцям", "#544A8C")}${floor(3, "Дизайн", "скоро: власний вигляд карт", "#544A8C")}${floor(2, "Поле", "сервери 1–3", "#0B6388")}${floor(1, "Майстерня", "5 станків, мультистанок, стіл, склад", "#5A3FC0")}${floor("П", "Підвал", "Сховище, Щитова, Фонд", "#8A4B00")}</ul>`,
+      dots("За нові поверхи доплачувати не треба."))
+  ];
+
+  const BOOKS = { start: { name: "Знайомство", about: "Як працює лабораторія. Прочитай першою.", pages: START }, guide: { name: "Довідник", about: "Усі числа: рецепти, ціни, графіки.", pages: GUIDE } };
+  const pageOf = (id) => GUIDE.findIndex((page) => page.id === id);
+
+  // The covers are simple for now: the owner chooses their look separately.
+  const coverHtml = (book) => `<div class="cover ${book}"><h1>${BOOKS[book].name}</h1>${picture(book === "start" ? "card" : "store")}</div>`;
+  function pageHtml(book, n) {
+    if (n === 0) return coverHtml(book);
+    const { tone, section, title, body, more } = BOOKS[book].pages[n];
+    const top = book === "start" ? `<span>${n}</span><button type="button" data-go="guide:${more}">У Довіднику: ${GUIDE[pageOf(more)].title} ›</button>` : `<span>${section || "Довідник"}</span><span>${n}</span>`;
+    return `<div class="text ${tone} ${book}"><div class="top">${top}</div><h2>${title}</h2><div class="body">${body}</div></div>`;
   }
 
-  // ---- The book itself ----
-  const COUNT = PAGES.length;
+  // ---- The shelf and the open book ----
   const arrow = (d) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
 
-  function open(place, { page: start = 0, calm = false, intro = true, onIntro = () => {}, onTurn = () => {}, onHide = () => {}, onClose }) {
-    let n = Math.max(0, Math.min(COUNT - 1, Math.round(start) || 0));
+  function open(place, { pages = {}, calm = false, onTurn = () => {}, onHide = () => {}, onClose }) {
+    let book = null, n = 0, count = 0; // the open book, its page and the number of its leaves; no book: the shelf
+    let leaves = [], darkness = [];
     let frame = 0, turning = false, drag = null, moved = false, closing = false;
-    place.innerHTML = `<div class="lab-book" role="dialog" aria-modal="true" aria-label="Посібник лаборанта"><i class="veil"></i><div class="hold"><div class="bk"><i class="cover-back"></i><i class="edges"></i><div class="stage">${PAGES.map((_, i) => `<article class="${i ? "" : "first"}">${pageHtml(i)}<i class="dark"></i></article>`).join("")}<i class="shade"></i><div class="rings" aria-hidden="true">${"<i></i>".repeat(9)}</div></div>`
-      + `<button type="button" class="intro" data-book="intro" aria-pressed="${intro}"><span>Анімація входу</span><i aria-hidden="true"></i></button>`
-      + `<button type="button" class="close" data-book="close" aria-label="Закрити посібник">${arrow("M6 6l12 12M18 6L6 18")}</button><div class="nav"><button type="button" data-book="prev" aria-label="Попередня сторінка">${arrow("M15 5l-7 7 7 7")}</button><button type="button" data-page="1"></button><button type="button" data-book="next" aria-label="Наступна сторінка">${arrow("M9 5l7 7-7 7")}</button></div></div></div></div>`;
+    const fresh = !pages.start && !pages.guide;
+    const spine = (id) => `<button type="button" class="spine" data-go="${id}">${coverHtml(id)}${id === "start" && fresh ? '<em>Почни тут</em>' : ""}<span>${BOOKS[id].about}</span></button>`;
+    place.innerHTML = `<div class="lab-book" role="dialog" aria-modal="true" aria-label="Посібник лаборанта"><i class="veil"></i><div class="hold"><div class="fly"><div class="shelf"><h1>Посібник лаборанта</h1><div>${spine("start")}${spine("guide")}</div></div>`
+      + `<div class="bk" hidden><i class="cover-back"></i><i class="edges"></i><div class="stage"><div class="leaves"></div><i class="shade"></i><i class="more-below" aria-hidden="true">${arrow("M6 9l6 6 6-6")}</i><div class="rings" aria-hidden="true">${"<i></i>".repeat(9)}</div></div>`
+      + `<button type="button" class="books" data-book="shelf">${arrow("M15 5l-7 7 7 7")}Книги</button><div class="nav"><button type="button" data-book="prev" aria-label="Попередня сторінка">${arrow("M15 5l-7 7 7 7")}</button><button type="button" data-go="guide:contents"></button><div class="progress"><span></span><i><u></u></i></div><button type="button" data-book="next" aria-label="Наступна сторінка">${arrow("M9 5l7 7-7 7")}</button></div></div>`
+      + `<button type="button" class="close" data-book="close" aria-label="Закрити посібник">${arrow("M6 6l12 12M18 6L6 18")}</button></div></div></div>`;
     const root = place.firstElementChild;
     const find = (name) => root.querySelector(name);
-    const [stage, shade, book, veil, label, prev, next] = [".stage", ".shade", ".bk", ".veil", ".nav [data-page]", "[data-book=prev]", "[data-book=next]"].map(find);
-    const leaves = [...root.querySelectorAll("article")];
-    const darkness = leaves.map((leaf) => leaf.lastElementChild);
+    const [stage, sheets, shade, below, bk, shelf, veil, label, progress, prev, next] = [".stage", ".leaves", ".shade", ".more-below", ".bk", ".shelf", ".veil", ".nav [data-go]", ".progress", "[data-book=prev]", "[data-book=next]"].map(find);
 
-    // Drawn for 390 x 844. A narrow screen scales it, a short one gets shorter pages that scroll.
+    // Drawn for 390 x 844. A narrow screen scales it, a short one gets shorter pages: the pictures shrink, the text stays.
     function fit() {
       const { width, height } = root.getBoundingClientRect();
       const k = Math.min(width / 390, Math.max(1, height / 844)) || 1;
       root.style.setProperty("--k", k);
       root.style.setProperty("--h", `${Math.min(844, height / k)}px`);
-      root.style.setProperty("--fit", Math.min(1, (height / k - 138) / 706));
+      hint();
     }
     const watcher = new ResizeObserver(fit);
+    // A page that is still too long says so: an arrow at the bottom until the end is reached.
+    function hint() {
+      const leaf = leaves[n];
+      below.classList.toggle("on", Boolean(leaf) && !turning && leaf.scrollHeight - leaf.clientHeight - leaf.scrollTop > 6);
+    }
 
     // One leaf turns around the rings: t = 0 lies flat, 1 is fully turned over.
     function pose(leaf, under, t) {
@@ -175,7 +291,6 @@
     }
     // The open page and its neighbours stay drawn on their own layers, so a turn never shows holes.
     function settle(to) {
-      const changed = to !== n;
       n = to;
       turning = false;
       shade.style.opacity = 0;
@@ -185,14 +300,18 @@
         darkness[i].style.opacity = 0;
         if (i !== n) leaf.scrollTop = 0;
       });
-      label.textContent = n ? `Зміст · ${n} із ${COUNT - 1}` : "Відкрити зміст";
+      label.textContent = `Зміст · ${n} із ${count - 1}`;
+      progress.firstElementChild.textContent = n ? `${n} із ${count - 1}` : BOOKS[book].name;
+      progress.querySelector("u").style.width = `${n / (count - 1) * 100}%`;
       prev.disabled = n === 0;
-      next.disabled = n === COUNT - 1;
-      if (changed) onTurn(n);
+      next.disabled = n === count - 1;
+      hint();
+      onTurn(book, n);
     }
     function run(leaf, under, from, to, end) {
       const time = 120 + 380 * Math.abs(to - from), began = performance.now();
       turning = true;
+      hint();
       const tick = (now) => {
         const k = Math.max(0, Math.min(1, (now - began) / time));
         pose(leaf, under, from + (to - from) * (k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2));
@@ -201,23 +320,60 @@
       frame = requestAnimationFrame(tick);
     }
     function flip(to) {
-      if (turning || closing || to === n || to < 0 || to >= COUNT) return;
+      if (!book || turning || closing || to === n || to < 0 || to >= count) return;
       if (calm) settle(to);
       else if (to > n) run(n, to, 0, 1, to);
       else run(to, n, 1, 0, to);
+    }
+
+    // Takes a book from the shelf, or changes one for the other. A book opened for the first time shows its cover and turns it.
+    function take(id, page = null) {
+      if (turning || closing) return;
+      if (id === book) { flip(page ?? n); return; }
+      const first = page === null && !pages[id];
+      book = id;
+      count = BOOKS[id].pages.length;
+      sheets.innerHTML = BOOKS[id].pages.map((_, i) => `<article class="${i ? "" : "first"}">${pageHtml(id, i)}<i class="dark"></i></article>`).join("");
+      leaves = [...sheets.children];
+      darkness = leaves.map((leaf) => leaf.lastElementChild);
+      leaves.forEach((leaf) => leaf.addEventListener("scroll", hint, { passive: true }));
+      shelf.hidden = true;
+      bk.hidden = false;
+      bk.dataset.open = id;
+      settle(first && !calm ? 0 : Math.max(1, Math.min(count - 1, Math.round(page ?? pages[id]) || 1)));
+      if (calm) return;
+      bk.animate([{ transform: "scale(.7)", opacity: 0 }, { transform: "none", opacity: 1 }], { duration: 260, easing: "cubic-bezier(.2,.75,.25,1)" });
+      if (first) { clearTimeout(opening); opening = setTimeout(() => { if (book === id && n === 0 && !drag) flip(1); }, 620); }
+    }
+    let opening = 0;
+    function toShelf() {
+      if (turning || closing) return;
+      clearTimeout(opening);
+      pages = { ...pages, [book]: n };
+      book = null;
+      leaves = [];
+      hint();
+      bk.hidden = true;
+      shelf.hidden = false;
+      const mark = shelf.querySelector("em");
+      if (mark) mark.remove();
+      if (!calm) shelf.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200 });
+      shelf.querySelector("button").focus({ preventScroll: true });
     }
     function close() {
       if (closing) return;
       closing = true;
       clearTimeout(cover);
+      clearTimeout(opening);
       onHide(false);
       if (calm) { end(); return; }
       veil.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 260, easing: "ease-in", fill: "forwards" });
-      book.animate([{ transform: "none", opacity: 1 }, { transform: "scale(.12) rotate(-6deg)", opacity: 0 }], { duration: 260, easing: "ease-in", fill: "forwards" }).onfinish = end;
+      find(".fly").animate([{ transform: "none", opacity: 1 }, { transform: "scale(.12) rotate(-6deg)", opacity: 0 }], { duration: 260, easing: "ease-in", fill: "forwards" }).onfinish = end;
     }
     function end() { destroy(); onClose(); }
     function destroy() {
       clearTimeout(cover);
+      clearTimeout(opening);
       cancelAnimationFrame(frame);
       watcher.disconnect();
       root.remove();
@@ -226,7 +382,7 @@
     // A finger drags the leaf sideways; up and down it scrolls a page that does not fit.
     stage.addEventListener("pointerdown", (event) => {
       moved = false;
-      if (!turning && !closing) drag = { id: event.pointerId, x: event.clientX, y: event.clientY, dir: 0, t: 0 };
+      if (book && !turning && !closing) drag = { id: event.pointerId, x: event.clientX, y: event.clientY, dir: 0, t: 0 };
     });
     stage.addEventListener("pointermove", (event) => {
       if (!drag || drag.id !== event.pointerId || turning) return;
@@ -234,7 +390,7 @@
       if (!drag.dir) {
         if (Math.abs(shift) < 8 || Math.abs(shift) < Math.abs(event.clientY - drag.y)) return;
         const dir = shift < 0 ? 1 : -1;
-        if (n + dir < 0 || n + dir >= COUNT) return;
+        if (n + dir < 0 || n + dir >= count) return;
         drag.dir = dir;
         moved = true;
         stage.setPointerCapture(event.pointerId);
@@ -256,30 +412,27 @@
     stage.addEventListener("pointerup", drop);
     stage.addEventListener("pointercancel", drop);
     root.addEventListener("click", (event) => {
-      event.stopPropagation(); // the laboratory under the book has its own buttons
+      event.stopPropagation(); // the laboratory under the books has its own buttons
       const target = event.target.closest("button");
       if (!target || (moved && stage.contains(target))) return;
-      if (target.dataset.page) flip(Number(target.dataset.page));
-      else if (target.dataset.book === "close") close();
-      else if (target.dataset.book === "intro") {
-        intro = !intro;
-        target.setAttribute("aria-pressed", String(intro));
-        onIntro(intro);
-      }
+      if (target.dataset.go) {
+        const [id, name] = target.dataset.go.split(":");
+        take(id, name ? pageOf(name) : null);
+      } else if (target.dataset.book === "close") close();
+      else if (target.dataset.book === "shelf") toShelf();
       else flip(n + (target.dataset.book === "next" ? 1 : -1));
     });
 
     fit();
     watcher.observe(root);
-    settle(n);
     if (!calm) {
       veil.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 420, easing: "ease-out" });
-      book.animate([{ transform: "scale(.12) rotate(-6deg)", opacity: 0 }, { transform: "scale(.7) rotate(-2deg)", opacity: 1, offset: 0.55 }, { transform: "none", opacity: 1 }], { duration: 460, easing: "cubic-bezier(.2,.75,.25,1)" });
+      find(".fly").animate([{ transform: "scale(.12) rotate(-6deg)", opacity: 0 }, { transform: "scale(.7) rotate(-2deg)", opacity: 1, offset: 0.55 }, { transform: "none", opacity: 1 }], { duration: 460, easing: "cubic-bezier(.2,.75,.25,1)" });
     }
     const cover = setTimeout(() => onHide(true), calm ? 0 : 520);
-    find(".close").focus({ preventScroll: true });
+    find(".spine").focus({ preventScroll: true });
     return { close, destroy, turn: (dir) => flip(n + dir) };
   }
 
-  return { COUNT, CONTENTS, PAGES, pageHtml, open };
+  return { BOOKS, pageOf, pageHtml, open };
 });
