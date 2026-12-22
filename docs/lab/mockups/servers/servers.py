@@ -1,4 +1,5 @@
-"""Draws the three servers of the laboratory: assets/lab/server-1.png ... server-3.png and the server in sprites.png.
+"""Draws the three servers of the laboratory: assets/lab/server-1.png ... server-3.png and the server in sprites.png,
+and puts the card on the multi-machine (multi.png and sprites.png).
 
 Run from anywhere: python3 docs/lab/mockups/servers/servers.py (needs Pillow). It reads building.png and never changes it.
 
@@ -449,7 +450,63 @@ def save_book():
     sprites.save(ART + 'sprites.png', optimize=True)
 
 
+def small_card(light):
+    """The card of the panels (a cyan and a pink fan), 30 x 14 without its outline. `light`: the lamp over it."""
+    g = Pic()
+    g.r(-1, -1, 32, 14, '#140E39')
+    g.r(0, 0, 30, 12, '#6554C5')
+    g.r(2, 0, 28, 1, '#DBCAFF')
+    g.r(2, 11, 28, 1, '#9B78FF')
+    g.r(29, 1, 1, 10, '#423196')
+    for cx, ring in ((10, '#46FAFF'), (21, '#FF58BC')):
+        fan(g, cx, 6, 11, '#120D33', '#120D33', '#120D33', back='#120D33')
+        fan(g, cx, 6, 9, ring, '#DBCAFF', ring, back='#201750', turn=.1)
+    g.r(0, -1, 2, 14, '#E1DBFF')
+    g.r(0, 2, 1, 3, '#201750')
+    g.r(0, 7, 1, 3, '#201750')
+    g.r(3, 12, 21, 2, '#140E39')
+    for i in range(9):
+        g.r(5 + i * 2, 12, 1, 2, '#FFD752')
+    im = g.im.crop((PAD - 1, PAD - 1, PAD + 31, PAD + 14))
+    return Image.merge('RGBA', [band.point(lambda v, k=k: min(255, round(v * k))) for band, k in zip(im.split(), light + (1,))])
+
+
+def save_multi():
+    """The card on the multi-machine: under the hands of the robot and its sparks in every frame of the strip."""
+    w, h, at = 190, 134, (96, 82)
+    strip = Image.open(ART + 'multi.png').convert('RGBA')
+    tiles = [strip.crop((i * w, 0, i * w + w, h)) for i in range(4)]
+    card = small_card((1.02, .94, .86))
+    area = [(x, y) for y in range(at[1], at[1] + card.height) for x in range(at[0], at[0] + card.width)]
+    hands = []
+    frames = []
+    for i, tile in enumerate(tiles):
+        full = tiles[0].copy()
+        full.alpha_composite(tile)
+        new = full.copy()
+        new.paste(card, at, card)
+        over = [(x, y) for x, y in area if (lambda r, g, b, _: r > 208 and g > 176 and (134 <= b <= 152 or b > 224))(*full.getpixel((x, y)))]
+        for point in over:
+            new.putpixel(point, full.getpixel(point))
+        frames.append(new)
+        hands.append(over)
+    for i, new in enumerate(frames):
+        for point in area:
+            same = i and new.getpixel(point) == frames[0].getpixel(point)
+            strip.putpixel((i * w + point[0], point[1]), (0, 0, 0, 0) if same else new.getpixel(point))
+    strip.save(ART + 'multi.png', optimize=True)
+    # The same machine in the panels: 89 x 84 at (126, 105) of sprites.png, 68 and 41 pixels away from the strip.
+    sprites = Image.open(ART + 'sprites.png').convert('RGBA')
+    old, move = sprites.copy(), (126 - 68, 105 - 41)
+    card = small_card((1, 1, 1))
+    sprites.paste(card, (at[0] + move[0], at[1] + move[1]), card)
+    for x, y in hands[0]:
+        sprites.putpixel((x + move[0], y + move[1]), old.getpixel((x + move[0], y + move[1])))
+    sprites.save(ART + 'sprites.png', optimize=True)
+
+
 if __name__ == '__main__':
     with Pool(3) as pool:
         pool.map(save, range(3))
     save_book()
+    save_multi()
