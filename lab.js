@@ -60,6 +60,7 @@
   const cabinAt = (floor) => WORLD.tops[floor] + (floor === 5 ? 122 : 116);
   const LIFT_TOP = cabinAt(0), LIFT_BOTTOM = cabinAt(5);
   const scrollUp = (c, height) => Math.max(0, WORLD.height - height) * (c - LIFT_TOP) / (LIFT_BOTTOM - LIFT_TOP);
+  const FLOOR_STEP = WORLD.tops[1] - WORLD.tops[0], LIFT_PULL = 90; // one floor of the lift for 90 px of the finger
   const nearestFloor = (c) => WORLD.tops.reduce((best, _, floor) => (Math.abs(cabinAt(floor) - c) < Math.abs(cabinAt(best) - c) ? floor : best), 0);
 
   // ---- What the player reads ----
@@ -682,7 +683,7 @@
     let book = null; // the open guide
     let made = null; // the card that has just been assembled, shown over everything
     let camera = { x: 0, cabin: null };
-    let drag = null, moved = false, toastTimer = null, ticker = null, watcher = null, timers = [], skipped = false, leaving = null;
+    let drag = null, rider = null, scrub = null, moved = false, toastTimer = null, ticker = null, watcher = null, timers = [], skipped = false, leaving = null;
 
     // A card that already stands on a server (put there on another device) is no longer in the storage.
     const context = () => ({ lab, ui, cards: cards && cards.filter((card) => !lab.field[card.id]), wait, now: host.serverNow(), player: host.player(), accounts: host.accounts(), tries: (id) => readTries()[id] || [] });
@@ -769,18 +770,17 @@
       if (animated !== null) {
         const ease = animated && !calm() ? "transform .45s cubic-bezier(.3,.7,.2,1)" : "none";
         el.world.style.transition = el.cabin.style.transition = ease;
-        el.signs.style.transition = ease === "none" ? ease : ease + ", opacity .2s";
       }
       if (ui.sel) {
         const [, x, floor] = THINGS[ui.sel], k = 1.55;
         const y = WORLD.tops[floor] + (floor === 5 ? 150 : 140);
         el.world.style.transform = `translate(${width / 2 - (x ?? camera.x + width / 2) * k}px,${238 - y * k}px) scale(${k})`;
       } else el.world.style.transform = `translate(${-camera.x}px,${-up}px) scale(1)`;
-      el.signs.style.transform = `translateY(${-up}px)`;
-      el.signs.style.opacity = ui.sel ? 0 : 1;
+      el.signs.classList.toggle("off", Boolean(ui.sel));
       el.cabin.style.transform = `translateY(${cabin + 6}px)`;
       const frame = el.low.querySelector(".lab-map b");
       if (frame) {
+        frame.style.transition = el.world.style.transition;
         frame.style.width = (width / WORLD.width * 100).toFixed(2) + "%";
         frame.style.transform = `translateX(${camera.x / WORLD.width * (width - 32)}px)`;
       }
@@ -839,6 +839,8 @@
     const set = (change) => { ui = { ...ui, ...change }; render(); needCards(); };
     // An action that ends on the first screen of the panel.
     const act = async (type, payload, change = {}) => { if (await send(type, payload)) set({ step: null, ...change }); };
+    // A started work: the machine is closed at once, its timer is on its plate and on the strip below.
+    const start = async (type, payload) => { if (await send(type, payload)) shut(); };
 
     // The finished work. After a lost answer the server repeats the state without the result, so it is read from the storage.
     async function take() {
@@ -865,8 +867,8 @@
       filter: (filter) => set({ filter }),
       floor: (floor) => { if (ui.sel) shut(); else { ui = { ...ui, floor: Number(floor) }; render(true); } },
       step: (step) => set({ step }),
-      make: () => act("make", { machine: ui.sel }),
-      improve: () => act("improve", { machine: ui.sel, sliders: ui.sliders[ui.sel] || START_SLIDERS }),
+      make: () => start("make", { machine: ui.sel }),
+      improve: () => start("improve", { machine: ui.sel, sliders: ui.sliders[ui.sel] || START_SLIDERS }),
       take,
       pick: (type) => set({ step: "pick", pick: type }),
       choose: (value) => { const [type, picked] = value.split(":"); set({ step: null, table: { ...onTable(lab, ui.table), [type]: type === "chip" ? picked : Number(picked) } }); },
@@ -882,9 +884,9 @@
       noted: () => { note = false; render(); },
       buyMulti: () => act("buyMulti"),
       fix,
-      repair: async (id) => { if (await send("repair", { cardId: id })) set({ step: null, view: null }); else askCards(); },
+      repair: async (id) => { if (await send("repair", { cardId: id })) shut(); else askCards(); },
       scrap: (value) => set({ step: "melt", view: value }),
-      melt: () => { const [part, q] = ui.view.split(":"); act("melt", { part, q: Number(q) }, { view: null }); },
+      melt: () => { const [part, q] = ui.view.split(":"); start("melt", { part, q: Number(q) }); },
       stored: () => go("store", { tab: "cards" }),
       buyServer: (server) => act("buyServer", { server: Number(server) }),
       buyColumn: (server) => act("buyColumn", { server: Number(server) }),
@@ -1025,28 +1027,55 @@
         moved = true;
         el.view.setPointerCapture(event.pointerId);
       }
-      if (drag.way === "side") camera.x = drag.from - dx;
-      else {
-        // The picture moves the other way while the cabin rides, so the finger's path is stretched to keep the cabin under it.
-        const travel = LIFT_BOTTOM - LIFT_TOP;
-        camera.cabin = Math.max(LIFT_TOP, Math.min(LIFT_BOTTOM, drag.cabin + dy * travel / Math.max(80, travel - (WORLD.height - size().height))));
-        if (ui.ride !== nearestFloor(camera.cabin)) { ui = { ...ui, ride: nearestFloor(camera.cabin) }; render(false); }
-      }
+      if (drag.way === "side") { camera.x = drag.from - dx; place(false); return; }
+      // The cabin rides one floor for every LIFT_PULL px of the finger, and follows the finger smoothly (ride()).
+      drag.target = Math.max(LIFT_TOP, Math.min(LIFT_BOTTOM, drag.cabin + dy * FLOOR_STEP / LIFT_PULL));
+      if (camera.cabin === null) camera.cabin = drag.cabin;
+      if (!rider) rider = requestAnimationFrame(ride);
+    }
+    // One frame of the cabin: it closes a part of the way to the finger, so a jerk of the hand never throws it across floors.
+    function ride() {
+      rider = null;
+      if (!drag || drag.way !== "lift" || camera.cabin === null) return;
+      const gap = drag.target - camera.cabin;
+      camera.cabin = Math.abs(gap) < 0.5 || calm() ? drag.target : camera.cabin + gap * 0.22;
+      if (ui.ride !== nearestFloor(camera.cabin)) { ui = { ...ui, ride: nearestFloor(camera.cabin) }; render(false); }
       place(false);
+      if (camera.cabin !== drag.target) rider = requestAnimationFrame(ride);
     }
     function onUp() {
       const done = drag;
       drag = null;
       if (!done || !done.way) return;
       if (done.way === "lift") {
-        let floor = nearestFloor(camera.cabin);
-        if (floor === done.floor && Math.abs(camera.cabin - done.cabin) > 50) floor = Math.max(0, Math.min(5, floor + (camera.cabin > done.cabin ? 1 : -1)));
+        cancelAnimationFrame(rider);
+        rider = null;
+        const to = done.target ?? done.cabin;
+        let floor = nearestFloor(to);
+        if (floor === done.floor && Math.abs(to - done.cabin) > 50) floor = Math.max(0, Math.min(5, floor + (to > done.cabin ? 1 : -1)));
         camera.cabin = null;
         ui = { ...ui, floor, ride: null };
         render(true);
       }
       setTimeout(() => { moved = false; }, 0);
     }
+    // The strip at the bottom: a touch or a drag on it brings that part of the floor to the screen.
+    function scrubTo(event, animated) {
+      const map = el.low.querySelector(".lab-map");
+      if (!map) return;
+      const box = map.getBoundingClientRect(), share = Math.max(0, Math.min(1, (event.clientX - box.left) / box.width));
+      camera.x = share * WORLD.width - size().width / 2;
+      place(animated);
+    }
+    function onScrubDown(event) {
+      if (ui.sel || !event.isPrimary || !event.target.closest(".lab-map")) return;
+      event.preventDefault();
+      scrub = event.pointerId;
+      el.low.setPointerCapture(event.pointerId);
+      scrubTo(event, true);
+    }
+    function onScrubMove(event) { if (scrub === event.pointerId) scrubTo(event, false); }
+    function onScrubUp(event) { if (scrub === event.pointerId) scrub = null; }
     function onKey(event) {
       if (book && ["ArrowLeft", "ArrowRight"].includes(event.key)) book.turn(event.key === "ArrowLeft" ? -1 : 1);
       if (event.key === "Escape") {
@@ -1077,8 +1106,8 @@
       node.setAttribute("aria-label", "Лабораторія");
       node.innerHTML = `<div class="lab-col"><div class="lab-night" hidden></div><div class="lab away" hidden><div class="lab-view"><div class="lab-world"><div class="lab-art"></div><div class="lab-plates"></div>`
         + `<nav class="lab-shaft" aria-label="Ліфт"><img src="${ART}lift-shaft.png" alt="" draggable="false">${FLOORS.map((name, floor) => `<button type="button" class="${floor < 3 ? "dim" : ""}" data-do="floor" data-arg="${floor}" aria-label="Викликати ліфт: ${name.slice(4)}" style="top:${WORLD.tops[floor]}px"><span>${name[0]}</span></button>`).join("")}`
-        + `<div class="lab-cabin"><i></i><button type="button"><img src="${ART}lift-cabin.png" alt="" draggable="false"></button><div class="lab-ride-place"></div></div></nav></div>`
-        + `<div class="lab-signs">${FLOORS.map((name, floor) => `<span style="top:${WORLD.tops[floor] - 20}px">${name}</span>`).join("")}</div></div>`
+        + `<div class="lab-cabin"><i></i><button type="button"><img src="${ART}lift-cabin.png" alt="" draggable="false"></button><div class="lab-ride-place"></div></div></nav>`
+        + `<div class="lab-signs">${FLOORS.map((name, floor) => `<span style="top:${WORLD.tops[floor] - 20}px">${name}</span>`).join("")}</div></div></div>`
         + `<div class="lab-top"></div><button type="button" class="lab-exit" data-do="exit" aria-label="Вийти з лабораторії">${icon("back")}</button><h1 class="lab-title">ЛАБОРАТОРІЯ</h1><div class="lab-icon-place"></div>`
         + `<div class="lab-alerts"></div><div class="lab-low"></div><section class="lab-panel" hidden></section></div><div class="lab-made-place"></div><div class="lab-book-place"></div><div class="lab-toast" role="status"></div></div><div class="lab-veil" aria-hidden="true"></div>`;
       const find = (selector) => node.querySelector(selector);
@@ -1094,6 +1123,10 @@
       el.view.addEventListener("pointermove", onMove);
       el.view.addEventListener("pointerup", onUp);
       el.view.addEventListener("pointercancel", onUp);
+      el.low.addEventListener("pointerdown", onScrubDown);
+      el.low.addEventListener("pointermove", onScrubMove);
+      el.low.addEventListener("pointerup", onScrubUp);
+      el.low.addEventListener("pointercancel", onScrubUp);
       el.view.addEventListener("wheel", (event) => { if (!ui.sel) { camera.x += event.deltaX || event.deltaY; place(false); } }, { passive: true });
       el.view.addEventListener("scroll", () => { el.view.scrollLeft = el.view.scrollTop = 0; }); // the browser must not scroll to a focused button
       document.body.append(node);
