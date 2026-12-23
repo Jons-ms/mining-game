@@ -6,6 +6,8 @@
    * cards. Computer: "Переказ коштів", then choose a card.
    * Paying a money request (bank-request.js) uses the same confirmation and countdown: payRequest() asks the server for
    * the quote of that request; the amount, the currency and the card come from the request on the server.
+   * The laboratory's vault (Сховище, lab.js) is another bank: its cards (3001-3004) are typed or saved here like any other,
+   * the player's own ones stand first in the contacts row as "Сховище".
    */
   const doc = root.document;
   const bank = root.CrypBank;
@@ -24,7 +26,8 @@
   let pending = null; // { id, currency, amount, deadline }
   let timer = null;
   let busy = false;
-  let contacts = []; // saved recipients from the server: { cardNumber, currency, nickname }
+  let contacts = []; // saved recipients from the server: { cardNumber, currency, nickname, lab }
+  let ownVault = []; // the cards of the player's own vault, in the same shape
   let selectedContact = null; // the contact the swipe row is on; its card number fills the form
   let menu = null; // null | "add": the "new contact" menu is open
 
@@ -77,7 +80,7 @@
     $("transferSubmit").textContent = draft && draft.requestId ? "Сплатити запит" : "Підтвердити";
     if (selected || pending) $("transferChoose").hidden = true;
     $("contactAdd").hidden = menu !== "add";
-    const alreadySaved = contactsOf().some((contact) => draft && contact.cardNumber === draft.cardNumber);
+    const alreadySaved = rowOf().some((contact) => draft && contact.cardNumber === draft.cardNumber);
     $("transferAddContact").hidden = !draft || Boolean(draft.requestId) || alreadySaved || contactsOf().length >= CONTACT_LIMIT;
   }
 
@@ -115,17 +118,19 @@
     return contacts.filter((contact) => contact.currency === selected);
   }
 
+  // The row above the form: the own vault, then the saved recipients.
+  const rowOf = () => ownVault.filter((contact) => contact.currency === selected).concat(contactsOf());
+
   function renderContacts() {
     const row = $("transferContacts");
     if (!selected) {
       row.replaceChildren();
       return;
     }
-    const mine = contactsOf();
-    const chips = mine.map((contact) => {
+    const chips = rowOf().map((contact) => {
       const chip = doc.createElement("button");
       chip.type = "button";
-      chip.className = "contact";
+      chip.className = contact.lab ? "contact contact-vault" : "contact";
       chip.dataset.card = contact.cardNumber;
       const avatar = doc.createElement("span");
       avatar.className = "contact-avatar";
@@ -134,11 +139,12 @@
       const name = doc.createElement("span");
       name.className = "contact-name";
       name.textContent = contact.nickname;
+      if (contact.lab && !contact.own) chip.setAttribute("aria-label", contact.nickname + ", картка Сховища");
       chip.append(avatar, name);
       chip.addEventListener("click", () => pickContact(contact));
       return chip;
     });
-    if (mine.length < CONTACT_LIMIT) {
+    if (contactsOf().length < CONTACT_LIMIT) {
       const add = doc.createElement("button");
       add.type = "button";
       add.className = "contact contact-add-chip";
@@ -174,7 +180,7 @@
       const distance = Math.abs(box.left + box.width / 2 - middle);
       if (!best || distance < best.distance) best = { distance, card: chip.dataset.card };
     });
-    return best ? contactsOf().find((contact) => contact.cardNumber === best.card) || null : null;
+    return best ? rowOf().find((contact) => contact.cardNumber === best.card) || null : null;
   }
 
   // Tapping a contact, like swiping to it, puts its card number in the form.
@@ -256,7 +262,7 @@
       name.textContent = contact.nickname;
       const number = doc.createElement("span");
       number.className = "contact-card-number";
-      number.textContent = formatCard(contact.cardNumber);
+      number.textContent = formatCard(contact.cardNumber) + (contact.lab ? " · Сховище" : "");
       info.append(name, number);
       const remove = doc.createElement("button");
       remove.type = "button";
@@ -275,9 +281,8 @@
     try {
       const data = await call({ action: "contacts" });
       if (mine !== session) return;
-      contacts = Array.isArray(data.items) ? data.items : [];
-      renderContacts();
-      renderSettings();
+      ownVault = (Array.isArray(data.own) ? data.own : []).map((card) => ({ ...card, nickname: "Сховище", own: true }));
+      applyContacts(data);
     } catch (error) {
       console.warn("Контакти не завантажено:", error);
     }
@@ -340,11 +345,12 @@
     $("transferFeeChoice").hidden = !hasFee;
     const note = $("transferFeeNote");
     const notes = [];
+    if (hasFee && !quoted.debtFee && quoted.lab && !quoted.own) notes.push("Сховище — інший банк: понад 50 000 ₴ за день комісія 10 %.");
     if (quoted.debtFee) notes.push("Комісія 25% через борг за електроенергію. Вона зникне, щойно погасиш борг.");
     if (hasFee && !possible) notes.push("На картці не вистачає коштів, щоб сплатити комісію окремо: її буде знято з суми переказу.");
     note.hidden = !notes.length;
     note.textContent = notes.join(" ");
-    $("transferRecipient").textContent = quoted.nickname;
+    $("transferRecipient").textContent = quoted.nickname + (quoted.own ? " · твоє Сховище" : quoted.lab ? " · Сховище" : "");
     $("transferSum").textContent = money(quoted.amount) + label;
     const update = () => {
       draft.feeFromCard = box.checked;
@@ -446,6 +452,9 @@
         startCountdown({ id: created.id, currency: request.currency, amount: request.amount, deadline: Date.now() + Math.max(0, created.executeAt - created.serverNow) });
       } else {
         close();
+        // Into the own vault: there is nobody to protect, so it does not wait 10 s.
+        if (created.status === "done") say("Переказ виконано: гроші вже у твоєму Сховищі.");
+        loadHistory();
       }
       // The balance changed since the quote: the server took the fee from the amount instead.
       if (request.feeFromCard && created.feeFromCard === false) say("На картці не вистачило коштів на комісію: її знято з суми переказу. Отримувач отримає " + money(created.receive) + " " + LABELS[request.currency] + ".");
@@ -493,9 +502,9 @@
     list.replaceChildren(...all.map((item) => {
       const row = doc.createElement("li");
       const who = doc.createElement("span");
-      who.textContent = item.title || ((item.outgoing ? "Кому: " : "Від: ") + item.nickname);
+      who.textContent = item.title || (item.own ? (item.outgoing ? "У своє Сховище" : "Зі свого Сховища") : (item.outgoing ? "Кому: " : "Від: ") + item.nickname);
       const when = doc.createElement("small");
-      when.textContent = new Date(item.at).toLocaleString("uk-UA", { dateStyle: "short", timeStyle: "short" });
+      when.textContent = new Date(item.at).toLocaleString("uk-UA", { dateStyle: "short", timeStyle: "short" }) + (item.lab && !item.own ? (item.outgoing ? " · у Сховище" : " · зі Сховища") : "");
       who.append(when);
       const sum = doc.createElement("strong");
       sum.className = item.outgoing ? "transfer-out" : "transfer-in";
@@ -537,6 +546,7 @@
     say("");
     extraItems = [];
     contacts = [];
+    ownVault = [];
     selectedContact = null;
     closeMenu();
     renderContacts();
@@ -621,8 +631,9 @@
 
   root.CrypTransfers = {
     start, stop, payRequest,
-    // Saved recipients for the money-request form (bank-request.js): the same contacts as in a transfer.
-    contactsFor: (currency) => contacts.filter((contact) => contact.currency === currency),
+    // Saved recipients for the money-request form (bank-request.js): the same contacts as in a transfer, without the cards
+    // of the vault, from which money cannot be requested.
+    contactsFor: (currency) => contacts.filter((contact) => contact.currency === currency && !contact.lab),
     loadContacts: () => loadContacts(),
     setExtraHistory: (items) => { extraItems = Array.isArray(items) ? items : []; renderHistory(); }
   };

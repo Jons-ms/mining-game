@@ -51,6 +51,7 @@ function createService(db, FieldValue, { countLookup }) {
       if (!bank.isValidCardNumber(cardNumber)) fail("invalid-argument", "Перевір номер картки (16 цифр).");
       const card = await get(db.collection("cardNumbers").doc(cardNumber));
       if (!card.exists) fail("not-found", "Картку з таким номером не знайдено.");
+      if (card.data().bank === "lab") fail("failed-precondition", "Це картка Сховища. Попросити кошти можна лише на картку звичайного Банку.");
       to = card.data().uid;
       if (to === uid) fail("failed-precondition", "Не можна просити кошти в себе.");
       if (card.data().currency !== currency) fail("failed-precondition", `Ця картка в іншій валюті. Потрібна картка ${label}.`);

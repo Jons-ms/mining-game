@@ -130,14 +130,6 @@ test("unknown actions and missing operation ids are refused", async () => {
   await rejects(fns.labAction({ data: { type: "state" } }), "unauthenticated");
 });
 
-test("withdraw: only with a bank card of the currency; the vault keeps the money otherwise", async () => {
-  const { act, stored, player } = setup({ labData: { vault: { uah: 0, cryp: 100, blue: 0, bitc: 5 } } });
-  await rejects(act("withdraw", { currency: "bitc", all: true }), "failed-precondition", /картку Bitc/);
-  assert.equal(stored().vault.bitc, 5);
-  const answer = await act("withdraw", { currency: "cryp", all: true });
-  assert.deepEqual([answer.state.cryp, player().cryp, stored().vault.cryp], [100, 100, 0]);
-});
-
 test("a card goes to the storage, onto a server and back, always in one place", async () => {
   const stock = { chips: { cryp: 0, blue: 0, bitc: 1 }, parts: { mem: { 0: 1 }, cool: { 0: 1 }, power: { 0: 1 }, board: { 0: 1 }, firm: { 0: 1 } } };
   const { db, act, stored, rate } = setup({ labData: stock });
@@ -286,14 +278,18 @@ test("the Podium sees neither the laboratory nor its vault", async () => {
 // ---- Deletion ----
 
 test("deleting the account removes the laboratory with every stored card and returns D to what it was", async () => {
-  const { db, fns, rate } = setup({ cards: [card("a", fast)], farm: [bitcCard], rate: 100 + 12 + 4 });
+  const { db, fns, act, rate } = setup({ cards: [card("a", fast)], farm: [bitcCard], rate: 100 + 12 + 4 });
   db.put("labs/u1/cards/x", card("x"));
   db.put("labs/u1/cards/y", card("y"));
+  await act("state"); // gives out the card numbers of the vault
+  const numbers = () => [...db.docs.keys()].filter((key) => key.startsWith("cardNumbers/"));
+  assert.equal(numbers().length, 4);
   db.put("labs/other", { keep: true });
   db.put("labs/other/cards/z", card("z"));
   const deleted = await withAuth(() => fns.deleteAccount(as("u1", { confirm: true })));
   assert.deepEqual(deleted, ["u1"]);
   near(rate(), 100);
+  assert.deepEqual(numbers(), []);
   assert.deepEqual([...db.docs.keys()].filter((key) => key.startsWith("labs/") || key.startsWith("players/")), ["labs/other", "labs/other/cards/z"]);
 });
 
@@ -324,8 +320,6 @@ test("no answer of any handler carries a secret of the laboratory", async () => 
   await run("cards");
   await run("install", { cardId: result.card.id, server: 0, slot: 1 });
   await run("remove", { server: 0, slot: 1 });
-  await run("topUp", { amount: 500 });
-  await run("withdraw", { currency: "cryp", amount: 1 });
   await run("pay", { all: true });
   await run("autoPay", { on: true });
   await run("prepay", { amount: 1 });

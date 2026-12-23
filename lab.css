@@ -443,16 +443,88 @@
 .lab-rating b { display: block; color: #FFFFFF; font-size: 84px; font-weight: 700; line-height: 80px; }
 
 /* Money: a typed sum, the switch of the automatic payment. */
-.lab-cells.vault b { font-size: 23px; line-height: 24px; }
 .lab-amount { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 8px; }
 .lab-amount > span { grid-column: 1 / 3; color: #C9C0EE; font-size: 18px; line-height: 19px; }
 .lab-root .lab-amount input { min-width: 0; height: 50px; padding: 0 12px; border: 2px solid #4B3A9A; border-radius: 0; background: #17113A; box-shadow: none; color: #FFFFFF; font: 600 24px "Handjet", monospace; user-select: text; -webkit-user-select: text; }
 .lab-root .lab-amount input:focus { border-color: #FDE68A; outline: 0; }
 .lab-root .lab-amount button { min-width: 64px; background: #1A1442; box-shadow: inset 0 0 0 2px #3FE0FF; color: #A5F3FC; font-size: 20px; font-weight: 600; }
+.lab-amount.one { grid-template-columns: minmax(0, 1fr); }
+.lab-amount.one > * { grid-column: 1; }
+.lab-root .lab-amount.one input { letter-spacing: 1.5px; }
+.lab-root .lab-amount.one input::placeholder { color: #8F84C8; }
 .lab-switch i { position: relative; width: 38px; height: 20px; background: #3D2F86; }
 .lab-switch i::after { content: ""; position: absolute; left: 3px; top: 3px; width: 14px; height: 14px; background: #C9C0EE; }
 [aria-checked="true"] .lab-switch i { background: #14604E; }
 [aria-checked="true"] .lab-switch i::after { left: 21px; background: #4ADE80; }
+
+/* ---- The vault: the second bank. Cards swiped sideways, transfers, the history. The pictures: docs/lab/mockups/vault-cards. ---- */
+.lab-bank { margin: 0 -16px; overflow: hidden; touch-action: pan-y; }
+.lab-bank .track { display: flex; gap: 12px; width: max-content; padding: 0 calc(50% - 160px); transition: transform .28s cubic-bezier(.3, .7, .2, 1); }
+.lab-root .lab-bank-card { position: relative; flex: none; overflow: hidden; color: #FFFFFF; image-rendering: pixelated; text-align: left; touch-action: pan-y; }
+.lab-bank-card > * { position: absolute; left: 26px; white-space: nowrap; }
+.lab-bank-card .brand { left: 18px; top: 17px; font: 400 10px/12px "Press Start 2P", monospace; text-shadow: 2px 2px 0 rgba(12, 8, 34, .85); }
+.lab-bank-card .code { left: auto; right: 16px; top: 12px; padding: 2px 8px; background: #0C0822; color: var(--c); font-size: 18px; font-weight: 600; line-height: 19px; }
+.lab-bank-card .label { top: 57px; color: #D9D2F7; font-size: 17px; line-height: 18px; }
+.lab-bank-card b { top: 76px; font-size: 35px; font-weight: 600; line-height: 36px; text-shadow: 2px 2px 0 rgba(12, 8, 34, .8); }
+.lab-bank-card .number { top: 143px; font-size: 23px; font-weight: 600; letter-spacing: 1px; line-height: 24px; text-shadow: 2px 2px 0 rgba(12, 8, 34, .8); }
+.lab-dots { display: flex; justify-content: center; margin: -14px 0 -10px; }
+.lab-root .lab-dots button { display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; background: transparent; }
+.lab-dots i { width: 12px; height: 12px; background: #4B3A9A; }
+.lab-dots [aria-pressed="true"] i { width: 26px; background: var(--c); }
+.lab-pair.bank { grid-template-columns: 1.5fr 1fr; }
+.lab-pair.bank .lab-btn { display: flex; align-items: center; justify-content: center; gap: 9px; }
+.lab-pair.bank .lab-btn svg { stroke: currentColor; }
+.lab-cells.vault { gap: 8px; }
+.lab-cells.vault > div { padding: 8px 12px; }
+.lab-cells.vault .get { color: #7BEFA6; }
+.lab-cells.vault .warm { color: #FDE68A; }
+.lab-ops { display: flex; flex-direction: column; gap: 6px; }
+.lab-ops .top { display: flex; align-items: center; justify-content: space-between; margin: -10px 0; }
+.lab-ops .top button { display: flex; align-items: center; gap: 6px; min-height: 44px; background: transparent; color: #A5F3FC; font-size: 20px; font-weight: 600; }
+.lab-ops .top svg { width: 16px; height: 16px; stroke: currentColor; }
+.lab-panel .lab-ops > h3 { color: #C9C0EE; font-size: 20px; line-height: 21px; }
+.lab-op { display: flex; align-items: center; gap: 10px; min-height: 50px; padding: 5px 12px 5px 8px; background: #17113A; }
+.lab-op.get { --t: #7BEFA6; }
+.lab-op.bad { --t: #FF9CCB; }
+.lab-op.warm { --t: #FDE68A; }
+.lab-op i { flex: none; display: flex; align-items: center; justify-content: center; width: 34px; height: 34px; background: #0C0822; }
+.lab-op svg { stroke: var(--t); }
+.lab-op span { flex: 1; min-width: 0; }
+.lab-op b, .lab-op small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lab-op b { font-size: 20px; font-weight: 600; line-height: 21px; }
+.lab-op small { color: #C9C0EE; font-size: 18px; line-height: 19px; }
+.lab-op strong { color: var(--t); font-size: 21px; font-weight: 600; white-space: nowrap; }
+.lab-from { display: flex; align-items: center; gap: 12px; padding: 8px; background: #17113A; }
+.lab-from i, .lab-sent i { flex: none; image-rendering: pixelated; }
+.lab-from small { display: block; color: #C9C0EE; font-size: 18px; line-height: 19px; }
+.lab-from b { font-size: 25px; font-weight: 600; line-height: 26px; }
+.lab-picks { display: grid; grid-auto-columns: minmax(calc((100% - 12px) / 3), 1fr); grid-auto-flow: column; gap: 6px; overflow-x: auto; scrollbar-width: none; }
+.lab-root .lab-amount .lab-picks button { overflow: hidden; min-width: 0; min-height: 44px; padding: 0 6px; box-shadow: inset 0 0 0 2px #4B3A9A; color: #D9D2F7; font-size: 19px; text-overflow: ellipsis; white-space: nowrap; }
+.lab-root .lab-amount .lab-picks button[aria-pressed="true"] { background: #FBBF24; box-shadow: none; color: #0C0822; }
+.lab-who { display: flex; align-items: center; gap: 12px; min-height: 86px; padding: 10px 12px; background: #17113A; }
+.lab-who svg { flex: none; width: 26px; height: 26px; stroke: currentColor; }
+.lab-who.empty { border: 2px dashed #6D5FD0; color: #C9C0EE; }
+.lab-who.bad { background: #3A0F1C; box-shadow: inset 0 0 0 2px #FF4860; color: #FFC9D1; }
+.lab-who.found { background: #201954; box-shadow: inset 0 0 0 2px var(--c); animation: lab-pop .16s steps(3, end); }
+.lab-who.found i { flex: none; display: flex; align-items: center; justify-content: center; width: 54px; height: 54px; background: #0C0822; color: var(--c); }
+.lab-who.found > span { flex: 1; min-width: 0; }
+.lab-who.found b { display: block; overflow: hidden; color: #FFFFFF; font-size: 28px; font-weight: 700; line-height: 29px; text-overflow: ellipsis; white-space: nowrap; }
+.lab-who.found em { color: var(--c); font-style: normal; font-weight: 600; }
+.lab-who.found small { display: block; color: #C9C0EE; font-size: 18px; line-height: 19px; }
+.lab-root .lab-who button { flex: none; display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; background: #1A1442; box-shadow: inset 0 0 0 2px #3FE0FF; color: #A5F3FC; }
+@keyframes lab-pop { from { transform: scale(.96); } }
+.lab-sent { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 14px 0 6px; text-align: center; }
+.lab-sent .ok { display: flex; align-items: center; justify-content: center; width: 84px; height: 84px; background: #4ADE80; box-shadow: 5px 5px 0 #14604E; color: #06281C; }
+.lab-sent .ok svg { width: 52px; height: 52px; stroke: currentColor; stroke-width: 3; }
+.lab-sent strong { font-size: 38px; font-weight: 600; line-height: 40px; }
+.lab-sent p { color: #C9C0EE; font-size: 21px; line-height: 23px; }
+.lab-sent p b { color: #FFFFFF; font-weight: 600; }
+.lab-hold { display: flex; flex-direction: column; gap: 9px; text-align: center; }
+.lab-hold > div { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 4px; }
+.lab-hold i { height: 14px; background: #2A2160; }
+.lab-hold i.on { background: #FBBF24; }
+.lab-hold p { font-size: 20px; }
+.lab-hold b { color: #FBBF24; font-weight: 600; }
 
 /* ---- The guide (lab-book.js): drawn for 390 x 844, `--k` is its scale and `--h` its height. ---- */
 .lab-book { position: absolute; inset: 0; z-index: 4; overflow: hidden; color: #211A4E; font-weight: 500; }

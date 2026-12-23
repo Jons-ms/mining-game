@@ -443,6 +443,11 @@ exports.bankTransfer = onCall(async (request) => {
     else if (data.action === "complete") result = await service.finish(String(data.id || ""), "done", uid);
     else if (data.action === "cancel") result = await service.finish(String(data.id || ""), "cancelled", uid);
     else if (data.action === "history") result = await service.history(uid);
+    // The vault, the bank of the laboratory. Names of their own: a server that does not know them must refuse, not take the
+    // money from the ordinary bank.
+    else if (data.action === "labFind") result = await service.find(uid, data);
+    else if (data.action === "labCreate") result = await service.create(uid, data, "lab");
+    else if (data.action === "labHistory") result = await service.history(uid, "lab");
     else if (data.action === "contacts") result = await service.contacts(uid);
     else if (data.action === "addContact") result = await service.addContact(uid, data);
     else if (data.action === "removeContact") result = await service.removeContact(uid, data.cardNumber);

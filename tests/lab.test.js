@@ -8,6 +8,7 @@ const lab = require('../lab.js');
 const N = require('../lab-numbers.js');
 const city = require('../lab-night.js');
 const engine = require('../functions/lib/lab-engine.js');
+const bankRules = require('../functions/lib/bank.js');
 
 const root = path.join(__dirname, '..');
 const read = (file) => fs.readFileSync(path.join(root, file), 'utf8');
@@ -264,15 +265,92 @@ test('a server: cards, free and closed places, a card in hand', () => {
   assert.match(words(lab.panel(context(value, { sel: 's3' }, { player: { cash: 1000 } }))), /Сервер 3 Ще не куплено Слоти одразу 3 .*бракує 899\s000 ₴\. Купити сервер · 900\s000 ₴/);
 });
 
-test('the vault: the fee of a top-up, the missing bank card, the fee during a debt', () => {
-  const value = publicLab((stored) => { stored.vault = { uah: 1000, cryp: 2140.5, blue: 0, bitc: 6.4 }; stored.topUp = { day: '2026-12-22', uah: 90000 }; });
-  const vault = (ui, source = value) => lab.panel(context(source, { sel: 'vault', currency: 'uah', amount: '', ...ui }));
-  assert.match(words(vault({ step: 'topUp', amount: '20 000' })), /Сьогодні без комісії ще 10\s000 ₴ Комісія 500 ₴ Надійде у Сховище 19\s500 ₴ Поповнити/);
-  for (const amount of ['', 'x', '-5', '1000001', '1,2,3']) assert.match(vault({ step: 'topUp', amount }), /data-do="topUp"[^>]* disabled/, amount);
-  assert.match(words(vault({ step: 'withdraw', currency: 'bitc' })), /У Сховищі 6,4 Bitc Щоб забрати Bitc, відкрий картку Bitc у Банку\. Вона коштує 20 Bitc\. Відкрити Банк/);
-  assert.match(words(vault({ step: 'withdraw', currency: 'cryp', all: true })), /Комісія немає Надійде у твій банк 2\s140,5 CRYP/);
-  const debt = publicLab((stored) => { stored.vault.uah = 1000; stored.electricity.debt = 50; });
-  assert.match(words(vault({ step: 'withdraw', amount: '100,5' }, debt)), /Комісія 25 % · 25,13 ₴ Надійде у твій банк 75,37 ₴/);
+// The vault: four cards with numbers, as after the first visit; `change` the stored laboratory.
+const digit = (number) => { for (let last = 0; last < 10; last += 1) if (bankRules.isValidCardNumber(number + last)) return number + last; return null; };
+const cardNo = (start) => digit((start + '40718263529').slice(0, 15));
+const NUMBERS = { uah: cardNo('3001'), cryp: cardNo('3002'), blue: cardNo('3003'), bitc: cardNo('3004') };
+const OWN = { uah: { cardNumber: cardNo('9001') }, cryp: { cardNumber: cardNo('9002') } };
+const KIRA = { nickname: 'Kira_27', lab: true };
+const vaultOf = (ui = {}, { change = () => {}, bank = { items: [], contacts: [], pending: null }, onServer = [], ...more } = {}) => lab.panel(context(
+  publicLab((stored) => { stored.numbers = NUMBERS; stored.vault = { uah: 12350, cryp: 2140.5, blue: 0, bitc: 6.4 }; change(stored); }, onServer),
+  { sel: 'vault', currency: 'uah', to: '', who: null, sent: null, logOf: 'all', ...ui }, { accounts: OWN, bank, ...more }));
+
+test('the vault: a card for every currency with its balance and number, what came and went today', () => {
+  const home = vaultOf({}, { change: (value) => { value.days = { '2026-12-22': { light: 1240, cryp: 300 } }; } });
+  for (const [currency, number] of Object.entries(NUMBERS)) assert.ok(words(home).includes(number.replace(/(\d{4})(?=\d)/g, '$1 ')), currency);
+  assert.match(words(home), /₴ Баланс 12\s350 ₴ 3001 .*CRYP Баланс 2\s140,5 CRYP 3002 .*Blue Баланс 0 Blue 3003 .*Bitc Баланс 6,4 Bitc 3004/);
+  assert.match(words(home), /Переказати Номер Світло за сьогодні −1\s240 ₴ Надійшло сьогодні 0 ₴ Історія картки Уся Світло за день чеки в Щитовій −1\s240 ₴$/);
+  assert.match(home, /translateX\(0px\)/);
+  const cryp = vaultOf({ currency: 'cryp' }, { change: (value) => { value.days = { '2026-12-22': { light: 1240, cryp: 300 } }; }, onServer: [card('a')], now: NOW + H });
+  assert.match(words(cryp), /Намайнено сьогодні \+372 Майнить зараз 72 \/ год/, 'the hour since the answer of the server is in it');
+  assert.match(cryp, /translateX\(-332px\)/);
+  assert.doesNotMatch(home, /Поповнити/, 'money comes from the ordinary bank by a transfer');
+});
+
+test('the vault of a server that gives no numbers yet: the balances are there, transfers wait', () => {
+  const html = vaultOf({}, { change: (value) => { value.numbers = null; }, bank: null });
+  assert.match(words(html), /•••• •••• •••• ••••.*Картки отримають номери/);
+  assert.match(html, /data-do="toSend"[^>]* disabled/);
+  assert.match(html, /data-do="copy"[^>]* disabled/);
+});
+
+test('a transfer: the number itself tells the bank and the currency, the server the nickname', () => {
+  const who = (to, ui = {}) => words(vaultOf({ step: 'send', currency: 'cryp', to, ...ui }));
+  assert.match(who(''), /Введи номер, і банк одразу покаже, чия це картка/);
+  assert.match(who('3002'), /Картка Сховища, CRYP\. Ще 12 цифр/);
+  assert.match(who('900261350927418'), /Картка звичайного Банку, CRYP\. Ще 1 цифра/);
+  assert.match(who('3003'), /Це картка Blue, а ти переказуєш CRYP/);
+  for (const wrong of ['1234', '3005', '9009']) assert.match(who(wrong), /Такого номера немає/, wrong);
+  const kira = cardNo('300272904416'), broken = kira.slice(0, 15) + ((Number(kira[15]) + 1) % 10);
+  assert.match(who(broken), /У номері є помилка/);
+  assert.match(who(NUMBERS.cryp), /та сама картка/);
+  assert.match(who(kira), /Шукаю отримувача/);
+  assert.match(who(kira, { who: { error: 'Картку з таким номером не знайдено.' } }), /Картку з таким номером не знайдено/);
+  assert.match(who(kira, { who: KIRA }), /Kira_27 Сховище Той самий банк лабораторії/);
+  assert.match(who(OWN.cryp.cardNumber, { who: { nickname: 'Maks_GG' } }), /Maks_GG Звичайний Банк Це переказ в інший банк/);
+  assert.match(who(OWN.cryp.cardNumber, { who: { nickname: 'Гравець 1', own: true } }), /Гравець 1 Звичайний Банк Твоя картка в іншому банку/);
+  assert.match(vaultOf({ step: 'send', currency: 'cryp', to: kira, who: { ...KIRA, nickname: '<img src=x>' } }), /&#60;img src=x&#62;/, 'a nickname is never a part of the page');
+});
+
+test('a transfer: no fee, 25 % during a debt; what cannot be sent', () => {
+  const to = cardNo('300172904416');
+  const send = (amount, more = {}, ui = {}) => vaultOf({ step: 'send', to, who: KIRA, amount, ...ui }, more);
+  assert.match(words(send('1 000,50')), /Комісія немає Отримає 1\s000,50 ₴ Переказати 1\s000,50 ₴$/);
+  assert.doesNotMatch(send('1000'), /data-do="sendMoney"[^>]* disabled/);
+  assert.match(words(send('100,5', { change: (value) => { value.electricity.debt = 50; } })), /Комісія 25 % · 25,13 ₴ Отримає 75,37 ₴ Переказати 100,50 ₴$/);
+  assert.match(words(send('12351')), /На картці стільки немає$/);
+  for (const amount of ['', '0', '-5', '0,001', '1,2,3', '12351']) assert.match(send(amount), /data-do="sendMoney"[^>]* disabled/, amount);
+  assert.match(send('100', {}, { who: null }), /data-do="sendMoney"[^>]* disabled/, 'nobody found yet');
+  assert.match(send('100', {}, { to: to.slice(0, 15) }), /data-do="sendMoney"[^>]* disabled/, 'the number has been changed since');
+  assert.match(words(send('', {}, { all: true })), /Переказати 12\s350 ₴$/);
+  assert.match(words(vaultOf({ step: 'send', currency: 'bitc' })), /Щоб переказати собі, відкрий картку Bitc у Банку\. Вона коштує 20 Bitc\./);
+  const saved = { items: [], pending: null, contacts: [{ ...KIRA, currency: 'uah', cardNumber: to }, { nickname: 'Other', currency: 'cryp', cardNumber: '1' }] };
+  assert.match(words(send('', { bank: saved })), /Мій Банк Kira_27 Kira_27 Сховище/);
+  assert.doesNotMatch(send('', { bank: saved }), /data-do="keep"/, 'saved already');
+  assert.match(send(''), /data-do="keep"/);
+});
+
+test('the 10 seconds of a transfer, and what is shown after it', () => {
+  const pending = { id: 't', currency: 'cryp', amount: 1000, receive: 1000, executeAt: NOW + 6500, nickname: 'Kira_27', lab: true };
+  const wait = (left) => vaultOf({ step: 'wait' }, { bank: { items: [], contacts: [], pending: { ...pending, executeAt: NOW + left } } });
+  assert.match(words(wait(6500)), /Ще можна скасувати 1\s000 CRYP Отримувач: Kira_27 Сховище Надійде через 7 с Надіслати зараз Скасувати$/);
+  assert.equal((wait(6500).match(/<i class="on">/g) || []).length, 7);
+  assert.match(wait(0), /data-do="sendStop"[^>]* disabled/);
+  assert.match(words(vaultOf({ step: 'done', currency: 'cryp', sent: { ...pending, own: true, lab: false, receive: 750 } })), /Гроші вже на твоїй картці 1\s000 CRYP Отримувач: Kira_27 Звичайний Банк Отримано після комісії 750 CRYP Лишилось на картці 2\s140,5 CRYP Гаразд$/);
+});
+
+test('the history: transfers and the totals of a day, the newest day first', () => {
+  const at = Date.UTC(2026, 11, 22, 10, 42);
+  const bank = { contacts: [], pending: null, items: [
+    { outgoing: true, currency: 'cryp', amount: 1000, nickname: 'Kira_27', at, lab: true }, { outgoing: false, currency: 'cryp', amount: 300.123456, nickname: 'Maks_GG', at: at - H },
+    { outgoing: false, currency: 'uah', amount: 20000, nickname: 'Я', at: at - 24 * H, own: true }, { outgoing: true, currency: 'uah', amount: 5, nickname: 'Я', at: at - 48 * H, own: true }] };
+  const change = (value) => { value.days = { '2026-12-22': { cryp: 1620 }, '2026-12-21': { light: 13860, bitc: 0.0004 } }; };
+  const log = words(vaultOf({ step: 'log' }, { bank, change }));
+  assert.match(log, /Усі ₴ CRYP Blue Bitc Сьогодні Кому: Kira_27 12:42 · у Сховище −1\s000 CRYP Від: Maks_GG 11:42 · зі звичайного Банку \+300,123456 CRYP Намайнено за день карти на серверах \+1\s620 CRYP Вчора Від себе 12:42 · зі звичайного Банку \+20\s000 ₴ Світло за день чеки в Щитовій −13\s860 ₴ 20 грудня Собі 12:42 · у звичайний Банк −5 ₴$/);
+  assert.match(words(vaultOf({ step: 'log', logOf: 'blue' }, { bank, change })), /Операцій ще немає\.$/);
+  assert.match(words(vaultOf({ step: 'log' }, { bank: null })), /Завантажую історію…$/);
+  assert.match(words(vaultOf({ step: 'log' }, { bank: { items: null, contacts: null, pending: null } })), /Історію не завантажено/);
+  assert.match(words(vaultOf({ currency: 'uah' }, { bank, change })), /Історія картки Уся Від себе вчора, 12:42 .* Світло за день вчора, .* Собі 20 грудня, 12:42/);
 });
 
 // The switchboard: `change` the stored laboratory, `ui`, the cards on the first server; HTML, and the sum on its display.
@@ -290,7 +368,7 @@ test('the switchboard: no bills, a bill, too little in the vault, everything pai
   assert.equal(shown(one(5000)), '1 240 ₴');
   assert.match(words(one(5000)), /До сплати Треба сплатити ₴ Сплатити до 15:00 ще 60 хв Рахунок 13:00–14:00, 124 кВт·год Сплатити 1\s240 ₴ Передоплата/);
   assert.match(words(one(240)), /124 кВт·год Сплатити Передоплата .*₴ у Сховищі 240 ₴ бракує 1\s000 ₴ Внести передоплату Автооплата/);
-  assert.doesNotMatch(words(one(240)), /Поповнити/, 'the vault is filled in the vault, or while paying when it holds too little');
+  assert.doesNotMatch(words(one(240)), /Відкрити Банк/, 'the way to the bank is shown while paying');
 
   const paid = (value) => { value.electricity.bills = [{ ...lightBill, paid: 1240, status: 'paid' }]; };
   assert.match(words(meterOf(paid)), /Усе сплачено ₴ Поле зараз не бере світла\. Останній чек, 22\.12, 13:00–14:00/);
@@ -335,11 +413,10 @@ test('paying for the light: all or a part, only from the vault', () => {
   const pay = (uah, ui = {}) => meterOf((value) => { value.electricity.bills = [lightBill]; value.vault.uah = uah; }, { step: 'pay', ...ui });
   assert.match(pay(5000), /data-amount="1"[^>]* value="1\s240"/);
   assert.match(words(pay(5000)), /Треба сплатити 1\s240 ₴ ₴ у Сховищі 5\s000 ₴ Сума оплати, ₴ Усе Лишиться сплатити 0 ₴ Сплатити 1\s240 ₴$/);
-  assert.match(words(pay(240)), /Лишиться сплатити 1\s000 ₴ Сплатити 240 ₴ У Сховищі 240 ₴, бракує 1\s000 ₴\. Поповнити Сховище$/);
-  assert.match(words(pay(0)), /₴ у Сховищі 0 ₴ У Сховищі 0 ₴, бракує 1\s240 ₴\. Поповнити Сховище$/);
+  assert.match(words(pay(240)), /Лишиться сплатити 1\s000 ₴ Сплатити 240 ₴ Бракує 1\s000 ₴\. Перекажи ₴ зі звичайного Банку на картку Сховища\. Відкрити Банк$/);
+  assert.match(words(pay(0)), /₴ у Сховищі 0 ₴ Бракує 1\s240 ₴\. .* Відкрити Банк$/);
   assert.doesNotMatch(pay(5000, { typed: true, amount: '240,5' }), /data-do="pay"[^>]* disabled/);
   assert.match(pay(5000, { typed: true, amount: '1240,01' }), /data-do="pay"[^>]* disabled/);
-  assert.match(words(pay(240, { step: 'topUp' })), /Поповнити ₴ .*Для оплати бракує 1\s000 ₴/);
 });
 
 test('prepayment: from the vault, the bills first; how long it lasts', () => {

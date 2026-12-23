@@ -7,18 +7,29 @@
  *    feeFromCard: the sender paid the fee from the card on top of the amount, so receive = amount and charged =
  *    amount + fee is what left the card (and what a cancel returns). Without it charged = amount.
  *    status: pending -> done | cancelled. The fixed id makes a repeated "create" harmless.
+ *    fromBank / toBank: "lab" when that side is the vault, the bank of the laboratory (absent: the ordinary bank).
  *  - transferLimits/{uid}: { day, uah, cryp, blue, pending, windowStart, lookups }
  *  A transfer that pays a money request (lib/request-service.js) carries requestId: "create" moves the request to
  *  "paying", "done" to "paid", "cancelled" back to "open" (or to "expired" when its 24 h are over).
  * Money leaves the sender at "create" and reaches the recipient (or returns) exactly once, in a transaction.
+ *
+ * Two banks, one registry of card numbers (cardNumbers/{number}, bank: "lab" for the vault). The owner's rules:
+ *  - ordinary bank -> another player: the daily limits; above 50 000 UAH a fee of 5 %, or 10 % into a vault;
+ *  - ordinary bank -> own vault: at once; UAH have a limit of their own (100 000 a day, then 5 %, labs/{uid}.topUp), coins
+ *    share the daily limit of the transfers to other players. The farm's debt does not touch it (docs/lab/RULES.md, section 9);
+ *  - vault -> anywhere: no limits, no fee (25 % while the laboratory has a debt); to the own bank at once.
+ * Everything else waits 10 s, when the sender may cancel.
  */
 const engine = require("./engine.js");
 const bank = require("./bank.js");
 const rules = require("./transfers.js");
 const labService = require("./lab-service.js");
+const labEngine = require("./lab-engine.js");
 
 const fail = (code, message) => { throw new engine.GameError(code, message); };
 const HISTORY_SIZE = 30;
+const LAB = "lab", BANK = "bank";
+const sideOf = (value) => (value === LAB ? LAB : BANK);
 
 function createService(db, FieldValue) {
   const player = (uid) => db.collection("players").doc(uid);
@@ -42,30 +53,57 @@ function createService(db, FieldValue) {
     });
   }
 
-  // Everything that must be true before money moves; `get` is transaction.get. Reads only.
-  async function inspect(get, uid, input) {
-    const rule = rules.ruleOf(input.currency);
-    const cardNumber = String(input.cardNumber || "").replace(/\s+/g, "");
+  // Whose card it is: { uid, currency, side, nickname }. Reads only; `get` is transaction.get or ref.get().
+  async function cardOf(get, value) {
+    const cardNumber = String(value || "").replace(/\s+/g, "");
     if (!bank.isValidCardNumber(cardNumber)) fail("invalid-argument", "Перевір номер картки (16 цифр).");
-    const [card, own, sender, limits] = await Promise.all([
-      get(db.collection("cardNumbers").doc(cardNumber)), get(account(uid, input.currency)), get(player(uid)), get(limitsRef(uid))
-    ]);
-    if (!own.exists) fail("failed-precondition", "Спершу відкрий рахунок у цій валюті.");
-    if (!sender.exists || sender.data().serverManaged !== true) fail("failed-precondition", "Перезавантаж гру.");
+    const card = await get(db.collection("cardNumbers").doc(cardNumber));
     if (!card.exists) fail("not-found", "Картку з таким номером не знайдено.");
-    const { uid: to, currency } = card.data();
-    if (to === uid) fail("failed-precondition", "Не можна переказувати на власну картку.");
-    if (currency !== input.currency) fail("failed-precondition", "Ця картка в іншій валюті.");
-    const recipient = await get(player(to));
+    const { uid, currency, bank: side } = card.data();
+    return { uid, currency, side: sideOf(side) };
+  }
+  async function nicknameOf(get, uid) {
+    const recipient = await get(player(uid));
     if (!recipient.exists) fail("not-found", "Картку з таким номером не знайдено.");
+    return nameOf(recipient.data());
+  }
+  function checkCard(card, uid, side, currency) {
+    if (card.uid === uid && card.side === side) fail("failed-precondition", side === LAB ? "Це та сама картка, з якої ти переказуєш." : "Не можна переказувати на власну картку.");
+    if (card.currency !== currency) fail("failed-precondition", side === LAB ? `Це картка ${rules.ruleOf(card.currency).label}, а ти переказуєш ${rules.ruleOf(currency).label}.` : "Ця картка в іншій валюті.");
+  }
+
+  // Everything that must be true before money moves; `get` is transaction.get. Reads only.
+  // `side`: the bank the money leaves. `own`: it goes to the other bank of the same player.
+  async function inspect(get, uid, input, side = BANK) {
+    const rule = rules.ruleOf(input.currency);
+    const [card, ownAccount, sender, limits] = await Promise.all([
+      cardOf(get, input.cardNumber), side === BANK ? get(account(uid, input.currency)) : null, get(player(uid)), get(limitsRef(uid))
+    ]);
+    if (ownAccount && !ownAccount.exists) fail("failed-precondition", "Спершу відкрий рахунок у цій валюті.");
+    if (!sender.exists || sender.data().serverManaged !== true) fail("failed-precondition", "Перезавантаж гру.");
+    checkCard(card, uid, side, input.currency);
+    const own = card.uid === uid;
+    const nickname = own ? nameOf(sender.data()) : await nicknameOf(get, card.uid);
     // The state as of now: mining credited, bills closed, overdue ones turned into debt.
     const nowMs = Date.now();
     const state = engine.settleMining(engine.normalizeState(sender.data(), nowMs), nowMs).state;
+    const lab = side === LAB || own ? await labs.peek(get, uid, state, nowMs) : null;
+    if (!lab && (side === LAB || own)) fail("failed-precondition", "Лабораторію ще не куплено.");
     const day = rules.dayKey(nowMs);
     const stored = limits.exists ? limits.data() : {};
     const used = rules.usedToday(stored, input.currency, day);
-    const priced = rules.price(input.currency, input.amount, used, engine.hasDebt(state));
-    return { rule, to, state, nowMs, nickname: nameOf(recipient.data()), day, used, limits: stored, ...priced };
+    let priced;
+    if (side === LAB) {
+      // "Усе": the coins go on being mined, so the server says how much there is.
+      const all = input.all === true ? labEngine.wholeOf(input.currency, lab.vault[input.currency]) : null;
+      if (all !== null && all < rules.MIN_AMOUNT) fail("failed-precondition", "Недостатньо коштів.");
+      priced = rules.vaultPrice(input.currency, all === null ? input.amount : all, lab.electricity.debt > 0);
+    }
+    else if (own && input.currency === "uah") {
+      const amount = rules.checkAmount("uah", input.amount);
+      priced = { amount, ...labEngine.topUpPrice(amount, lab.topUp.day === day ? lab.topUp.uah : 0), debtFee: false };
+    } else priced = rules.price(input.currency, input.amount, used, !own && engine.hasDebt(state), card.side === LAB ? rules.OTHER_BANK_FEE_RATE : rules.FEE_RATE);
+    return { rule, to: card.uid, toBank: card.side, own, lab, state, nowMs, nickname, day, used, limits: stored, ...priced };
   }
 
   // Paying a money request: the currency, the amount and the asker's card come from the request, never from the browser.
@@ -96,10 +134,29 @@ function createService(db, FieldValue) {
     if (found.amount > available) fail("failed-precondition", "Недостатньо коштів.");
     // Whether the card can pay the fee on top of the amount; "create" decides again on the real balance.
     const feeFromCardPossible = found.fee > 0 && rules.addBalance(input.currency, found.amount, found.fee) <= available;
-    return { nickname: found.nickname, amount: found.amount, fee: found.fee, receive: found.receive, feeFromCardPossible, debtFee: found.debtFee };
+    return {
+      nickname: found.nickname, amount: found.amount, fee: found.fee, receive: found.receive, feeFromCardPossible, debtFee: found.debtFee,
+      ...(found.toBank === LAB ? { lab: true } : {}), ...(found.own ? { own: true } : {})
+    };
   }
 
-  async function create(uid, original) {
+  // The vault: whose card has just been typed. The browser counts the fee itself, "create" checks it.
+  async function find(uid, input) {
+    await labs.checkAccess(uid);
+    await countLookup(uid);
+    const get = (ref) => ref.get();
+    const card = await cardOf(get, input.cardNumber);
+    rules.ruleOf(input.currency);
+    checkCard(card, uid, LAB, input.currency);
+    return { nickname: await nicknameOf(get, card.uid), ...(card.side === LAB ? { lab: true } : {}), ...(card.uid === uid ? { own: true } : {}) };
+  }
+
+  // What the browser may see of a laboratory; null when there is none.
+  const labView = (value) => (value ? labEngine.publicLab(value) : null);
+
+  // `side`: the bank the money leaves ("lab": the vault).
+  async function create(uid, original, side = BANK) {
+    if (side === LAB) await labs.checkAccess(uid);
     const opId = String(original.opId || "");
     if (!/^[A-Za-z0-9_-]{8,64}$/.test(opId)) fail("invalid-argument", "Відсутній ідентифікатор операції.");
     const id = uid + "_" + opId;
@@ -111,56 +168,76 @@ function createService(db, FieldValue) {
       if (existing.exists) {
         const sender = await get(player(uid));
         const done = existing.data();
-        return { id, status: done.status, executeAt: done.executeAt, state: engine.normalizeState(sender.data(), Date.now()), feeFromCard: done.feeFromCard === true, receive: done.receive };
+        const state = engine.normalizeState(sender.data(), Date.now());
+        const lab = side === LAB ? labView(await labs.peek(get, uid, state, Date.now())) : null;
+        return { id, status: done.status, executeAt: done.executeAt, state, feeFromCard: done.feeFromCard === true, receive: done.receive, ...(lab ? { amount: done.amount, lab } : {}) };
       }
-      const { input, request } = await fromRequest(get, uid, original);
-      const found = await inspect(get, uid, input);
+      const { input, request } = side === LAB ? { input: original, request: null } : await fromRequest(get, uid, original);
+      const found = await inspect(get, uid, input, side);
       if (request && found.to !== request.from) fail("failed-precondition", "Запит не знайдено.");
-      if (found.limits.pending) fail("failed-precondition", "Попередній переказ ще виконується.");
+      if (found.limits.pending && !found.own) fail("failed-precondition", "Попередній переказ ще виконується.");
       if (Number(input.fee) !== found.fee) fail("aborted", "Комісія змінилася. Перевір переказ ще раз.");
       const { nowMs } = found;
-      const entered = await labs.enter(transaction, uid, found.state, nowMs, loaded);
-      const { state } = entered;
-      const key = found.rule.balanceKey;
-      if (found.amount > state[key]) fail("failed-precondition", "Недостатньо коштів.");
+      const entered = await labs.enter(transaction, uid, found.state, nowMs, loaded, { always: Boolean(found.lab) });
+      const { state, lab } = entered;
+      // Where the money leaves: a balance of the player or a wallet of the vault.
+      const [purse, key] = side === LAB ? [lab.vault, input.currency] : [state, found.rule.balanceKey];
+      if (found.amount > purse[key]) fail("failed-precondition", "Недостатньо коштів.");
       // The fee is paid from the card only when asked and only when the card holds amount + fee; otherwise, as before,
       // it is taken from the amount. Never split between the two.
       const withFee = rules.addBalance(input.currency, found.amount, found.fee);
-      const feeFromCard = original.feeFromCard === true && found.fee > 0 && withFee <= state[key];
+      const feeFromCard = original.feeFromCard === true && found.fee > 0 && withFee <= purse[key];
       const charged = feeFromCard ? withFee : found.amount;
       const receive = feeFromCard ? found.amount : found.receive;
-      state[key] = rules.addBalance(input.currency, state[key], -charged);
-      const executeAt = nowMs + rules.HOLD_MS;
+      purse[key] = rules.addBalance(input.currency, purse[key], -charged);
+      const status = found.own ? "done" : "pending";
+      const executeAt = found.own ? nowMs : nowMs + rules.HOLD_MS;
+      if (found.own) {
+        const [target, targetKey] = side === LAB ? [state, found.rule.balanceKey] : [lab.vault, input.currency];
+        target[targetKey] = rules.addBalance(input.currency, target[targetKey], receive);
+        if (side === BANK && input.currency === "uah") lab.topUp = { day: found.day, uah: engine.roundCash((lab.topUp.day === found.day ? lab.topUp.uah : 0) + found.amount) };
+      }
       entered.commit(transaction);
       transaction.set(player(uid), { ...state, serverManaged: true, schema: 2, updatedAt: FieldValue.serverTimestamp() });
       transaction.set(transferRef(id), {
         from: uid, to: found.to, currency: input.currency, amount: found.amount, fee: found.fee, receive, charged,
-        ...(feeFromCard ? { feeFromCard: true } : {}), day: found.day, status: "pending", createdAt: nowMs, executeAt, ...(request ? { requestId: request.id } : {})
+        ...(feeFromCard ? { feeFromCard: true } : {}), day: found.day, status, createdAt: nowMs, executeAt, ...(found.own ? { doneAt: nowMs } : {}), ...(request ? { requestId: request.id } : {}),
+        ...(side === LAB ? { fromBank: LAB } : {}), ...(found.toBank === LAB ? { toBank: LAB } : {})
       });
       if (request) transaction.set(requestRef(request.id), { status: "paying", transferId: id }, { merge: true });
-      const sameDay = found.limits.day === found.day;
-      const totals = {};
-      for (const currency of Object.keys(rules.RULES)) totals[currency] = sameDay ? Number(found.limits[currency]) || 0 : 0;
-      totals[input.currency] = rules.addBalance(input.currency, totals[input.currency], found.amount);
-      transaction.set(limitsRef(uid), { ...totals, day: found.day, pending: id }, { merge: true });
-      return { id, status: "pending", executeAt, state, feeFromCard, receive };
+      const pending = found.own ? {} : { pending: id };
+      // The daily limits count what leaves the ordinary bank; UAH into the own vault have a count of their own (topUp).
+      if (side === BANK && !(found.own && input.currency === "uah")) {
+        const sameDay = found.limits.day === found.day;
+        const totals = {};
+        for (const currency of Object.keys(rules.RULES)) totals[currency] = sameDay ? Number(found.limits[currency]) || 0 : 0;
+        totals[input.currency] = rules.addBalance(input.currency, totals[input.currency], found.amount);
+        transaction.set(limitsRef(uid), { ...totals, day: found.day, ...pending }, { merge: true });
+      } else if (pending.pending) transaction.set(limitsRef(uid), pending, { merge: true });
+      return { id, status, executeAt, state, feeFromCard, receive, ...(side === LAB ? { amount: found.amount, lab: labView(lab) } : {}) };
     });
   }
 
   // Finishes a pending transfer: "done" pays the recipient, "cancelled" returns the money. A finished one is left as is.
+  // Money that comes into a vault is only added to its wallet: the laboratory of a player who is away must not be settled
+  // here, or the bills of the absence would lose their longer time to pay (lib/lab-engine.js, settleLab).
   async function finish(id, wanted, byUid) {
     return db.runTransaction(async (transaction) => {
       const snapshot = await transaction.get(transferRef(id));
       if (!snapshot.exists || (byUid && snapshot.data().from !== byUid)) fail("not-found", "Переказ не знайдено.");
       const item = snapshot.data();
-      const [sender, recipient, recipientAccount, limits, requestDoc] = await Promise.all([
+      const fromLab = item.fromBank === LAB, toLab = item.toBank === LAB;
+      const [sender, recipient, recipientAccount, limits, requestDoc, senderLab] = await Promise.all([
         transaction.get(player(item.from)), transaction.get(player(item.to)),
-        transaction.get(account(item.to, item.currency)), transaction.get(limitsRef(item.from)),
-        item.requestId ? transaction.get(requestRef(item.requestId)) : null
+        transaction.get(toLab ? labs.labRef(item.to) : account(item.to, item.currency)), transaction.get(limitsRef(item.from)),
+        item.requestId ? transaction.get(requestRef(item.requestId)) : null, fromLab ? transaction.get(labs.labRef(item.from)) : null
       ]);
+      const inVault = (snapshot, amount) => ({ vault: { [item.currency]: rules.addBalance(item.currency, (snapshot.data().vault || {})[item.currency], amount) } });
+      const lab = senderLab && senderLab.exists ? labEngine.normalizeLab(senderLab.data()) : null;
+      const answer = (status) => ({ id, status, state: senderState, ...(lab ? { lab: labView(lab) } : {}) });
       const key = rules.RULES[item.currency].balanceKey;
       const senderState = sender.exists ? engine.normalizeState(sender.data(), Date.now()) : null;
-      if (item.status !== "pending") return { id, status: item.status, state: senderState };
+      if (item.status !== "pending") return answer(item.status);
       if (wanted === "cancelled" && Date.now() > item.executeAt + rules.GRACE_MS) {
         fail("failed-precondition", "Час для скасування минув.");
       }
@@ -168,7 +245,14 @@ function createService(db, FieldValue) {
       if (status === "done") {
         // The fee (the debt penalty) leaves the game: what left the sender minus what the recipient got. For Bitc it
         // leaves S at the next hourly count (lib/bitc-store.js, recountHeld).
-        transaction.set(player(item.to), { [key]: rules.addBalance(item.currency, recipient.data()[key], item.receive), updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+        if (toLab) transaction.set(labs.labRef(item.to), inVault(recipientAccount, item.receive), { merge: true });
+        else transaction.set(player(item.to), { [key]: rules.addBalance(item.currency, recipient.data()[key], item.receive), updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+      } else if (fromLab) {
+        if (lab) {
+          const back = inVault(senderLab, item.charged);
+          lab.vault[item.currency] = back.vault[item.currency];
+          transaction.set(labs.labRef(item.from), back, { merge: true });
+        }
       } else if (senderState) {
         // charged is missing on transfers created before the fee could be paid from the card: they took the amount.
         const charged = typeof item.charged === "number" ? item.charged : item.amount;
@@ -178,7 +262,7 @@ function createService(db, FieldValue) {
       const stored = limits.exists ? limits.data() : {};
       const change = {};
       if (stored.pending === id) change.pending = null;
-      if (status === "cancelled" && stored.day === item.day) {
+      if (status === "cancelled" && !fromLab && stored.day === item.day) {
         change[item.currency] = Math.max(0, rules.addBalance(item.currency, stored[item.currency], -item.amount));
       }
       transaction.set(limitsRef(item.from), change, { merge: true });
@@ -193,7 +277,7 @@ function createService(db, FieldValue) {
         transaction.set(requestRef(item.requestId), change, { merge: true });
         transaction.set(inboxRef(request.from), { at: nowMs }, { merge: true });
       }
-      return { id, status, state: senderState };
+      return answer(status);
     });
   }
 
@@ -219,11 +303,15 @@ function createService(db, FieldValue) {
   // firestore.indexes.json (from|to + status + createdAt). Until they are built (right after the first deploy) Firestore
   // refuses such a query; then the old full read is used, so the history keeps working.
   const rows = (list) => list.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
-  async function recentDone(uid) {
+  const BUSY_READ = HISTORY_SIZE * 4;
+  async function recentDone(uid, side, limit = HISTORY_SIZE) {
     const transfers = db.collection("transfers");
     try {
       const lists = await Promise.all(["from", "to"].map((field) => transfers.where(field, "==", uid).where("status", "==", "done")
-        .orderBy("createdAt", "desc").limit(HISTORY_SIZE).get()));
+        .orderBy("createdAt", "desc").limit(limit).get()));
+      // The two banks share the collection. Only when the newest transfers are mostly of the other bank are more of them read.
+      const crowded = lists.some((list) => list.size === limit && list.docs.some((doc) => !entryOf(uid, side, doc.data())));
+      if (crowded && limit < BUSY_READ) return recentDone(uid, side, BUSY_READ);
       return lists.flatMap(rows);
     } catch (error) {
       if (!(error && (error.code === 9 || error.code === "failed-precondition"))) throw error;
@@ -233,26 +321,44 @@ function createService(db, FieldValue) {
     }
   }
 
-  async function history(uid) {
+  // How a transfer looks from one bank of the player: { outgoing, own, other: the bank of the other side }, or null when
+  // that bank had no part in it. A transfer between the player's own two banks goes out of one and comes into the other.
+  function entryOf(uid, side, item) {
+    const own = item.from === item.to;
+    const outgoing = own ? sideOf(item.fromBank) === side : item.from === uid;
+    const here = sideOf(outgoing ? item.fromBank : item.toBank);
+    return here === side ? { outgoing, own, other: sideOf(outgoing ? item.toBank : item.fromBank) } : null;
+  }
+
+  // `side`: whose history, the ordinary bank's or the vault's. `lab`: the other side of the transfer is a vault.
+  async function history(uid, side = BANK) {
     const [recent, waitingList] = await Promise.all([
-      recentDone(uid),
+      recentDone(uid, side),
       db.collection("transfers").where("from", "==", uid).where("status", "==", "pending").get() // equality only: no index
     ]);
-    const done = recent.sort((a, b) => b.createdAt - a.createdAt).slice(0, HISTORY_SIZE);
+    // A transfer to oneself is in both lists.
+    const done = [...new Map(recent.map((item) => [item.id, item])).values()].map((item) => ({ item, entry: entryOf(uid, side, item) }))
+      .filter(({ entry }) => entry).sort((a, b) => b.item.createdAt - a.item.createdAt).slice(0, HISTORY_SIZE);
     const names = new Map();
-    for (const item of done) {
+    for (const { item } of done) {
       const other = item.from === uid ? item.to : item.from;
       if (!names.has(other)) {
         const snapshot = await player(other).get();
         names.set(other, snapshot.exists ? nameOf(snapshot.data()) : null);
       }
     }
-    const items = done.map((item) => {
-      const outgoing = item.from === uid;
-      return { outgoing, currency: item.currency, amount: outgoing ? item.amount : item.receive, nickname: names.get(outgoing ? item.to : item.from), at: item.createdAt };
-    }).filter((item) => item.nickname !== null);
-    const waiting = rows(waitingList)[0];
-    return { items, pending: waiting ? { id: waiting.id, currency: waiting.currency, amount: waiting.amount, executeAt: waiting.executeAt } : null };
+    const items = done.map(({ item, entry }) => ({
+      outgoing: entry.outgoing, currency: item.currency, amount: entry.outgoing ? item.amount : item.receive, nickname: names.get(item.from === uid ? item.to : item.from), at: item.createdAt,
+      ...(entry.other === LAB ? { lab: true } : {}), ...(entry.own ? { own: true } : {})
+    })).filter((item) => item.nickname !== null);
+    const waiting = rows(waitingList).find((item) => sideOf(item.fromBank) === side);
+    if (!waiting) return { items, pending: null };
+    return { items, pending: { id: waiting.id, currency: waiting.currency, amount: waiting.amount, executeAt: waiting.executeAt, ...(side === LAB ? await waitingFor(waiting) : {}) } };
+  }
+  // The vault shows the recipient during the 10 s, also when the player comes back to a transfer started before.
+  async function waitingFor(item) {
+    const recipient = await player(item.to).get();
+    return { nickname: nameOf(recipient.exists ? recipient.data() : null), receive: item.receive, ...(item.toBank === LAB ? { lab: true } : {}) };
   }
 
   // Saved recipients ("контакти"): bankContacts/{uid} = { list: [{ cardNumber, currency, alias }] }, closed to the browser.
@@ -272,13 +378,16 @@ function createService(db, FieldValue) {
       if (!card.exists || card.data().currency !== entry.currency || card.data().uid === uid) return null;
       const recipient = await player(card.data().uid).get();
       if (!recipient.exists) return null;
-      return { cardNumber: entry.cardNumber, currency: entry.currency, nickname: String(entry.alias || "").trim() || nameOf(recipient.data()) };
+      return { cardNumber: entry.cardNumber, currency: entry.currency, nickname: String(entry.alias || "").trim() || nameOf(recipient.data()), ...(card.data().bank === LAB ? { lab: true } : {}) };
     }));
     return items.filter(Boolean);
   }
 
+  // `own`: the cards of the player's own vault, always at hand in the ordinary bank.
   async function contacts(uid) {
-    return { items: await contactItems(uid) };
+    const [items, lab] = await Promise.all([contactItems(uid), labs.labRef(uid).get()]);
+    const { numbers } = lab.exists ? labEngine.normalizeLab(lab.data()) : { numbers: null };
+    return { items, own: Object.entries(numbers || {}).map(([currency, cardNumber]) => ({ currency, cardNumber, lab: true })) };
   }
 
   async function addContact(uid, input) {
@@ -323,7 +432,7 @@ function createService(db, FieldValue) {
     return contacts(uid);
   }
 
-  return { quote, create, finish, settleDue, history, contacts, addContact, removeContact, countLookup };
+  return { quote, find, create, finish, settleDue, history, contacts, addContact, removeContact, countLookup };
 }
 
 module.exports = { createService };

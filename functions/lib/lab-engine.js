@@ -22,7 +22,9 @@ const CURRENCIES = {
   bitc: { balanceKey: "bitc", digits: 6, label: "Bitc" }
 };
 const MAX_OPS = 30;
+const MAX_DAYS = 14; // the totals of a day stay this long for the history of the vault
 const SETTLE_EVERY_MS = 10 * MINUTE_MS; // a heartbeat stores the laboratory at least this often while cards mine
+const DAY_TOTALS = [...CHIP_IDS, "light"];
 const READ_ACTIONS = ["state", "cards"]; // change nothing, so they need no operation id
 
 const fail = (code, message) => { throw new GameError(code, message); };
@@ -67,6 +69,17 @@ function normalizeServer(source, index) {
   };
 }
 
+// { "2026-12-23": { cryp, blue, bitc: mined that Kyiv day, light: UAH the vault gave for the light } }, without zeros.
+function normalizeDays(source) {
+  const days = Object.entries(source && typeof source === "object" ? source : {}).filter(([day]) => /^\d{4}-\d{2}-\d{2}$/.test(day)).sort(([a], [b]) => (a < b ? -1 : 1));
+  return Object.fromEntries(days.slice(-MAX_DAYS).map(([day, totals]) => [day,
+    Object.fromEntries(DAY_TOTALS.map((key) => [key, roundCoin(amountOf(totals && totals[key]))]).filter(([, value]) => value > 0))]));
+}
+
+// The four card numbers of the vault, or null until the server has given them out (lab-service.js).
+const normalizeNumbers = (source) => (source && Object.keys(CURRENCIES).every((currency) => typeof source[currency] === "string")
+  ? mapOf(Object.keys(CURRENCIES), (currency) => source[currency]) : null);
+
 function normalizeLab(saved) {
   const lab = saved && typeof saved === "object" ? saved : {};
   const e = lab.electricity || {};
@@ -84,6 +97,8 @@ function normalizeLab(saved) {
     parts: mapOf(MACHINES, parts),
     field: Object.fromEntries(Object.entries(lab.field || {}).map(([id, card]) => [id, normalizeCard({ ...card, id })])),
     vault: { uah: roundCash(amountOf(lab.vault && lab.vault.uah)), ...mapOf(CHIP_IDS, (chip) => roundCoin(amountOf(lab.vault && lab.vault[chip]))) },
+    numbers: normalizeNumbers(lab.numbers),
+    days: normalizeDays(lab.days),
     fund: roundCash(amountOf(lab.fund)),
     electricity: {
       meterHour: count(e.meterHour) || hourStart(settledAt), meterKwMs: Math.round(amountOf(e.meterKwMs)), autoPay: e.autoPay === true,
@@ -98,6 +113,13 @@ function normalizeLab(saved) {
 }
 
 // ---- Time ----
+
+function addToDay(lab, ms, key, amount) {
+  if (!(amount > 0)) return;
+  const day = dayKey(ms);
+  const totals = lab.days[day] || (lab.days[day] = {});
+  totals[key] = (totals[key] || 0) + amount;
+}
 
 const statsOf = (card) => rules.cardStats(card.chip, card.parts);
 const offlineMs = (card) => Math.round(statsOf(card).offlineMin * MINUTE_MS);
@@ -145,6 +167,7 @@ function closeHour(lab, atMs, dueAt) {
       const fromVault = e.autoPay ? roundCash(Math.min(lab.vault.uah, amount - fromPrepaid)) : 0;
       e.prepaid = roundCash(e.prepaid - fromPrepaid);
       lab.vault.uah = roundCash(lab.vault.uah - fromVault);
+      addToDay(lab, atMs, "light", fromVault);
       bill.paid = roundCash(fromPrepaid + fromVault);
       toFund(lab, bill.paid);
       if (bill.paid >= amount) bill.status = "paid";
@@ -197,6 +220,7 @@ function settleLab(source, { seenAt, nowMs }) {
     let kw = 0;
     working.forEach(({ card, stats, perMs }) => {
       mined[card.chip] += perMs * ms;
+      addToDay(lab, at, card.chip, perMs * ms); // never over midnight: the hours are counted one by one
       kw += stats.kw;
       card.workedMs += ms;
       if (card.workedMs >= card.limitMs) card.worn = true;
@@ -206,6 +230,7 @@ function settleLab(source, { seenAt, nowMs }) {
     closeHour(lab, at, online || at <= seenAt ? hourStart(at) + HOUR_MS : returnDue);
   }
   CHIP_IDS.forEach((chip) => { lab.vault[chip] = roundCoin(lab.vault[chip] + mined[chip]); });
+  lab.days = normalizeDays(lab.days);
   lab.settledAt = nowMs;
   return lab;
 }
@@ -293,7 +318,7 @@ function moneyAmount(value, digits, minimum) {
 
 /*
  * Each action gets (lab, state, payload, ctx) and changes copies. ctx: { nowMs, randomInt, newId, card (the stored card of
- * the payload), hasAccount (a bank card of the withdrawn currency), save(card), drop(id) }. The returned value is `result`.
+ * the payload), save(card), drop(id) }. The returned value is `result`.
  */
 const ACTIONS = {
   buyRaw(lab, state, { item, kg }) {
@@ -414,46 +439,24 @@ const ACTIONS = {
     takePart(lab, part, q);
     start(machine, { kind: "melt", part, q }, rules.meltMs(machine.level), nowMs);
   },
-  topUp(lab, state, payload, { nowMs }) {
-    const amount = moneyAmount(payload.amount, 2, rules.MIN_AMOUNT);
-    const day = dayKey(nowMs);
-    const used = lab.topUp.day === day ? lab.topUp.uah : 0;
-    const { fee, receive } = topUpPrice(amount, used);
-    spend(state, amount);
-    lab.vault.uah = roundCash(lab.vault.uah + receive);
-    lab.topUp = { day, uah: roundCash(used + amount) };
-    return { amount, fee, receive };
-  },
-  withdraw(lab, state, payload, ctx) {
-    if (!own(CURRENCIES, payload.currency)) fail("invalid-argument", "Невідома валюта.");
-    const { currency } = payload;
-    const { balanceKey, digits, label } = CURRENCIES[currency];
-    if (!ctx.hasAccount) fail("failed-precondition", `Спершу відкрий картку ${label} у Банку.`);
-    const have = lab.vault[currency];
-    const amount = payload.all === true ? have : moneyAmount(payload.amount, digits, Math.pow(10, -digits));
-    if (!(amount > 0) || amount > have + 1e-9) fail("failed-precondition", "У Сховищі недостатньо коштів.");
-    const fee = lab.electricity.debt > 0 ? engine.round(amount * rules.DEBT_FEE_RATE, digits) : 0;
-    const receive = engine.round(amount - fee, digits);
-    lab.vault[currency] = engine.round(Math.max(0, have - amount), digits);
-    state[balanceKey] = engine.round((Number(state[balanceKey]) || 0) + receive, digits);
-    return { currency, amount, fee, receive };
-  },
-  pay(lab, state, payload) {
+  pay(lab, state, payload, { nowMs }) {
     const owed = lightOwed(lab);
     if (owed <= 0) fail("failed-precondition", "Немає неоплачених рахунків за світло.");
     const amount = payload.all === true ? roundCash(Math.min(owed, lab.vault.uah)) : moneyAmount(payload.amount, 2, rules.MIN_AMOUNT);
     if (amount > owed + 1e-9) fail("invalid-argument", "Сума більша, ніж треба сплатити.");
-    if (amount < rules.MIN_AMOUNT || amount > lab.vault.uah + 1e-9) fail("failed-precondition", "У Сховищі недостатньо гривень. Поповни його зі звичайного банку.");
+    if (amount < rules.MIN_AMOUNT || amount > lab.vault.uah + 1e-9) fail("failed-precondition", "У Сховищі недостатньо гривень. Перекажи їх зі звичайного Банку на картку Сховища.");
     lab.vault.uah = roundCash(lab.vault.uah - amount);
+    addToDay(lab, nowMs, "light", amount);
     const { parts } = payOwed(lab, amount);
     return { amount, parts, owed: lightOwed(lab), prepaid: lab.electricity.prepaid };
   },
   // Money for the light ahead of the bills. It pays the debt and the bills first, the rest waits for the next ones; it never
   // goes back to the vault. The Fund gets its share when a bill is paid, not when the money comes in.
-  prepay(lab, state, payload) {
+  prepay(lab, state, payload, { nowMs }) {
     const amount = moneyAmount(payload.amount, 2, rules.MIN_AMOUNT);
-    if (amount > lab.vault.uah + 1e-9) fail("failed-precondition", "У Сховищі недостатньо гривень. Поповни його зі звичайного банку.");
+    if (amount > lab.vault.uah + 1e-9) fail("failed-precondition", "У Сховищі недостатньо гривень. Перекажи їх зі звичайного Банку на картку Сховища.");
     lab.vault.uah = roundCash(lab.vault.uah - amount);
+    addToDay(lab, nowMs, "light", amount);
     const { parts, left } = payOwed(lab, amount);
     lab.electricity.prepaid = roundCash(lab.electricity.prepaid + left);
     return { amount, parts, owed: lightOwed(lab), prepaid: lab.electricity.prepaid };
@@ -468,7 +471,13 @@ const ACTIONS = {
   }
 };
 
-// The fee of a top-up: 5 % of the part above 100 000 UAH a day, taken from the amount (the same count as transfers.price).
+// Everything a wallet holds, in the digits a transfer may have: never more than there is.
+function wholeOf(currency, value) {
+  const factor = Math.pow(10, CURRENCIES[currency].digits);
+  return Math.floor(value * factor + 1e-6) / factor;
+}
+
+// A transfer from the ordinary bank into the own vault: 5 % of the part above 100 000 UAH a day, taken from the amount (the same count as transfers.price).
 function topUpPrice(amount, used) {
   const free = rules.TOP_UP_FREE;
   const excess = Math.max(0, used + amount - free) - Math.max(0, used - free);
@@ -479,7 +488,7 @@ function topUpPrice(amount, used) {
 const ACTION_TYPES = READ_ACTIONS.concat("buy", Object.keys(ACTIONS));
 const isRead = (type) => READ_ACTIONS.includes(type);
 // Actions that change the player's own balances (everything else stays inside the laboratory).
-const MONEY_ACTIONS = ["buy", "buyRaw", "buyChip", "upgrade", "buyMulti", "buyServer", "buyColumn", "topUp", "withdraw"];
+const MONEY_ACTIONS = ["buy", "buyRaw", "buyChip", "upgrade", "buyMulti", "buyServer", "buyColumn"];
 const isMoney = (type) => MONEY_ACTIONS.includes(type);
 
 function checkAction(action) {
@@ -549,7 +558,7 @@ function publicLab(lab) {
     servers: lab.servers.map((server) => server && { columns: server.columns, slots: server.slots }),
     raw: lab.raw, chips: lab.chips, parts: lab.parts,
     field: Object.fromEntries(Object.entries(lab.field).map(([id, card]) => [id, publicCard(card)])),
-    vault: lab.vault, fund: lab.fund,
+    vault: lab.vault, numbers: lab.numbers, days: lab.days, fund: lab.fund,
     electricity: { meterHour, meterKwMs, autoPay, bills, debt, prepaid },
     topUp: lab.topUp, bookOpened: lab.bookOpened
   });
@@ -557,5 +566,5 @@ function publicLab(lab) {
 
 module.exports = {
   ACTION_TYPES, CURRENCIES, SETTLE_EVERY_MS, newLab, normalizeLab, normalizeCard, settleLab, settleDue, bitcRatePerHour, lightOwed,
-  topUpPrice, checkAction, isRead, isMoney, applyLabAction, neededCardId, publicCard, publicLab
+  topUpPrice, wholeOf, checkAction, isRead, isMoney, applyLabAction, neededCardId, publicCard, publicLab
 };
