@@ -298,10 +298,10 @@
 .lab-load .off { --c: #4B3A9A !important; }
 .lab-load .off span { color: #A99CF0; }
 .lab-purses { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-.lab-purses > div { display: flex; flex-direction: column; min-width: 0; padding: 9px 12px 14px; background: #17113A; }
+.lab-purses > div { display: flex; flex-direction: column; min-width: 0; padding: 9px 12px; background: #17113A; }
 .lab-purses span { color: #C9C0EE; font-size: 18px; line-height: 19px; }
 .lab-purses b { color: #FBBF24; font-size: 24px; font-weight: 600; line-height: 26px; white-space: nowrap; }
-.lab-purses small { flex: 1; min-height: 18px; margin-bottom: 9px; color: #C9C0EE; font-size: 17px; line-height: 18px; }
+.lab-purses small { min-height: 18px; color: #C9C0EE; font-size: 17px; line-height: 18px; }
 .lab-purses small.bad { color: #FF9CAB; }
 .lab-root .lab-auto { display: flex; align-items: center; gap: 12px; width: 100%; padding: 9px 12px; background: #17113A; text-align: left; }
 .lab-auto > span { flex: 1; min-width: 0; }

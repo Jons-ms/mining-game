@@ -807,13 +807,15 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
       const lcd = `<div class="lab-lcd ${show.tone}"><div class="top"><span>${show.label}</span><b>${show.chip}</b></div>${digits(show.sum)}${show.text ? `<p>${show.text}</p>` : ""}`
         + `${show.left ? `<div class="bar" aria-hidden="true">${Array.from({ length: 12 }, (_, i) => `<i class="${i < Math.ceil(show.part * 12) ? "on" : ""}"></i>`).join("")}</div><div class="ends"><span>${show.left}</span><b>${show.right}</b></div>` : ""}</div>`
         + (show.paper ? `${slot("full")}<button type="button" class="lab-tongue" data-do="receipt" data-arg="${show.id}"><span>${show.paper}</span>${icon("next")}</button>` : "");
-      const purse = (name, value, note, tone, label, step, off) => `<div><span>${name}</span><b>${value}</b><small class="${tone}">${note}</small>${button(label, "step", { arg: step, kind: "sec low", off })}</div>`;
+      const purse = (name, value, note, tone = "") => `<div><span>${name}</span><b>${value}</b><small class="${tone}">${note}</small></div>`;
       const hint = state.autoPay ? "Рахунок сам спишеться з передоплати, а далі зі Сховища. Чого не вистачить, стане боргом."
         : prepaid > 0 ? "Рахунок спишеться з передоплати. Якщо її не вистачить, решта одразу стане боргом, і поле зупиниться." : "Рахунок треба сплатити до наступного, інакше він стане боргом, і поле зупиниться.";
       return { ...view, body: main(`<div>${lcd}</div>`,
         state.debt > 0 ? warn(`Поле стоїть, доки не сплатиш увесь борг. Перекази зі Сховища — з комісією ${num(N.DEBT_FEE_RATE * 100)} %.`, "bad") : "",
         owed > 0 ? button(missing > 0 ? "Сплатити" : "Сплатити " + uah(owed), "step", { arg: "pay" }) : "",
-        `<div class="lab-purses">${purse("Передоплата", uah(prepaid), prepaid > 0 ? lastsFor(prepaid - running, state) : "не внесено", "", "Внести", "prepay", have < 0.01)}${purse("₴ у Сховищі", uah(have), missing > 0 ? "бракує " + uah(missing) : lastsFor(have - owed - Math.max(0, running - prepaid), state), missing > 0 ? "bad" : "", "Поповнити", "topUp")}</div>`,
+        `<div class="lab-purses">${purse("Передоплата", uah(prepaid), prepaid > 0 ? lastsFor(prepaid - running, state) : "не внесено")}${purse("₴ у Сховищі", uah(have), missing > 0 ? "бракує " + uah(missing) : lastsFor(have - owed - Math.max(0, running - prepaid), state), missing > 0 ? "bad" : "")}</div>`,
+        // A server older than this file knows no prepayment: it sends none.
+        button("Внести передоплату", "step", { arg: "prepay", kind: "sec", off: have < 0.01 || lab.electricity.prepaid === undefined }),
         `<button type="button" class="lab-auto" role="switch" aria-checked="${state.autoPay}" data-do="autoPay"${wait ? " disabled" : ""}><span><b>Автооплата зі Сховища</b><small>${hint}</small></span><b class="lab-switch"><i></i></b></button>`) };
     }
   };

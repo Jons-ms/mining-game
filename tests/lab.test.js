@@ -283,13 +283,14 @@ const lightBill = { id: '1', hour: NOW - H, kwh: 124, amount: 1240, paid: 0, due
 test('the switchboard: no bills, a bill, too little in the vault, everything paid', () => {
   const empty = meterOf();
   assert.equal(shown(empty), '0 ₴');
-  assert.match(words(empty), /Рахунків ще немає ₴ Рахунки почнуть приходити щогодини, коли на сервері запрацює перша карта\. Передоплата 0 ₴ не внесено Внести/);
+  assert.match(words(empty), /Рахунків ще немає ₴ Рахунки почнуть приходити щогодини, коли на сервері запрацює перша карта\. Передоплата 0 ₴ не внесено ₴ у Сховищі 0 ₴ Внести передоплату Автооплата/);
   assert.match(empty, /data-arg="prepay"[^>]* disabled/, 'nothing in the vault to prepay with');
 
   const one = (uah) => meterOf((value) => { value.electricity.bills = [lightBill]; value.vault.uah = uah; });
   assert.equal(shown(one(5000)), '1 240 ₴');
   assert.match(words(one(5000)), /До сплати Треба сплатити ₴ Сплатити до 15:00 ще 60 хв Рахунок 13:00–14:00, 124 кВт·год Сплатити 1\s240 ₴ Передоплата/);
-  assert.match(words(one(240)), /124 кВт·год Сплатити Передоплата .*₴ у Сховищі 240 ₴ бракує 1\s000 ₴ Поповнити/);
+  assert.match(words(one(240)), /124 кВт·год Сплатити Передоплата .*₴ у Сховищі 240 ₴ бракує 1\s000 ₴ Внести передоплату Автооплата/);
+  assert.doesNotMatch(words(one(240)), /Поповнити/, 'the vault is filled in the vault, or while paying when it holds too little');
 
   const paid = (value) => { value.electricity.bills = [{ ...lightBill, paid: 1240, status: 'paid' }]; };
   assert.match(words(meterOf(paid)), /Усе сплачено ₴ Поле зараз не бере світла\. Останній чек, 22\.12, 13:00–14:00/);
@@ -350,10 +351,14 @@ test('prepayment: from the vault, the bills first; how long it lasts', () => {
 
   const half = { now: NOW + H / 2 }, some = (value) => { value.electricity.prepaid = 1000; value.vault.uah = 700; };
   // 30 kW cost 300 UAH an hour; 150 UAH have run up already.
-  assert.match(words(meterOf(some, {}, [card('a')], half)), /Передоплата 1\s000 ₴ ≈ 2 год 50 хв світла Внести ₴ у Сховищі 700 ₴ ≈ 2 год 20 хв світла .*Якщо її не вистачить, решта одразу стане боргом/);
+  assert.match(words(meterOf(some, {}, [card('a')], half)), /Передоплата 1\s000 ₴ ≈ 2 год 50 хв світла ₴ у Сховищі 700 ₴ ≈ 2 год 20 хв світла Внести передоплату .*Якщо її не вистачить, решта одразу стане боргом/);
   // A laboratory from a server that knows no prepayment yet.
-  const old = publicLab(); delete old.electricity.prepaid;
-  assert.match(words(lab.panel(context(old, { sel: 'meter', tab: 'bill' }))), /Передоплата 0 ₴ не внесено/);
+  const old = publicLab((value) => { value.vault.uah = 5000; });
+  const open = () => lab.panel(context(old, { sel: 'meter', tab: 'bill' }));
+  assert.doesNotMatch(open(), /data-arg="prepay"[^>]* disabled/);
+  delete old.electricity.prepaid;
+  assert.match(words(open()), /Передоплата 0 ₴ не внесено/);
+  assert.match(open(), /data-arg="prepay"[^>]* disabled/);
 });
 
 test('the printed receipt: what has been paid, the Fund, what is left', () => {
@@ -400,7 +405,7 @@ test('a debt: the strip, what can be paid, paying in parts', () => {
   const meter = (uah, ui = {}) => lab.panel(context(debt(uah), { sel: 'meter', tab: 'bill', ...ui }));
   assert.equal(shown(meter(5000)), '1 240 ₴');
   assert.match(words(meter(5000)), /До сплати Борг ₴ Борг 1\s240 ₴ Поле стоїть, доки не сплатиш увесь борг\. Перекази зі Сховища — з комісією 25 %\. Сплатити 1\s240 ₴/);
-  assert.match(words(meter(300)), /₴ у Сховищі 300 ₴ бракує 940 ₴ Поповнити/);
+  assert.match(words(meter(300)), /₴ у Сховищі 300 ₴ бракує 940 ₴ Внести передоплату/);
   assert.match(meter(300, { step: 'pay' }), /value="300"/);
   assert.match(words(meter(0, { tab: 'log' })), /До сплати 1\s240 ₴ Перейшов у борг Борг Чек 1 з 1$/);
 });
