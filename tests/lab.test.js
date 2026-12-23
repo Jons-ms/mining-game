@@ -47,14 +47,33 @@ test('a phone on its side is no computer: the building keeps its size there', ()
 });
 
 test('everything pressable stands where assets/lab/layout.json puts it', () => {
-  const world = JSON.stringify(JSON.parse(read('assets/lab/layout.json')).world);
-  assert.match(world, /1606/);
+  const { world, layers } = JSON.parse(read('assets/lab/layout.json'));
+  assert.equal(world.scrollW, lab.WORLD.width);
   for (const id of Object.keys(lab.THINGS)) {
     const [, x, floor, , box] = lab.THINGS[id];
     if (!box) continue;
     assert.ok(box[0] < x && box[0] + box[2] > x, id);
     assert.equal(box[1], lab.WORLD.tops[floor] + 16, id);
+    assert.deepEqual([world.center[id], world.hotspots[id]], [x, box], id);
   }
+  const full = lab.art(context(publicLab((value) => { value.raw.cu = 1; value.multi = { level: 1, job: null }; value.fund = 1; value.parts.mem = { 0: 1 }; value.vault.cryp = 1; }, [card('a')])));
+  for (const [name, { x, y, w, h }] of Object.entries(layers)) {
+    assert.ok(full.includes(`left:${x * 2}px;top:${y * 2}px;width:${w * 2}px;height:${h * 2}px;"><i class="" style="background:url(assets/lab/${name}.png`), name);
+  }
+});
+
+test('the order of the owner: the chip machine before the multi-machine, the storage in the basement at the lift', () => {
+  const floor = (n) => Object.keys(lab.THINGS).filter((id) => lab.THINGS[id][2] === n && lab.THINGS[id][1]).sort((a, b) => lab.THINGS[a][1] - lab.THINGS[b][1]);
+  assert.deepEqual(floor(4), ['mem', 'cool', 'power', 'board', 'firm', 'chip', 'multi', 'table']);
+  assert.deepEqual(floor(5), ['fund', 'meter', 'vault', 'store']);
+});
+
+test('the chip machine waits for the coins of the players: it is switched off and leads to the shop', () => {
+  const c = context(publicLab(), { sel: 'chip' });
+  assert.deepEqual(lab.tagOf('chip', c), ['скоро', 'soon']);
+  assert.match(lab.plates(c), /<button type="button" class="soon" data-do="open" data-arg="chip"/);
+  assert.match(words(lab.panel(c)), /^Станок: чип Ще не працює .*власні монети гравців\. .*Купити чип у Магазині$/);
+  assert.ok(!N.MACHINES.includes('chip'), 'the server knows no such machine');
 });
 
 test('an empty laboratory shows no layers; what the player has lights up', () => {
