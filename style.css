@@ -499,6 +499,7 @@ footer { color: #69758b; font-size: 10px; margin-top: 22px; justify-content: fle
 .contact-row::-webkit-scrollbar { display: none; }
 .contact { flex: none; display: grid; justify-items: center; gap: 6px; width: 66px; padding: 0; border: 0; background: none; color: var(--text); font: inherit; font-size: 12px; cursor: pointer; scroll-snap-align: center; }
 .contact-avatar { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 50%; background: var(--accent); color: #0b1020; font-size: 18px; font-weight: 800; }
+.contact-vault .contact-avatar { border-radius: 10px; background: #fbbf24; }
 .contact.is-selected .contact-avatar { box-shadow: 0 0 0 3px var(--accent), 0 0 0 5px rgba(128, 240, 189, .25); }
 .contact-add-chip .contact-avatar { background: none; border: 1px dashed rgba(255, 255, 255, .35); color: var(--muted); }
 .contact-name { max-width: 66px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

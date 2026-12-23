@@ -3,6 +3,9 @@
 const crypto = require("node:crypto");
 
 const CURRENCIES = { uah: "9001", cryp: "9002", blue: "9003", bitc: "9004" };
+// The cards of the vault, the bank of the laboratory (lib/lab-service.js gives them out). A player's own coins will go on
+// from 3005.
+const LAB_CURRENCIES = { uah: "3001", cryp: "3002", blue: "3003", bitc: "3004" };
 
 // A new player has only the UAH card. The CRYP, Blue and Bitc cards are bought: the price is taken from the player's own
 // balance in that currency, in the same transaction that opens the account (openBankAccount).
@@ -30,14 +33,16 @@ function isValidCardNumber(value) {
 }
 
 // randomDigit(): integer 0-9; defaults to a cryptographic generator.
-function generateCardNumber(currency, randomDigit = () => crypto.randomInt(10)) {
-  const prefix = CURRENCIES[currency];
+function generateCardNumber(currency, randomDigit = () => crypto.randomInt(10), prefixes = CURRENCIES) {
+  const prefix = prefixes[currency];
   if (!prefix) return null;
   let payload = prefix;
   while (payload.length < 15) payload += String(randomDigit());
   return payload + luhnCheckDigit(payload);
 }
 
+const generateLabCardNumber = (currency, randomDigit) => generateCardNumber(currency, randomDigit, LAB_CURRENCIES);
+
 const accountId = (uid, currency) => uid + "_" + currency;
 
-module.exports = { CURRENCIES, CARD_PRICES, luhnCheckDigit, isValidCardNumber, generateCardNumber, accountId };
+module.exports = { CURRENCIES, LAB_CURRENCIES, CARD_PRICES, luhnCheckDigit, isValidCardNumber, generateCardNumber, generateLabCardNumber, accountId };

@@ -78,6 +78,11 @@
   // ---- What the player reads ----
   const COINS = { cryp: ["CRYP", PINK, "с"], blue: ["Blue", CYAN, "с"], bitc: ["Bitc", "#FFAD3D", "год"] };
   const CARD_PRICES = { cryp: 10000, blue: 1000, bitc: 20 }; // the bank card of a currency costs its own coins (bank.js)
+  // The cards of the vault, in the order they are swiped: [what the card is called, its colour].
+  const WALLETS = { uah: ["₴", "#4ADE80"], cryp: ["CRYP", "#FF7ABC"], blue: ["Blue", CYAN], bitc: ["Bitc", "#FFAD3D"] };
+  const WALLET_IDS = Object.keys(WALLETS);
+  const CARD_STEP = 332; // a card and the gap to the next one
+  const HOLD_S = 10; // the sender may cancel during this time (transfers.js, HOLD_MS)
   const RAW_OF = { cu: "міді", al: "алюмінію", pl: "пластику", si: "кремнію" };
   const RAW_COLORS = { cu: "#E08A4A", al: "#B9C6E8", pl: PINK, si: "#6FD6E8" };
   // [name, picture, colour, "choose ...", "improving of ..."]
@@ -114,9 +119,15 @@
   const minutes = (ms) => num(ms / N.MINUTE_MS, 1) + " хв";
 
   // ---- Small pieces of HTML. Every value in them is a number, a server id or a text of this file. ----
-  const ICONS = { back: "M15 6l-6 6 6 6", next: "M9 6l6 6-6 6", close: "M6 6l12 12M18 6L6 18", yes: "M4 13l5 5L20 6" };
+  const ICONS = { back: "M15 6l-6 6 6 6", next: "M9 6l6 6-6 6", close: "M6 6l12 12M18 6L6 18", yes: "M4 13l5 5L20 6",
+    swap: "M4 8h15m-4-4l4 4-4 4M20 16H5m4-4l-4 4 4 4", copy: "M8 8h12v12H8zM4 16V4h12", plus: "M12 5v14M5 12h14", alert: "M12 4v10M12 19v1", search: "M4 4h10v10H4zM15 15l5 5",
+    into: "M12 4v12M7 11l5 5 5-5M5 20h14", out: "M12 17V5M7 10l5-5 5 5M5 20h14", light: "M13 3L6 13h5l-1 8 7-11h-5z",
+    chip: "M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4", bank: "M3 9l9-6 9 6zM5 12v6M10 12v6M14 12v6M19 12v6M3 21h18", vaultBank: "M3 3h18v16H3zM6 19v2M18 19v2M12 7v8M8 11h8"
+  };
   const icon = (name) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[name]}"></path></svg>`;
   const sprite = (name, k = 1, style = "") => `<i class="lab-sprite" aria-hidden="true" style="${N.spriteStyle(name, k)};${style}"></i>`;
+  // A nickname is what another player has typed: never let it become a part of the page.
+  const plain = (value) => String(value).replace(/[&<>"']/g, (sign) => `&#${sign.charCodeAt(0)};`);
   const row = (label, value, tone = "") => `<div class="lab-row"><span>${label}</span><b class="${tone}">${value}</b></div>`;
   const text = (value, tone = "") => `<p class="lab-text ${tone}">${value}</p>`;
   const warn = (value, tone = "") => `<div class="lab-warn ${tone}">${value}</div>`;
@@ -544,14 +555,161 @@
     freed ? '<p class="lab-freed">Борг погашено, поле знову працює</p>' : "", button("Готово", "receiptTaken", { kind: "ok" }));
   }
 
-  // From the ordinary bank into the vault: the same form in the vault and at the switchboard (`missing`: for the bills).
-  function topUpView({ lab, ui, now, player, wait }, missing = 0) {
-    const day = kyivDay.format(new Date(now)), used = lab.topUp.day === day ? lab.topUp.uah : 0;
-    const amount = typed(ui.amount), known = amount > 0 && amount <= player.cash;
-    const { fee, receive } = N.topUpPrice(known ? amount : 0, used);
-    return { title: "Поповнити ₴", sub: "Зі звичайного банку у Сховище", back: true, body: main(row("У звичайному банку", uah(player.cash)), missing > 0 ? row("Для оплати бракує", uah(missing), "money") : "", amountField("Сума, ₴", ui.amount),
-      row("Сьогодні без комісії", "ще " + uah(Math.max(0, N.TOP_UP_FREE - used))), row("Комісія", uah(fee)), row("Надійде у Сховище", uah(receive), "get"), button("Поповнити", "topUp", { off: !known, wait })) };
+  // ---- The vault, the second bank of the player: a card for every currency, transfers, the history ----
+
+  // Card numbers: 3001-3004 are the vault, 9001-9004 the ordinary bank, both in the order of WALLET_IDS. The first four
+  // digits say whose bank it is and which currency; the nickname comes from the server (labFind) with the last one.
+  const CARD_LENGTH = 16;
+  const groups = (digits) => digits.replace(/(\d{4})(?=\d)/g, "$1 ");
+  const digitsOf = (value) => value.replace(/\D/g, "").slice(0, CARD_LENGTH);
+  const bankOf = (number) => (number.startsWith("300") ? "lab" : number.startsWith("900") ? "bank" : null);
+  function luhn(number) {
+    const sum = [...number].reverse().reduce((total, sign, i) => { const digit = Number(sign) * (i % 2 ? 2 : 1); return total + (digit > 9 ? digit - 9 : digit); }, 0);
+    return sum % 10 === 0;
   }
+  // What can be said about a typed number before the server is asked: { text, bad } or null when it is time to ask.
+  function hintOf(number, currency, numbers) {
+    if (number.length < 4) return { text: "Введи номер, і банк одразу покаже, чия це картка." };
+    const other = WALLET_IDS[Number(number[3]) - 1], where = bankOf(number);
+    if (!where || !other) return { bad: true, text: "Такого номера немає. Картки Сховища починаються з 300, картки звичайного Банку — з 900." };
+    if (other !== currency) return { bad: true, text: `Це картка ${WALLETS[other][0]}, а ти переказуєш ${WALLETS[currency][0]}.` };
+    if (number.length < CARD_LENGTH) return { text: `Картка ${where === "lab" ? "Сховища" : "звичайного Банку"}, ${WALLETS[currency][0]}. Ще ${count(CARD_LENGTH - number.length, "цифра", "цифри", "цифр")}.` };
+    if (!luhn(number)) return { bad: true, text: "У номері є помилка. Перевір цифри." };
+    return number === numbers[currency] ? { bad: true, text: "Це та сама картка, з якої ти переказуєш." } : null;
+  }
+
+  const BANK_NAMES = { lab: ["Сховище", "vaultBank", GOLD], bank: ["Звичайний Банк", "bank", "#7FB4FF"] };
+  const digitsIn = (currency) => (currency === "uah" ? 2 : 6);
+  // The picture of a card, as wide as `width`; the four stand one under another on a sheet of 160 x 392.
+  const cardArt = (currency, width) => { const k = width / 160; return `background:url(${ART}vault-cards.png) 0 ${-WALLET_IDS.indexOf(currency) * 98 * k}px/${width}px ${392 * k}px;width:${width}px;height:${98 * k}px`; };
+  const walletMoney = (currency, value) => (currency === "uah" ? uah(value) : `${coins(value)} ${WALLETS[currency][0]}`);
+  // Never more than there is: the sum behind "Усе".
+  const mostOf = (currency, have) => Math.floor(have * Math.pow(10, digitsIn(currency)) + 1e-6) / Math.pow(10, digitsIn(currency));
+
+  // One face of the vault: the card with its balance and number. Without a number (a server older than this file) it has dots.
+  const bankCard = (currency, vault, numbers, on) => `<button type="button" class="lab-bank-card" data-do="currency" data-arg="${currency}" aria-pressed="${on}" aria-label="Картка ${WALLETS[currency][0]}, ${walletMoney(currency, vault[currency])}" style="${cardArt(currency, 320)};--c:${WALLETS[currency][1]}">`
+    + `<span class="brand">СХОВИЩЕ</span><span class="code">${WALLETS[currency][0]}</span><span class="label">Баланс</span><b>${walletMoney(currency, vault[currency])}</b><span class="number">${numbers ? groups(numbers[currency]) : "•••• •••• •••• ••••"}</span></button>`;
+
+  // What has been mined or paid for the light today, the seconds since the last answer of the server included.
+  function todayOf(lab, vault, now) {
+    const totals = (lab.days || {})[kyivDay.format(new Date(now))] || {};
+    return { light: totals.light || 0, ...Object.fromEntries(CHIP_IDS.map((chip) => [chip, (totals[chip] || 0) + vault[chip] - lab.vault[chip]])) };
+  }
+
+  /*
+   * The history of one card, or of all of them (currency null): the transfers, then the totals of a day, the newest day
+   * first. [{ day, currency, icon, tone, title, note, sum }]
+   */
+  function historyOf({ lab, bank, now }, vault, currency) {
+    const today = kyivDay.format(new Date(now)), rows = [];
+    ((bank && bank.items) || []).forEach((item) => {
+      const other = item.lab ? "lab" : "bank";
+      rows.push({
+        day: kyivDay.format(new Date(item.at)), at: item.at, currency: item.currency, icon: item.outgoing ? "out" : "into", tone: item.outgoing ? "bad" : "get",
+        title: item.own ? (item.outgoing ? "Собі" : "Від себе") : `${item.outgoing ? "Кому" : "Від"}: ${plain(item.nickname)}`,
+        note: `${clock(item.at)} · ${item.outgoing ? { lab: "у Сховище", bank: "у звичайний Банк" }[other] : { lab: "зі Сховища", bank: "зі звичайного Банку" }[other]}`, sum: item.outgoing ? -item.amount : item.amount
+      });
+    });
+    const days = { ...(lab.days || {}), [today]: todayOf(lab, vault, now) };
+    Object.entries(days).forEach(([day, totals]) => {
+      CHIP_IDS.forEach((chip) => { if (totals[chip] >= 0.001) rows.push({ day, at: 0, currency: chip, icon: "chip", tone: "get", title: "Намайнено за день", note: "карти на серверах", sum: totals[chip] }); });
+      if (totals.light > 0) rows.push({ day, at: 0, currency: "uah", icon: "light", tone: "warm", title: "Світло за день", note: "чеки в Щитовій", sum: -totals.light });
+    });
+    return rows.filter((item) => !currency || item.currency === currency).sort((a, b) => (a.day === b.day ? b.at - a.at : a.day < b.day ? 1 : -1));
+  }
+  function dayName(day, now) {
+    if (day === kyivDay.format(new Date(now))) return "Сьогодні";
+    return day === kyivDay.format(new Date(now - 24 * N.HOUR_MS)) ? "Вчора" : kyivDate(Date.parse(day + "T12:00:00Z"), "long");
+  }
+  // A transfer is shown to the last digit, the total of a day like a balance.
+  const sumOf = ({ currency, sum, at }) => (sum < 0 ? "−" : "+") + (currency === "uah" ? uah(Math.abs(sum)) : `${at ? num(Math.abs(sum), 6) : coins(Math.abs(sum))} ${WALLETS[currency][0]}`);
+  const opRow = (item, before = "") => `<div class="lab-op ${item.tone}"><i>${icon(item.icon)}</i><span><b>${item.title}</b><small>${before}${item.note}</small></span><strong>${sumOf(item)}</strong></div>`;
+
+  const noRows = (bank) => none(!bank ? "Завантажую історію…" : bank.items ? "Операцій ще немає." : "Історію не завантажено. Відкрий Сховище ще раз.");
+
+  function vaultHome(c, state) {
+    const { lab, ui, now, bank } = c, { currency } = ui, { vault } = state;
+    const today = todayOf(lab, vault, now), rows = historyOf(c, vault, currency).slice(0, 3);
+    const rate = state.working.filter(({ card }) => card.chip === currency).reduce((sum, { card }) => sum + card.speed * (N.CHIPS[card.chip].per === "s" ? 3600 : 1), 0);
+    const cell = (name, value, tone = "") => `<div><span>${name}</span><b class="${tone}">${value}</b></div>`;
+    const came = ((bank && bank.items) || []).filter((item) => !item.outgoing && item.currency === "uah" && kyivDay.format(new Date(item.at)) === kyivDay.format(new Date(now))).reduce((sum, item) => sum + item.amount, 0);
+    const facts = currency === "uah" ? cell("Світло за сьогодні", today.light > 0 ? "−" + uah(today.light) : uah(0), "warm") + cell("Надійшло сьогодні", !bank || !bank.items ? "…" : came > 0 ? "+" + uah(came) : uah(0), "get")
+      : cell("Намайнено сьогодні", "+" + coins(today[currency]), "get") + cell("Майнить зараз", `${num(rate, 1)} / год`);
+    return { sub: "Банк лабораторії", body: main(
+      `<div class="lab-bank"><div class="track" style="transform:translateX(${-WALLET_IDS.indexOf(currency) * CARD_STEP}px)">${WALLET_IDS.map((id) => bankCard(id, vault, lab.numbers, id === currency)).join("")}</div></div>`,
+      `<div class="lab-dots" role="group" aria-label="Картки">${WALLET_IDS.map((id) => `<button type="button" data-do="currency" data-arg="${id}" aria-pressed="${id === currency}" aria-label="${WALLETS[id][0]}" style="--c:${WALLETS[id][1]}"><i></i></button>`).join("")}</div>`,
+      `<div class="lab-pair bank">${button(icon("swap") + "Переказати", "toSend", { off: !lab.numbers })}${button(icon("copy") + "Номер", "copy", { kind: "sec", off: !lab.numbers })}</div>`,
+      lab.numbers ? "" : text("Картки отримають номери, щойно оновиться сервер. Зайди трохи пізніше."),
+      state.debt > 0 ? warn(`Борг за світло ${uah(state.debt)}. Комісія за перекази ${num(N.DEBT_FEE_RATE * 100)} %.`, "bad") : "",
+      `<div class="lab-cells two vault">${facts}</div>`,
+      `<div class="lab-ops"><div class="top"><h3>Історія картки</h3><button type="button" data-do="log">Уся ${icon("next")}</button></div>${rows.map((item) => opRow(item, item.day === kyivDay.format(new Date(now)) ? "" : dayName(item.day, now).toLowerCase() + ", ")).join("")
+        || noRows(bank)}</div>`) };
+  }
+
+  function vaultLog(c, { vault }) {
+    const { ui, now, bank } = c, rows = historyOf(c, vault, ui.logOf === "all" ? null : ui.logOf);
+    const days = [...new Set(rows.map((item) => item.day))];
+    const chip = (id, name, color) => `<button type="button" data-do="logOf" data-arg="${id}" aria-pressed="${ui.logOf === id}" style="--c:${color}">${name}</button>`;
+    return { title: "Історія", sub: ui.logOf === "all" ? "Усі картки Сховища" : "Картка " + WALLETS[ui.logOf][0], back: true, body: main(
+      `<div class="lab-tabs" role="group" aria-label="Чия історія">${chip("all", "Усі", GOLD)}${WALLET_IDS.map((id) => chip(id, WALLETS[id][0], WALLETS[id][1])).join("")}</div>`,
+      days.map((day) => `<div class="lab-ops"><h3>${dayName(day, now)}</h3>${rows.filter((item) => item.day === day).map((item) => opRow(item)).join("")}</div>`).join("")
+        || noRows(bank)) };
+  }
+
+  // The saved cards of this currency.
+  const contactsOf = ({ bank, ui }) => ((bank && bank.contacts) || []).filter((item) => item.currency === ui.currency);
+
+  // Whose card has been typed.
+  function whoBox(c) {
+    const { ui } = c, { who } = ui, hint = hintOf(ui.to, ui.currency, c.lab.numbers || {});
+    const line = (tone, name, message) => `<div class="lab-who ${tone}">${icon(name)}<span>${message}</span></div>`;
+    if (hint) return line(hint.bad ? "bad" : "empty", hint.bad ? "alert" : "search", hint.text);
+    if (!who) return line("empty", "search", "Шукаю отримувача…");
+    if (who.error) return line("bad", "alert", plain(who.error));
+    const [name, picture, color] = BANK_NAMES[who.lab ? "lab" : "bank"];
+    const note = who.lab ? "Той самий банк лабораторії" : who.own ? "Твоя картка в іншому банку" : "Це переказ в інший банк";
+    const saved = who.own || contactsOf(c).some((item) => item.cardNumber === ui.to) || contactsOf(c).length >= N.CONTACTS_KEPT;
+    return `<div class="lab-who found" data-key="${ui.to}" style="--c:${color}"><i>${icon(picture)}</i><span><b>${plain(who.nickname)}</b><em>${name}</em><small>${note}</small></span>${saved ? "" : `<button type="button" data-do="keep" aria-label="Зберегти картку ${plain(who.nickname)}"${c.wait ? " disabled" : ""}>${icon("plus")}</button>`}</div>`;
+  }
+
+  // The typed sum and what the vault takes for it: { amount, good, fee, receive }.
+  function sendingOf({ ui }, state) {
+    const { currency } = ui, have = mostOf(currency, state.vault[currency]);
+    const amount = ui.all ? have : typed(ui.amount);
+    const good = amount >= N.MIN_TRANSFER && amount <= have && Math.abs(N.round(amount, digitsIn(currency)) - amount) < 1e-9;
+    const fee = good && state.debt > 0 ? N.round(amount * N.DEBT_FEE_RATE, digitsIn(currency)) : 0;
+    return { amount, have, good, fee, receive: good ? N.round(amount - fee, digitsIn(currency)) : 0 };
+  }
+
+  function vaultSend(c, state) {
+    const { lab, ui, accounts, wait } = c, { currency } = ui, [name] = WALLETS[currency];
+    const { amount, have, good, fee, receive } = sendingOf(c, state);
+    const own = accounts[currency] && accounts[currency].cardNumber;
+    const pick = (number, label) => `<button type="button" data-do="pickTo" data-arg="${number}" aria-pressed="${ui.to === number}">${label}</button>`;
+    const saved = (own ? pick(own, "Мій Банк") : "") + contactsOf(c).map((item) => pick(item.cardNumber, plain(item.nickname))).join("");
+    const known = Boolean(ui.who && !ui.who.error) && !hintOf(ui.to, currency, lab.numbers || {});
+    return { title: "Переказ", sub: state.debt > 0 ? `Борг за світло: комісія ${num(N.DEBT_FEE_RATE * 100)} %` : "Без лімітів і комісій", back: true, body: main(
+      `<div class="lab-from"><i style="${cardArt(currency, 80)}"></i><span><small>З картки ${name} · •• ${(lab.numbers || {})[currency] ? lab.numbers[currency].slice(-4) : "••••"}</small><b>${walletMoney(currency, state.vault[currency])}</b></span></div>`,
+      `<div class="lab-amount one"><span>Номер картки отримувача</span><input type="text" inputmode="numeric" autocomplete="off" data-number="1" maxlength="19" placeholder="0000 0000 0000 0000" aria-label="Номер картки отримувача" value="${groups(ui.to)}">${saved ? `<div class="lab-picks" role="group" aria-label="Збережені картки">${saved}</div>` : ""}</div>`,
+      `<div aria-live="polite">${whoBox(c)}</div>`,
+      own ? "" : text(`Щоб переказати собі, відкрий картку ${name} у Банку.${CARD_PRICES[currency] ? ` Вона коштує ${num(CARD_PRICES[currency])} ${name}.` : ""}`),
+      amountField("Сума, " + name, ui.all ? num(have, digitsIn(currency)) : ui.amount),
+      row("Комісія", state.debt > 0 ? `${num(N.DEBT_FEE_RATE * 100)} %${good ? " · " + moneyOf(currency, fee) : ""}` : "немає", state.debt > 0 ? "bad" : ""), row("Отримає", moneyOf(currency, receive), "get"),
+      button(amount > have ? "На картці стільки немає" : good ? "Переказати " + moneyOf(currency, amount) : "Переказати", "sendMoney", { off: !known || !good, wait })) };
+  }
+
+  const whoLine = ({ nickname, lab }) => `<p>Отримувач: <b>${plain(nickname)}</b><br>${BANK_NAMES[lab ? "lab" : "bank"][0]}</p>`;
+  function vaultWait({ bank, now, wait }) {
+    const item = bank.pending, left = Math.max(0, Math.ceil((item.executeAt - now) / 1000));
+    return { title: "Переказ", sub: "Ще можна скасувати", body: main(
+      `<div class="lab-sent"><i style="${cardArt(item.currency, 160)}"></i><strong>${moneyOf(item.currency, item.amount)}</strong>${whoLine(item)}</div>`,
+      `<div class="lab-hold"><div aria-hidden="true">${Array.from({ length: HOLD_S }, (_, i) => `<i class="${i < left ? "on" : ""}"></i>`).join("")}</div><p>${left > 0 ? `Надійде через <b>${left} с</b>` : "Надсилаю…"}</p></div>`,
+      button("Надіслати зараз", "sendNow", { wait }), button("Скасувати", "sendStop", { kind: "sec", wait, off: left === 0 })) };
+  }
+  const vaultDone = ({ ui }, { vault }) => ({ title: "Переказано", sub: ui.sent.own ? "Гроші вже на твоїй картці" : "Гроші вже в отримувача", body: main(
+    `<div class="lab-sent"><i class="ok">${icon("yes")}</i><strong>${moneyOf(ui.sent.currency, ui.sent.amount)}</strong>${whoLine(ui.sent)}</div>`,
+    ui.sent.receive < ui.sent.amount ? row("Отримано після комісії", moneyOf(ui.sent.currency, ui.sent.receive)) : "", row("Лишилось на картці", walletMoney(ui.sent.currency, vault[ui.sent.currency])),
+    button("Гаразд", "sentOk", { kind: "ok" })) });
 
   const PANELS = {
     machine(c) {
@@ -682,27 +840,11 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
     },
 
     vault(c) {
-      const { lab, ui, now, wait } = c;
-      const { vault, debt } = live(lab, now);
-      if (ui.step === "topUp") return topUpView(c);
-      if (ui.step === "withdraw") {
-        const { currency } = ui, have = vault[currency], name = currency === "uah" ? "₴" : CHIP_NAMES[currency];
-        const chooser = `<div class="lab-tabs" role="group" aria-label="Валюта">${["uah"].concat(CHIP_IDS).map((id) => `<button type="button" data-do="currency" data-arg="${id}" aria-pressed="${id === currency}">${id === "uah" ? "₴" : CHIP_NAMES[id]}</button>`).join("")}</div>`;
-        const view = { title: "Забрати в банк", sub: "Зі Сховища у твій звичайний банк", back: true };
-        const inVault = row("У Сховищі", currency === "uah" ? uah(have) : `${coins(have)} ${name}`);
-        if (!c.accounts[currency]) {
-          return { ...view, body: main(chooser, inVault, warn(`Щоб забрати ${name}, відкрий картку ${name} у Банку.${CARD_PRICES[currency] ? ` Вона коштує ${num(CARD_PRICES[currency])} ${name}.` : ""}`), button("Відкрити Банк", "bank", { kind: "sec" })) };
-        }
-        const digits = currency === "uah" ? 2 : 6;
-        const most = Math.floor(have * Math.pow(10, digits) + 1e-6) / Math.pow(10, digits);
-        const amount = ui.all ? most : typed(ui.amount), known = amount > 0 && amount <= most;
-        const fee = known && debt > 0 ? N.round(amount * N.DEBT_FEE_RATE, digits) : 0;
-        return { ...view, body: main(chooser, inVault, amountField("Сума", ui.all ? num(most, digits) : ui.amount), row("Комісія", debt > 0 ? `${num(N.DEBT_FEE_RATE * 100)} %${known ? " · " + moneyOf(currency, fee) : ""}` : "немає", debt > 0 ? "bad" : ""),
-          row("Надійде у твій банк", moneyOf(currency, known ? N.round(amount - fee, digits) : 0), "get"), button("Забрати в банк", "withdraw", { off: !known, wait })) };
-      }
-      const cells = CHIP_IDS.map((id) => `<div style="--c:${COINS[id][1]}"><span>${CHIP_NAMES[id]}</span><b>${coins(vault[id])}</b></div>`).join("");
-      return { sub: "Банк лабораторії", body: main(row("₴ лабораторії", uah(vault.uah), "money"), `<div class="lab-cells vault">${cells}</div>`,
-        pair(button("Поповнити ₴", "vault", { arg: "topUp", kind: "sec" }), button("Забрати в банк", "vault", { arg: "withdraw" }), "even")) };
+      const state = live(c.lab, c.now), { step } = c.ui;
+      if (step === "wait" && c.bank && c.bank.pending) return vaultWait(c);
+      if (step === "done" && c.ui.sent) return vaultDone(c, state);
+      if (step === "send") return vaultSend(c, state);
+      return step === "log" ? vaultLog(c, state) : vaultHome(c, state);
     },
 
     multi(c) {
@@ -768,8 +910,7 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
       const state = live(lab, now), { owed, prepaid } = state, have = state.vault.uah, running = state.meterKwh * N.LIGHT_PRICE;
       const missing = N.round(owed - have, 2);
       if (ui.paid) return { sub: "Оплата пройшла", body: paidReceipt(ui.paid) };
-      if (ui.step === "topUp") return topUpView(c, missing);
-      const short = missing > 0 ? text(`У Сховищі ${uah(have)}, бракує ${uah(missing)}.`, "hot") + button("Поповнити Сховище", "step", { arg: "topUp", kind: "sec" }) : "";
+      const short = missing > 0 ? text(`Бракує ${uah(missing)}. Перекажи ₴ зі звичайного Банку на картку Сховища.`, "hot") + button("Відкрити Банк", "bank", { kind: "sec" }) : "";
       if (ui.step === "pay" && owed > 0) {
         // Until the player types a sum, everything that can be paid is offered.
         const most = Math.min(owed, have), amount = ui.typed ? typed(ui.amount) : most;
@@ -903,12 +1044,14 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
   }
 
   function create() {
-    let host = null; // what game.js gives: player(), accounts(), serverNow(), request(type, payload), toShop(), toBank(), uid
+    let host = null; // what game.js gives: player(), accounts(), serverNow(), request(type, payload), transfer(action, data), toShop(), toBank(), uid
     let el = null; // the page elements
     let session = 0; // grows with every open and close, so an old answer never touches a new visit
     let lab = null; // the last public laboratory of the server
     let cards = null; // the cards of the storage; null: not asked yet
     let ui = null;
+    let bank = null; // the vault as a bank: { items, contacts, pending }; items is null when the history could not be read
+    let swipe = null, asked = 0, gaveUp = null; // the finger on the cards of the vault; the last search for a recipient; a transfer left to the server
     let night = null; // the scene outside; null inside the laboratory
     let hurry = null; // ends the look at the building on the entry (the player touched the screen)
     let city = null; // what moves outside on a wide screen: { canvas, stop() }
@@ -921,9 +1064,9 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
     let drag = null, rider = null, scrub = null, lastView = null, signsTimer = null, moved = false, toastTimer = null, ticker = null, watcher = null, timers = [], skipped = false, leaving = null;
 
     // A card that already stands on a server (put there on another device) is no longer in the storage.
-    const context = () => ({ lab, ui, cards: cards && cards.filter((card) => !lab.field[card.id]), wait, now: host.serverNow(), player: host.player(), accounts: host.accounts(), tries: triesOf });
-    // What is open. Between two panels only the filter, the sliders and the parts on the table are kept.
-    const freshUi = ({ filter = "all", sliders = {}, table = {} } = {}) => ({ floor: 4, ride: null, sel: null, tab: "", step: null, result: null, pick: null, slot: null, view: null, hand: null, bill: null, paid: null, currency: "uah", amount: "", typed: false, all: false, tried: null, filter, sliders, table });
+    const context = () => ({ lab, ui, cards: cards && cards.filter((card) => !lab.field[card.id]), wait, now: host.serverNow(), player: host.player(), accounts: host.accounts(), bank, tries: triesOf });
+    // What is open. Between two panels only the filter, the sliders, the parts on the table and the card of the vault are kept.
+    const freshUi = ({ filter = "all", sliders = {}, table = {}, currency = "uah" } = {}) => ({ floor: 4, ride: null, sel: null, tab: "", step: null, result: null, pick: null, slot: null, view: null, hand: null, bill: null, paid: null, currency, to: "", who: null, sent: null, logOf: "all", amount: "", typed: false, all: false, tried: null, filter, sliders, table });
 
     // The last attempts of every machine live on this device only: [[q, time, a, b, c], ...], the newest first.
     const triesKey = () => "crypLabTries:" + host.uid;
@@ -1126,12 +1269,122 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
       }
     }
 
+    // The bank side of the vault (Cloud Function bankTransfer): labFind, labCreate, labHistory, complete, cancel, contacts.
+    // `quiet`: nothing waits for the answer and a failure is only returned as { error }.
+    async function askBank(action, data = {}, quiet = false) {
+      if (!quiet && wait) return null;
+      const mine = session;
+      if (!quiet) { wait = true; render(); }
+      try {
+        const answer = await host.transfer(action, data);
+        if (mine !== session) return null;
+        if (answer.lab && answer.lab.vault) lab = answer.lab; // in labFind it is `true`: a card of the vault
+        return answer;
+      } catch (error) {
+        if (mine !== session) return null;
+        if (!quiet) toast(error.message);
+        return quiet ? { error: error.message } : null;
+      } finally {
+        if (mine === session && !quiet) { wait = false; render(); }
+      }
+    }
+
+    // Opening the vault: the balances of this very moment (somebody may have sent money), the history and the saved cards.
+    async function openVault() {
+      const mine = session;
+      const fresh = wait ? null : host.request("state").then((data) => { if (mine === session && !wait) lab = data.lab; }).catch(() => {});
+      const [past, saved] = await Promise.all([askBank("labHistory", {}, true), bank && bank.contacts ? null : askBank("contacts", {}, true), fresh]);
+      if (mine !== session) return;
+      takeBank(past, saved);
+    }
+    function takeBank(past, saved) {
+      bank = { items: past && past.items ? past.items : bank ? bank.items : null, contacts: saved && saved.items ? saved.items : bank ? bank.contacts : null, pending: past && past.items ? past.pending : bank ? bank.pending : null };
+      if (bank.pending && bank.pending.id === gaveUp) bank.pending = null;
+      if (bank.pending && ui && ui.sel === "vault" && !["wait", "done"].includes(ui.step)) ui = { ...ui, step: "wait" };
+      render();
+    }
+    const reloadHistory = async () => { const past = await askBank("labHistory", {}, true); if (past && past.items) takeBank(past, null); };
+
+    // The number has changed: when it is whole, the server says whose card it is.
+    async function findOwner() {
+      const { to, currency } = ui, turn = asked += 1;
+      if (hintOf(to, currency, lab.numbers || {})) return;
+      const answer = await askBank("labFind", { cardNumber: to, currency }, true);
+      if (!answer || turn !== asked || !ui || ui.to !== to || ui.currency !== currency) return;
+      set({ who: answer });
+    }
+
+    const NO_FORM = { to: "", who: null, amount: "", all: false };
+    async function sendMoney() {
+      const { currency, to, who } = ui, { amount, good, fee } = sendingOf(context(), live(lab, host.serverNow()));
+      if (!good || !who) return;
+      const answer = await askBank("labCreate", { currency, cardNumber: to, amount, fee, all: ui.all });
+      // The answer may have been lost while the money has already left: the history knows.
+      if (!answer) { reloadHistory(); return; }
+      const sent = { id: answer.id, currency, amount: answer.amount, receive: answer.receive, nickname: who.nickname, lab: who.lab, own: who.own, executeAt: answer.executeAt };
+      // The form is kept while the transfer can be cancelled: after that the player is back in it.
+      if (answer.status === "pending") { bank = { ...bank, pending: sent }; set({ step: "wait" }); }
+      else { set({ ...NO_FORM, step: "done", sent }); reloadHistory(); }
+    }
+
+    // The end of the 10 seconds, wherever in the laboratory the player is by then. If it fails, the server ends it by itself.
+    async function endTransfer(action) {
+      const item = bank && bank.pending;
+      if (!item || wait) return;
+      const answer = await askBank(action, { id: item.id });
+      if (!bank || bank.pending !== item) return;
+      bank = { ...bank, pending: null };
+      const here = ui.sel === "vault" && ui.step === "wait";
+      if (!answer) { gaveUp = item.id; if (here) set({ ...NO_FORM, step: null }); reloadHistory(); return; }
+      const done = answer.status === "done";
+      if (here) set(done ? { ...NO_FORM, step: "done", sent: item } : { step: ui.to ? "send" : null });
+      if (!done || !here) toast(done ? `${moneyOf(item.currency, item.amount)}: переказ виконано.` : "Переказ скасовано, кошти повернулися на картку.");
+      reloadHistory();
+    }
+    const watchTransfer = () => { if (bank && bank.pending && !wait && bank.pending.executeAt <= host.serverNow()) endTransfer("complete"); };
+
+    async function copyNumber() {
+      const number = lab.numbers[ui.currency];
+      try { await navigator.clipboard.writeText(number); toast("Номер картки скопійовано."); } catch (error) { toast(groups(number)); }
+    }
+    // Another card of the vault: a number and a sum typed for the old one mean nothing here.
+    const turnTo = (currency) => set({ currency, ...NO_FORM });
+
+    // The cards of the vault follow the finger; a fifth of a card moves on to the next one.
+    function onSwipeDown(event) {
+      const track = event.isPrimary && event.target.closest(".lab-bank .track");
+      moved = false;
+      if (track) swipe = { id: event.pointerId, x: event.clientX, dx: 0, track, base: -WALLET_IDS.indexOf(ui.currency) * CARD_STEP };
+    }
+    function onSwipeMove(event) {
+      if (!swipe || event.pointerId !== swipe.id) return;
+      swipe.dx = event.clientX - swipe.x;
+      if (!moved && Math.abs(swipe.dx) < 7) return;
+      if (!moved) { moved = true; swipe.track.setPointerCapture(event.pointerId); }
+      const edge = swipe.base + swipe.dx > 0 || swipe.base + swipe.dx < -(WALLET_IDS.length - 1) * CARD_STEP;
+      swipe.track.style.transition = "none";
+      swipe.track.style.transform = `translateX(${swipe.base + swipe.dx * (edge ? 0.3 : 1)}px)`;
+    }
+    function onSwipeUp(event) {
+      if (!swipe || event.pointerId !== swipe.id) return;
+      const { dx, track } = swipe, from = WALLET_IDS.indexOf(ui.currency);
+      swipe = null;
+      if (!moved) return;
+      const to = Math.max(0, Math.min(WALLET_IDS.length - 1, from + (event.type !== "pointerup" || Math.abs(dx) < CARD_STEP / 5 ? 0 : dx < 0 ? 1 : -1)));
+      track.style.transition = "";
+      track.style.transform = `translateX(${-to * CARD_STEP}px)`;
+      if (to !== from) turnTo(WALLET_IDS[to]);
+      setTimeout(() => { moved = false; }, 0);
+    }
+
     // ---- Moving about ----
     function go(id, more = {}) {
       const opened = !ui.sel;
       ui = { ...freshUi(ui), floor: THINGS[id][2], sel: id, tab: id === "store" ? "raw" : id === "multi" ? "repair" : id === "meter" ? "bill" : "make", ...more };
+      if (id === "vault" && bank && bank.pending) ui.step = "wait";
       render(true, opened);
       needCards();
+      if (id === "vault") openVault();
     }
     // The cards of the storage are asked for by the first panel that shows them. The storage asks on any tab:
     // its height is that of its tallest tab, so the cards must be known before they are looked at.
@@ -1173,7 +1426,7 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
       open: (id) => { if (ui.sel) shut(); else go(id); },
       shut,
       goto: (id) => go(id),
-      back: () => set(ui.step === "card" && ui.hand ? { step: null, view: null } : { step: null, view: null, slot: null, hand: null }),
+      back: () => set(ui.step === "card" && ui.hand ? { step: null, view: null } : { step: null, view: null, slot: null, hand: null, to: "", who: null, amount: "", all: false }),
       bank: () => leave(host.toBank),
       tab: (tab) => set({ tab, step: null, bill: null }),
       filter: (filter) => set({ filter }),
@@ -1202,11 +1455,18 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
       stored: () => go("store", { tab: "cards" }),
       buyServer: (server) => act("buyServer", { server: Number(server) }),
       buyColumn: (server) => act("buyColumn", { server: Number(server) }),
-      vault: (step) => set({ step, amount: "", all: false }),
-      currency: (currency) => set({ currency, amount: "", all: false }),
-      all: () => { if (document.activeElement) document.activeElement.blur(); set(ui.step === "topUp" ? { amount: num(host.player().cash, 2) } : ui.step === "prepay" ? { amount: num(lab.vault.uah, 2) } : { all: true, typed: false }); },
-      topUp: () => pay("topUp", { amount: typed(ui.amount) }, ({ receive }) => `У Сховище надійшло ${uah(receive)}.`),
-      withdraw: () => pay("withdraw", { currency: ui.currency, ...(ui.all ? { all: true } : { amount: typed(ui.amount) }) }, ({ currency, receive }) => `У банк надійшло ${moneyOf(currency, receive)}.`),
+      currency: turnTo,
+      toSend: () => set({ step: "send", ...NO_FORM }),
+      log: () => set({ step: "log", logOf: ui.currency }),
+      logOf: (logOf) => set({ logOf }),
+      copy: copyNumber,
+      pickTo: (to) => { set({ to, who: null }); findOwner(); },
+      keep: async () => { const saved = await askBank("addContact", { cardNumber: ui.to, currency: ui.currency }); if (saved) { bank = { ...bank, contacts: saved.items }; toast("Картку збережено."); render(); } },
+      sendMoney,
+      sendNow: () => endTransfer("complete"),
+      sendStop: () => endTransfer("cancel"),
+      sentOk: () => set({ step: null, sent: null }),
+      all: () => { if (document.activeElement) document.activeElement.blur(); set(ui.step === "prepay" ? { amount: num(lab.vault.uah, 2) } : { all: true, typed: false }); },
       pay: () => payLight("pay", ui.typed ? { amount: typed(ui.amount) } : { all: true }),
       prepay: () => payLight("prepay", { amount: typed(ui.amount) }),
       receipt: (id) => set({ tab: "log", bill: id }),
@@ -1225,14 +1485,6 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
       if (moved) return;
       if (target) { if (!target.disabled && ACTS[target.dataset.do]) ACTS[target.dataset.do](target.dataset.arg, target); }
       else if (ui && ui.sel && event.target.closest(".lab-view")) shut();
-    }
-
-    // Money that moved: a short message and the first screen of the panel.
-    async function pay(type, payload, message) {
-      const data = await send(type, payload);
-      if (!data) return;
-      toast(data.result ? message(data.result) : "Готово.");
-      set({ step: null, amount: "", typed: false, all: false });
     }
 
     // A payment at the switchboard is printed as a receipt. After a lost answer nobody knows the sum, so it is only said.
@@ -1346,6 +1598,14 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
     }
 
     function onInput(event) {
+      if (event.target.dataset.number) {
+        const field = event.target, to = digitsOf(field.value);
+        // The spaces are put in while the caret is at the end; in the middle of the number they would throw it about.
+        if (field.selectionStart === field.value.length && field.value !== groups(to)) field.value = groups(to);
+        set({ to, who: null });
+        findOwner();
+        return;
+      }
       if (event.target.dataset.amount) { set({ amount: event.target.value, typed: true, all: false }); return; }
       const { slide } = event.target.dataset;
       if (slide === undefined) return;
@@ -1476,6 +1736,10 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
       node.addEventListener("click", onClick);
       node.addEventListener("input", onInput);
       node.addEventListener("focusin", onFocus);
+      el.panel.addEventListener("pointerdown", onSwipeDown);
+      el.panel.addEventListener("pointermove", onSwipeMove);
+      el.panel.addEventListener("pointerup", onSwipeUp);
+      el.panel.addEventListener("pointercancel", onSwipeUp);
       el.view.addEventListener("pointerdown", onDown);
       el.view.addEventListener("pointermove", onMove);
       el.view.addEventListener("pointerup", onUp);
@@ -1500,7 +1764,7 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
       if (el) return;
       session += 1;
       host = next;
-      lab = cards = night = tries = made = book = null;
+      lab = cards = night = tries = made = book = bank = swipe = gaveUp = null;
       wait = skipped = false;
       leaving = null;
       ui = freshUi();
@@ -1513,7 +1777,7 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
       history.pushState({ crypLab: true }, "");
       window.addEventListener("popstate", out);
       document.addEventListener("keydown", onKey);
-      ticker = setInterval(() => { if (!document.hidden) render(); }, 1000);
+      ticker = setInterval(() => { if (!document.hidden && !swipe) render(); if (lab) watchTransfer(); }, 1000);
       if (host.player().hasLab) enter();
       else {
         night = { step: "buy", stage: 0, lit: false, sale: true };
@@ -1562,7 +1826,7 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
       if (book) book.destroy();
       if (city) city.stop();
       el.root.remove();
-      el = host = lab = cards = ui = night = city = null;
+      el = host = lab = cards = ui = night = city = bank = swipe = null;
     }
 
     // The button and the phone's own "back" do the same: the browser history has one entry for the laboratory.
@@ -1716,5 +1980,5 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
   }
 
   const running = typeof document === "undefined" ? {} : create();
-  return { ...running, WORLD, THINGS, cabinAt, scrollUp, nearestFloor, isFlat, fitOf, live, art, plates, minimap, alerts, panel, tagOf, nightPanel, nightScene, effectOf, timeLeft, uah, num, count };
+  return { ...running, WORLD, THINGS, cabinAt, scrollUp, nearestFloor, isFlat, fitOf, live, art, plates, minimap, alerts, panel, tagOf, hintOf, nightPanel, nightScene, effectOf, timeLeft, uah, num, count };
 });

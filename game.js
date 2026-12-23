@@ -490,7 +490,7 @@
   // the old per-currency documents for the tab (functions/lib/market-clock.js, legacyMirror).
   const CLIENT_VERSION = 2;
   // The laboratory (lab.js, lab-night.js, lab-book.js, lab.css) is loaded only when the player goes in; this version is its cache key.
-  const LAB_VERSION = "20261223-6";
+  const LAB_VERSION = "20261223-7";
   const labNumbers = window.CrypLabNumbers || null;
   let actionBusy = false;
   let stateEpoch = 0;
@@ -1169,6 +1169,28 @@
     }
   }
 
+  // One request of the laboratory's vault to the bank: transfers, whose card it is, the history. What only reads does not
+  // hold back the other actions. Throws an Error with a text for the player.
+  const BANK_READS = ["labFind", "labHistory", "contacts"];
+  async function labTransfer(action, data = {}) {
+    const functions = functionsClient();
+    if (!functions || !serverReady) throw new Error("Сервер ще не підключений. Спробуй за кілька секунд.");
+    const reads = BANK_READS.includes(action);
+    if (!reads && actionBusy) throw new Error("Зачекай, попередня операція ще виконується.");
+    if (!reads) actionBusy = true;
+    try {
+      const answer = await callServer(functions.httpsCallable("bankTransfer"), { ...data, action, ...(action === "labCreate" ? { opId: makeOpId() } : {}) });
+      if (!reads) stateEpoch += 1;
+      if (answer.state) applyServerState(answer);
+      return answer;
+    } catch (error) {
+      if (!reads) console.error("Переказ Сховища не виконано:", error);
+      throw new Error(errorMessage(error));
+    } finally {
+      if (!reads) actionBusy = false;
+    }
+  }
+
   // A laboratory that was open when the game was closed opens again on the next start (this device, this account).
   // lab.js marks it on the way in and clears it when the player leaves; the game only reads the mark.
   const LAB_WAS_OPEN_KEY = "crypLabWasOpen:";
@@ -1210,9 +1232,9 @@
       await loadLab();
       if (uid !== currentUserUID) return;
       window.CrypLab.open({
-        uid, player: () => state, accounts: () => bankAccounts, serverNow, request: labRequest,
+        uid, player: () => state, accounts: () => bankAccounts, serverNow, request: labRequest, transfer: labTransfer,
         toShop: () => { showPage("shop"); if ($("labShop")) $("labShop").scrollIntoView(); },
-        toBank: () => showPage("bank")
+        toBank: () => document.querySelector('.nav-button[data-page="bank"]').click() // like a press on the menu: the history is asked for anew
       });
     } catch (error) {
       showToast(error.message);

@@ -28,7 +28,7 @@ const player = (over = {}) => ({ ...newState(clock(14)), cash: 10000000, hasThir
 // Applies one action and returns everything it gave.
 function act(world, type, payload = {}, ctx = {}) {
   const at = ctx.nowMs || world.lab && world.lab.settledAt || clock(14);
-  return L.applyLabAction(world, { type, payload, opId: ctx.opId || opId() }, { nowMs: at, randomInt: (min) => min, newId: () => "card-" + (ids += 1), hasAccount: true, ...ctx });
+  return L.applyLabAction(world, { type, payload, opId: ctx.opId || opId() }, { nowMs: at, randomInt: (min) => min, newId: () => "card-" + (ids += 1), ...ctx });
 }
 const refuses = (run, pattern) => assert.throws(run, (error) => error.constructor.name === "GameError" && pattern.test(error.message));
 
@@ -376,33 +376,35 @@ test("multi-machine: melting any part returns 30 % of its material; a chip canno
   refuses(() => act({ lab: done.lab, state: player() }, "melt", { part: "mem", q: 0 }), /немає на складі/);
 });
 
-test("top-up: 100 000 UAH a day free, then 5 % of the excess out of the amount; a new Kyiv day starts anew", () => {
-  let world = { lab: labWith([], { topUp: { day: "2026-12-22", uah: 90000 } }), state: player({ cash: 30000 }) };
-  world = act(world, "topUp", { amount: 20000 });
-  assert.deepEqual(world.result, { amount: 20000, fee: 500, receive: 19500 });
-  world = act(world, "topUp", { amount: 10000 });
-  assert.deepEqual(world.result, { amount: 10000, fee: 500, receive: 9500 });
-  assert.deepEqual([world.state.cash, world.lab.vault.uah, world.lab.topUp.uah], [0, 29000, 120000]);
-  const tomorrow = act({ lab: world.lab, state: player() }, "topUp", { amount: 100000 }, { nowMs: clock(23) });
-  assert.deepEqual([tomorrow.result.fee, tomorrow.lab.topUp], [0, { day: "2026-12-23", uah: 100000 }]);
-  for (const amount of [0, 0.001, -5, "x", null]) refuses(() => act(world, "topUp", { amount }), /Введи суму/);
-  refuses(() => act({ lab: labWith(), state: player() }, "topUp", { amount: 1.234 }), /2 знаків/);
-  refuses(() => act({ lab: labWith(), state: player({ cash: 5 }) }, "topUp", { amount: 6 }), /Недостатньо/);
+test("ordinary bank into the own vault: 100 000 UAH a day free, then 5 % of the excess out of the amount", () => {
+  assert.deepEqual(L.topUpPrice(20000, 90000), { fee: 500, receive: 19500 });
+  assert.deepEqual(L.topUpPrice(10000, 110000), { fee: 500, receive: 9500 });
+  assert.deepEqual(L.topUpPrice(100000, 0), { fee: 0, receive: 100000 });
 });
 
-test("withdraw: no fee without a debt, 25 % during one, only with a card of the currency", () => {
-  const vault = { uah: 100.5, cryp: 100, blue: 3, bitc: 1.234567 };
-  const world = { lab: labWith([], { vault }), state: player({ cash: 1, cryp: 0, bitc: 0 }) };
-  refuses(() => act(world, "withdraw", { currency: "bitc", all: true }, { hasAccount: false }), /картку Bitc/);
-  const all = act(world, "withdraw", { currency: "bitc", all: true });
-  assert.deepEqual([all.state.bitc, all.lab.vault.bitc, all.result.fee], [1.234567, 0, 0]);
-  assert.deepEqual([act(world, "withdraw", { currency: "uah", amount: 100.5 }).state.cash], [101.5]);
-  refuses(() => act(world, "withdraw", { currency: "cryp", amount: 100.1 }), /недостатньо/);
-  refuses(() => act(world, "withdraw", { currency: "cryp", amount: 0 }), /Введи суму/);
-  refuses(() => act(world, "withdraw", { currency: "gold", amount: 1 }), /Невідома/);
-  world.lab.electricity.debt = 1;
-  const taxed = act(world, "withdraw", { currency: "cryp", amount: 100 });
-  assert.deepEqual([taxed.state.cryp, taxed.lab.vault.cryp, taxed.result.fee], [75, 0, 25]);
+test("the vault neither takes money out of the ordinary bank nor gives it back by itself: that is a transfer", () => {
+  for (const type of ["topUp", "withdraw"]) refuses(() => act({ lab: labWith([], { vault: { uah: 100 } }), state: player() }, type, { currency: "uah", amount: 1 }), /Невідома дія/);
+});
+
+test("the totals of a day: what was mined, by Kyiv days, and what the vault gave for the light", () => {
+  // Kyiv is two hours ahead in December: 22:00 UTC is midnight.
+  const card = cardOf({ chip: "cryp", parts: [0, 0, 0, 0, 0] });
+  const lab = labWith([card], { at: clock(21), vault: { uah: 5000 }, electricity: { autoPay: true, meterHour: clock(21) } });
+  const night = L.settleLab(lab, { seenAt: clock(23), nowMs: clock(23) });
+  near(night.days["2026-12-22"].cryp, 72);
+  near(night.days["2026-12-23"].cryp, 72);
+  assert.deepEqual([night.days["2026-12-22"].light, night.days["2026-12-23"].light], [undefined, 600], "both bills came at or after midnight");
+  assert.equal(night.vault.uah, 4400);
+  const paid = act({ lab: night, state: player() }, "prepay", { amount: 100 });
+  assert.equal(paid.lab.days["2026-12-23"].light, 700);
+  assert.deepEqual(L.publicLab(paid.lab).days, paid.lab.days);
+});
+
+test("the totals of a day are kept for 14 days", () => {
+  const days = Object.fromEntries(Array.from({ length: 20 }, (_, i) => [`2026-12-${String(i + 1).padStart(2, "0")}`, { cryp: i + 1, junk: 5, light: 0 }]));
+  const kept = L.normalizeLab({ days: { ...days, nonsense: { cryp: 1 } } }).days;
+  assert.deepEqual([Object.keys(kept).length, Object.keys(kept)[0], kept["2026-12-20"]], [14, "2026-12-07", { cryp: 20 }]);
+  assert.deepEqual(L.normalizeLab({}).days, {}, "a laboratory from before the totals");
 });
 
 test("pay: the debt first, then the bills from the oldest; not more than is owed or than the vault has", () => {
@@ -433,7 +435,6 @@ test("prepay: the debt and the bills first, the rest waits; only from the vault 
   assert.equal(L.normalizeLab({}).electricity.prepaid, 0, "a laboratory from before the prepayment");
   refuses(() => act(more, "prepay", { amount: 380.01 }), /недостатньо/);
   for (const amount of [0, -5, "x", null]) refuses(() => act(more, "prepay", { amount }), /Введи суму/);
-  refuses(() => act(more, "withdraw", { currency: "uah", amount: 381 }), /недостатньо/);
 });
 
 test("auto-pay switch and the book", () => {

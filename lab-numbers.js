@@ -34,6 +34,10 @@
   const DEBT_FEE_RATE = 0.25;
   const TOP_UP_FREE = 100000;
   const TOP_UP_FEE_RATE = 0.05;
+  // Transfers of the vault (functions/lib/transfers.js).
+  const MIN_TRANSFER = 0.01;
+  const CONTACTS_KEPT = 6; // saved cards per currency
+  const OTHER_BANK_FEE_RATE = 0.1, OTHER_BANK_FREE = 50000;
   const RECIPES = {
     mem: { cu: 60, al: 0, pl: 40, si: 150 },
     cool: { cu: 150, al: 400, pl: 60, si: 0 },
@@ -109,7 +113,7 @@
 
   return {
     Q_MAX, MINUTE_MS, HOUR_MS, MACHINES, RAW, CHIP_IDS, MAX_LEVEL, SLOTS_PER_COLUMN, PRICES, MAX_RAW_KG, LIGHT_PRICE, FUND_RATE, DEBT_FEE_RATE,
-    TOP_UP_FREE, TOP_UP_FEE_RATE, RECIPES, REPAIR_COST, MELT_RETURN, FULL_MINUTES, REPAIR_MINUTES, MELT_MINUTES, TIME_MIN, SLIDER_MAX, TRIES_KEPT, CHIPS,
+    TOP_UP_FREE, TOP_UP_FEE_RATE, MIN_TRANSFER, CONTACTS_KEPT, OTHER_BANK_FEE_RATE, OTHER_BANK_FREE, RECIPES, REPAIR_COST, MELT_RETURN, FULL_MINUTES, REPAIR_MINUTES, MELT_MINUTES, TIME_MIN, SLIDER_MAX, TRIES_KEPT, CHIPS,
     round, improveMs, meltReturn, speedPerMs, cardStats, topUpPrice, RAW_NAMES, CHIP_NAMES, SPRITES, spriteStyle
   };
 });

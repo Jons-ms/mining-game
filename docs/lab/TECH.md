@@ -38,7 +38,9 @@
   fund,
   electricity: { meterHour, meterKwMs, autoPay: false, bills: [], debt: 0, prepaid: 0 },
   dRate,                               // Bitc per hour this lab has in D right now
-  topUp: { day, uah },                 // ₴ topped up today (Kyiv day)
+  numbers: null,                       // or { uah: "3001…", cryp: "3002…", blue: "3003…", bitc: "3004…" }: the cards of the vault
+  topUp: { day, uah },                 // ₴ from the ordinary bank into the own vault today (Kyiv day)
+  days: { "2026-12-23": { cryp, blue, bitc, light } }, // mined, and ₴ paid for the light; the last 14 days, no zeros
   bookOpened: false,
   secret: { mem: [a, b, c], ... },     // 0–100, never leaves the server
   ops: []                              // the last 30 operation ids
@@ -55,6 +57,12 @@ Card = { id, chip, parts: [q mem, cool, power, board, firm], limitMs, workedMs, 
 ```
 
 Під час встановлення карта переходить із підколекції в `field`, під час зняття — назад, в одній транзакції. Список карт складу браузер просить лише тоді, коли відкрито склад, сервер або мультистанок.
+
+### Картки Сховища й перекази
+
+- Номери роздає перша дія `labAction` після оновлення (`state` теж) або `buy`: `labs/{uid}.numbers` і `cardNumbers/{номер} = { uid, currency, bank: "lab", createdAt }` в одній транзакції. `deleteAccount` їх видаляє.
+- `transfers/{id}` має `fromBank` і `toBank: "lab"`, коли гроші йдуть зі Сховища чи в нього. Немає поля — звичайний Банк.
+- Гроші в Сховище гравця, якого немає в грі, лише додаються до `vault`; дорахунок часу при цьому не запускається.
 
 ### `labConfig/access` — хто бачить лабораторію
 
@@ -131,8 +139,6 @@ Card = { id, chip, parts: [q mem, cool, power, board, firm], limitMs, workedMs, 
 | `buyServer` / `buyColumn` | `{ server }` | |
 | `repair` | `{ cardId }` | мультистанок вільний, карта на складі, `worn`, вистачає сировини |
 | `melt` | `{ part, q }` | мультистанок вільний, деталь є |
-| `topUp` | `{ amount }` | мінімум 0,01, до 2 знаків. Комісія 5 % з перевищення понад 100 000 ₴ за день, віднімається із суми. Рахунок частини — як у `transfers.price` |
-| `withdraw` | `{ currency, amount }` або `{ currency, all: true }` | є `bankAccounts/{uid}_{currency}`. Під час боргу 25 % зникає |
 | `pay` | `{ amount }` або `{ all: true }` | ₴ зі Сховища, не більше за борг і рахунки. `result` — для надрукованого чека: `{ amount, parts: [{ hour, amount, debt }], owed, prepaid }` |
 | `prepay` | `{ amount }` | ₴ зі Сховища, мінімум 0,01, до 2 знаків. Спершу борг, потім рахунки, решта в `prepaid`. `result` — як у `pay` |
 | `autoPay` | `{ on }` | |
@@ -142,6 +148,17 @@ Card = { id, chip, parts: [q mem, cool, power, board, firm], limitMs, workedMs, 
 - Гроші й лабораторія змінюються разом або не змінюється нічого.
 - Помилки — `GameError` з текстом українською.
 - **`publicLab(lab)` не віддає** `secret`, `ops`, `dRate`, `limitMs`, `workedMs`. Для карти — чип, відсотки, пораховані характеристики, `worn` і проміжок «До ремонту». Не віддавай жодного поля, з якого видно момент поломки, і не пиши його в журнал сервера. Наявність цих полів у відповіді перевірити тестом.
+
+**Сховище як банк — дії функції `bankTransfer`** (`transfer-service.js`, правила в `transfers.js`):
+
+| Дія | Дані | Відповідь |
+|---|---|---|
+| `labFind` | `{ cardNumber, currency }` | `{ nickname, lab?, own? }`: чия картка, чи вона у Сховищі, чи вона своя. Не більше 20 пошуків за хвилину разом зі звичайними |
+| `labCreate` | `{ currency, amount, cardNumber, fee, all?, opId }` | `{ id, status: "pending" або "done", executeAt, amount, receive, lab, state? }`. Комісію рахує й браузер; не збіглась — `aborted`. `all: true` — суму визначає сервер, бо монети далі майняться |
+| `labHistory` | | `{ items, pending }` |
+| `complete` / `cancel` | `{ id }` | спільні з Банком |
+
+Назви окремі, щоб старий сервер відмовив, а не зняв гроші зі звичайного Банку. `quote` і `create` звичайного Банку самі бачать, що картка належить Сховищу.
 
 ## 6. Курс Bitc
 

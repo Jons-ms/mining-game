@@ -10,6 +10,8 @@ const RULES = {
   bitc: { balanceKey: "bitc", digits: 6, dailyLimit: 20, hard: true, label: "Bitc" }
 };
 const FEE_RATE = 0.05;
+// The same part above the limit, when the money goes to the vault (the bank of the laboratory) of another player.
+const OTHER_BANK_FEE_RATE = 0.1;
 // While the sender has an electricity debt: this fee instead of the usual one, on any amount in every currency.
 const DEBT_FEE_RATE = 0.25;
 const MIN_AMOUNT = 0.01;
@@ -33,24 +35,39 @@ function usedToday(limits, currency, day) {
   return limits && limits.day === day ? Number(limits[currency]) || 0 : 0;
 }
 
-// Checks the amount against the minimum and the daily limit. Returns { amount, fee, receive, debtFee }.
-// `inDebt`: the sender has an electricity debt. The limits stay the same, only the fee changes.
-function price(currency, value, used, inDebt = false) {
-  const rule = ruleOf(currency);
+function checkAmount(currency, value) {
+  const { digits } = ruleOf(currency);
   const amount = Number(value);
   if (!Number.isFinite(amount) || amount < MIN_AMOUNT) fail("invalid-argument", "Мінімальна сума переказу: 0,01.");
-  if (Math.abs(engine.round(amount, rule.digits) - amount) > 1e-9) fail("invalid-argument", `Не більше ${rule.digits} знаків після коми.`);
+  if (Math.abs(engine.round(amount, digits) - amount) > 1e-9) fail("invalid-argument", `Не більше ${digits} знаків після коми.`);
+  return amount;
+}
+
+// Checks the amount against the minimum and the daily limit. Returns { amount, fee, receive, debtFee }.
+// `inDebt`: the sender has an electricity debt. The limits stay the same, only the fee changes.
+// `feeRate`: of the part above the limit.
+function price(currency, value, used, inDebt = false, feeRate = FEE_RATE) {
+  const rule = ruleOf(currency);
+  const amount = checkAmount(currency, value);
   const total = engine.round(used + amount, rule.digits);
   if (rule.hard && total > rule.dailyLimit) {
     const left = Math.max(0, engine.round(rule.dailyLimit - used, rule.digits));
     fail("failed-precondition", `Добовий ліміт ${rule.dailyLimit} ${rule.label}. Сьогодні ще можна переказати: ${left}.`);
   }
   const excess = Math.max(0, total - rule.dailyLimit) - Math.max(0, used - rule.dailyLimit);
-  let fee = rule.hard ? 0 : engine.roundCash(excess * FEE_RATE);
+  let fee = rule.hard ? 0 : engine.roundCash(excess * feeRate);
   if (inDebt) fee = engine.round(amount * DEBT_FEE_RATE, rule.digits);
   return { amount, fee, receive: engine.round(amount - fee, rule.digits), debtFee: inDebt && fee > 0 };
 }
 
+// A transfer out of the vault: no limits and no fee, except 25 % while the laboratory has a debt for its light.
+function vaultPrice(currency, value, inDebt) {
+  const { digits } = ruleOf(currency);
+  const amount = checkAmount(currency, value);
+  const fee = inDebt ? engine.round(amount * DEBT_FEE_RATE, digits) : 0;
+  return { amount, fee, receive: engine.round(amount - fee, digits), debtFee: fee > 0 };
+}
+
 const addBalance = (currency, balance, delta) => engine.round((Number(balance) || 0) + delta, RULES[currency].digits);
 
-module.exports = { RULES, FEE_RATE, DEBT_FEE_RATE, MIN_AMOUNT, HOLD_MS, GRACE_MS, LOOKUPS_PER_MINUTE, MAX_CONTACTS_PER_CARD, dayKey, ruleOf, usedToday, price, addBalance };
+module.exports = { RULES, FEE_RATE, OTHER_BANK_FEE_RATE, DEBT_FEE_RATE, MIN_AMOUNT, HOLD_MS, GRACE_MS, LOOKUPS_PER_MINUTE, MAX_CONTACTS_PER_CARD, dayKey, ruleOf, usedToday, checkAmount, price, vaultPrice, addBalance };
