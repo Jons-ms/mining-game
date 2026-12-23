@@ -87,7 +87,7 @@ function normalizeLab(saved) {
     fund: roundCash(amountOf(lab.fund)),
     electricity: {
       meterHour: count(e.meterHour) || hourStart(settledAt), meterKwMs: Math.round(amountOf(e.meterKwMs)), autoPay: e.autoPay === true,
-      bills: Array.isArray(e.bills) ? e.bills : [], debt: roundCash(amountOf(e.debt))
+      bills: Array.isArray(e.bills) ? e.bills : [], debt: roundCash(amountOf(e.debt)), prepaid: roundCash(amountOf(e.prepaid))
     },
     dRate: amountOf(lab.dRate),
     topUp: { day: String((lab.topUp && lab.topUp.day) || ""), uah: roundCash(amountOf(lab.topUp && lab.topUp.uah)) },
@@ -102,9 +102,13 @@ function normalizeLab(saved) {
 const statsOf = (card) => rules.cardStats(card.chip, card.parts);
 const offlineMs = (card) => Math.round(statsOf(card).offlineMin * MINUTE_MS);
 
-// A payment for the light: 30 % of it goes to the Fund. The debt is paid first, then the bills from the oldest.
-function payLight(lab, amount) {
+// 30 % of everything paid for the light goes to the Fund.
+const toFund = (lab, paid) => { lab.fund = roundCash(lab.fund + roundCash(paid * rules.FUND_RATE)); };
+
+// Pays what is owed: the debt first, then the bills from the oldest. Returns { parts: [{ hour, amount, debt }], left }.
+function payOwed(lab, amount) {
   const e = lab.electricity;
+  const parts = [];
   let left = amount;
   for (const status of ["debt", "unpaid"]) {
     e.bills.forEach((bill) => {
@@ -114,10 +118,11 @@ function payLight(lab, amount) {
       left = roundCash(left - part);
       if (status === "debt") e.debt = roundCash(Math.max(0, e.debt - part));
       if (bill.paid >= bill.amount) bill.status = "paid";
+      parts.push({ hour: bill.hour, amount: part, debt: status === "debt" });
     });
   }
-  lab.vault.uah = roundCash(lab.vault.uah - amount);
-  lab.fund = roundCash(lab.fund + roundCash(amount * rules.FUND_RATE));
+  toFund(lab, roundCash(amount - left));
+  return { parts, left };
 }
 
 const lightOwed = (lab) => roundCash(lab.electricity.bills.reduce((sum, bill) => sum + (bill.status === "paid" ? 0 : bill.amount - bill.paid), 0));
@@ -134,16 +139,18 @@ function closeHour(lab, atMs, dueAt) {
     if (amount > 0) {
       const bill = { id: String(e.meterHour), hour: e.meterHour, kwh: roundCoin(e.meterKwMs / HOUR_MS), amount, paid: 0, dueAt, status: "unpaid" };
       e.bills.push(bill);
-      if (e.autoPay) {
-        // Auto-pay takes what the vault has; the missing part becomes debt at once.
-        const part = roundCash(Math.min(lab.vault.uah, amount));
-        if (part > 0) {
-          bill.paid = part;
-          lab.vault.uah = roundCash(lab.vault.uah - part);
-          lab.fund = roundCash(lab.fund + roundCash(part * rules.FUND_RATE));
-        }
-        bill.status = bill.paid >= amount ? "paid" : "debt";
-        if (bill.status === "debt") e.debt = roundCash(e.debt + amount - bill.paid);
+      // The prepaid money goes first, then auto-pay takes what the vault has. As on the farm, what is still missing becomes
+      // debt at once; only a bill that nothing has touched waits for its hour.
+      const fromPrepaid = roundCash(Math.min(e.prepaid, amount));
+      const fromVault = e.autoPay ? roundCash(Math.min(lab.vault.uah, amount - fromPrepaid)) : 0;
+      e.prepaid = roundCash(e.prepaid - fromPrepaid);
+      lab.vault.uah = roundCash(lab.vault.uah - fromVault);
+      bill.paid = roundCash(fromPrepaid + fromVault);
+      toFund(lab, bill.paid);
+      if (bill.paid >= amount) bill.status = "paid";
+      else if (e.autoPay || fromPrepaid > 0) {
+        bill.status = "debt";
+        e.debt = roundCash(e.debt + amount - bill.paid);
       }
     }
     e.meterKwMs = 0;
@@ -437,8 +444,19 @@ const ACTIONS = {
     const amount = payload.all === true ? roundCash(Math.min(owed, lab.vault.uah)) : moneyAmount(payload.amount, 2, rules.MIN_AMOUNT);
     if (amount > owed + 1e-9) fail("invalid-argument", "Сума більша, ніж треба сплатити.");
     if (amount < rules.MIN_AMOUNT || amount > lab.vault.uah + 1e-9) fail("failed-precondition", "У Сховищі недостатньо гривень. Поповни його зі звичайного банку.");
-    payLight(lab, amount);
-    return { amount };
+    lab.vault.uah = roundCash(lab.vault.uah - amount);
+    const { parts } = payOwed(lab, amount);
+    return { amount, parts, owed: lightOwed(lab), prepaid: lab.electricity.prepaid };
+  },
+  // Money for the light ahead of the bills. It pays the debt and the bills first, the rest waits for the next ones; it never
+  // goes back to the vault. The Fund gets its share when a bill is paid, not when the money comes in.
+  prepay(lab, state, payload) {
+    const amount = moneyAmount(payload.amount, 2, rules.MIN_AMOUNT);
+    if (amount > lab.vault.uah + 1e-9) fail("failed-precondition", "У Сховищі недостатньо гривень. Поповни його зі звичайного банку.");
+    lab.vault.uah = roundCash(lab.vault.uah - amount);
+    const { parts, left } = payOwed(lab, amount);
+    lab.electricity.prepaid = roundCash(lab.electricity.prepaid + left);
+    return { amount, parts, owed: lightOwed(lab), prepaid: lab.electricity.prepaid };
   },
   // Applies to the bills issued from now on; a bill that has already come is paid by hand.
   autoPay(lab, state, { on }) {
@@ -523,7 +541,7 @@ function publicJob(job) {
 
 function publicLab(lab) {
   const machine = (source) => source && { level: source.level, job: publicJob(source.job) };
-  const { meterHour, meterKwMs, autoPay, bills, debt } = lab.electricity;
+  const { meterHour, meterKwMs, autoPay, bills, debt, prepaid } = lab.electricity;
   return clone({
     openedAt: lab.openedAt, settledAt: lab.settledAt,
     machines: mapOf(MACHINES, (id) => machine(lab.machines[id])),
@@ -532,7 +550,7 @@ function publicLab(lab) {
     raw: lab.raw, chips: lab.chips, parts: lab.parts,
     field: Object.fromEntries(Object.entries(lab.field).map(([id, card]) => [id, publicCard(card)])),
     vault: lab.vault, fund: lab.fund,
-    electricity: { meterHour, meterKwMs, autoPay, bills, debt },
+    electricity: { meterHour, meterKwMs, autoPay, bills, debt, prepaid },
     topUp: lab.topUp, bookOpened: lab.bookOpened
   });
 }

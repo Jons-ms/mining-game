@@ -112,6 +112,29 @@ test("auto-pay with enough money leaves no debt", () => {
   assert.deepEqual([lab.vault.uah, lab.fund, lab.electricity.debt, lab.electricity.bills[0].status], [400, 480, 0, "paid"]);
 });
 
+// One simple Bitc card takes 1 600 UAH of light an hour.
+const lightAt15 = (over) => L.settleLab(labWith([cardOf()], over), { seenAt: clock(15), nowMs: clock(15) });
+const money = (lab) => [lab.electricity.prepaid, lab.vault.uah, lab.electricity.debt, lab.fund, lab.electricity.bills[0].status];
+
+test("a bill takes the prepaid money first, with auto-pay off too; the Fund gets its share then", () => {
+  assert.deepEqual(money(lightAt15({ vault: { uah: 50 }, electricity: { prepaid: 2000 } })), [400, 50, 0, 480, "paid"]);
+  assert.deepEqual(money(lightAt15({ vault: { uah: 5000 }, electricity: { prepaid: 1000, autoPay: true } })), [0, 4400, 0, 480, "paid"]);
+});
+
+test("too little prepaid: with auto-pay the vault adds, what is still missing is debt at once, as on the farm", () => {
+  assert.deepEqual(money(lightAt15({ vault: { uah: 100 }, electricity: { prepaid: 1000, autoPay: true } })), [0, 0, 500, 330, "debt"]);
+  const alone = lightAt15({ vault: { uah: 5000 }, electricity: { prepaid: 1000 } });
+  assert.deepEqual(money(alone), [0, 5000, 600, 300, "debt"], "without auto-pay the vault is not touched");
+  assert.equal(L.bitcRatePerHour(alone), 0, "the field stands");
+  assert.deepEqual(money(lightAt15({ vault: { uah: 5000 } })), [0, 5000, 0, 0, "unpaid"], "nothing prepaid: the usual hour to pay");
+});
+
+test("prepaid money works while the player is away", () => {
+  const lab = L.settleLab(labWith([cardOf({ parts: FIRM_FULL })], { electricity: { prepaid: 10000 } }), { seenAt: clock(14, 40), nowMs: clock(18, 20) });
+  assert.deepEqual(bills(lab), [[14, 1600, "paid", 19], [15, 1066.67, "paid", 19]]);
+  assert.deepEqual([lab.electricity.prepaid, lab.fund], [7333.33, 800]);
+});
+
 test("during a debt nothing mines, takes light or wears out, but the workshop goes on", () => {
   const lab = labWith([cardOf(), cardOf({ chip: "cryp" })], { vault: { uah: 5 } });
   lab.electricity.debt = 10;
@@ -394,6 +417,23 @@ test("pay: the debt first, then the bills from the oldest; not more than is owed
   refuses(() => act(poor, "pay", { amount: 31 }), /недостатньо/);
   assert.equal(act(poor, "pay", { all: true }).lab.electricity.debt, 70);
   refuses(() => act({ lab: labWith(), state: player() }, "pay", { all: true }), /Немає/);
+});
+
+test("prepay: the debt and the bills first, the rest waits; only from the vault and never back", () => {
+  const bill = (id, hour, amount, status) => ({ id, hour: clock(hour), kwh: 1, amount, paid: 0, dueAt: clock(23), status });
+  const lab = labWith([], { vault: { uah: 1000 }, electricity: { debt: 100, bills: [bill("a", 1, 100, "debt"), bill("b", 2, 50, "unpaid")] } });
+  const world = { lab, state: player({ cash: 7 }) };
+  const some = act(world, "prepay", { amount: 120 });
+  assert.deepEqual(some.result, { amount: 120, parts: [{ hour: clock(1), amount: 100, debt: true }, { hour: clock(2), amount: 20, debt: false }], owed: 30, prepaid: 0 });
+  const more = act(some, "prepay", { amount: 500 });
+  assert.deepEqual([more.result.prepaid, more.result.owed, more.lab.vault.uah, more.lab.electricity.debt, more.state.cash], [470, 0, 380, 0, 7]);
+  assert.equal(more.lab.fund, 45, "30 % of the 150 paid; the 470 are counted when a bill takes them");
+  assert.equal(L.publicLab(more.lab).electricity.prepaid, 470);
+  assert.equal(L.normalizeLab(more.lab).electricity.prepaid, 470);
+  assert.equal(L.normalizeLab({}).electricity.prepaid, 0, "a laboratory from before the prepayment");
+  refuses(() => act(more, "prepay", { amount: 380.01 }), /недостатньо/);
+  for (const amount of [0, -5, "x", null]) refuses(() => act(more, "prepay", { amount }), /Введи суму/);
+  refuses(() => act(more, "withdraw", { currency: "uah", amount: 381 }), /недостатньо/);
 });
 
 test("auto-pay switch and the book", () => {

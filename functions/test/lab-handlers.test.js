@@ -328,6 +328,7 @@ test("no answer of any handler carries a secret of the laboratory", async () => 
   await run("withdraw", { currency: "cryp", amount: 1 });
   await run("pay", { all: true });
   await run("autoPay", { on: true });
+  await run("prepay", { amount: 1 });
   await run("bookOpened");
   const known = new Set(answers.map(([type]) => type));
   const missing = lab.ACTION_TYPES.filter((type) => !known.has(type) && type !== "buy" && type !== "buyMulti");
