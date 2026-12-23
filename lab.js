@@ -18,6 +18,8 @@
    * Rules: docs/lab/RULES.md. Look, sizes and timings: docs/lab/DESIGN.md and docs/lab/mockups.
    */
   const ART = "assets/lab/";
+  // The building and its layers are one drawing: a new one gets a new number, so that the browser never mixes it with an old piece.
+  const partOf = (name) => `${ART}${name}.png?v=2`;
   const { MACHINES, RAW, CHIP_IDS, PRICES, RAW_NAMES, CHIP_NAMES } = N;
 
   // ---- The building, in screen pixels (assets/lab/layout.json, already x2) ----
@@ -33,15 +35,16 @@
     power: ["Живлення", 492, 4, GOLD, [401, 1104, 182, 204]],
     board: ["Плата", 676, 4, GREEN, [585, 1104, 182, 204]],
     firm: ["Прошивка", 860, 4, VIOLET, [769, 1104, 182, 204]],
-    multi: ["Мультистанок", 1044, 4, GOLD, [953, 1104, 182, 204]],
-    table: ["Стіл збирання", 1228, 4, CYAN, [1137, 1104, 182, 204]],
-    store: ["Склад", 1412, 4, VIOLET, [1321, 1104, 182, 204]],
+    chip: ["Чип", 1044, 4, QUIET, [953, 1104, 182, 204]],
+    multi: ["Мультистанок", 1228, 4, GOLD, [1137, 1104, 182, 204]],
+    table: ["Стіл збирання", 1412, 4, CYAN, [1321, 1104, 182, 204]],
     s1: ["Сервер 1", 1388, 3, CYAN, [1290, 872, 196, 204]],
     s2: ["Сервер 2", 956, 3, CYAN, [858, 872, 196, 204]],
     s3: ["Сервер 3", 464, 3, CYAN, [366, 872, 196, 204]],
-    vault: ["Сховище", 1306, 5, GOLD, [1191, 1352, 230, 232]],
-    fund: ["Фонд", 860, 5, PINK, [805, 1352, 110, 232]],
-    meter: ["Щитова", 1080, 5, CYAN, [1000, 1352, 160, 232]],
+    fund: ["Фонд", 680, 5, PINK, [625, 1352, 110, 232]],
+    meter: ["Щитова", 900, 5, CYAN, [820, 1352, 160, 232]],
+    vault: ["Сховище", 1126, 5, GOLD, [1011, 1352, 230, 232]],
+    store: ["Склад", 1414, 5, VIOLET, [1326, 1352, 176, 232]],
     soon0: ["Ринок монет", null, 0, QUIET],
     soon1: ["Аукціон", null, 1, QUIET],
     soon2: ["Дизайн", null, 2, QUIET]
@@ -50,7 +53,7 @@
   const SERVERS = ["s1", "s2", "s3"];
   // Native pixels of building.png. Each layer is a strip: the base picture and 3 frames.
   const LAYERS = {
-    mem: [34, 617, 56, 6], multi: [410, 531, 190, 134], store: [600, 545, 169, 120], fund: [377, 665, 93, 150], meter: [470, 665, 120, 143], vault: [590, 665, 167, 125]
+    mem: [34, 617, 56, 6], multi: [502, 531, 190, 134], store: [661, 698, 92, 86], fund: [287, 665, 93, 150], meter: [380, 665, 120, 143], vault: [500, 665, 167, 125]
   };
   const RACKS = [[649, 451], [433, 451], [187, 451]];
   // Every server has its own look, server-1.png ... server-3.png (drawn by docs/lab/mockups/servers/servers.py): the first row is the rack
@@ -175,7 +178,7 @@
   // building.png and its frames, then one layer for each thing the player has (docs/lab/DESIGN.md, section 3).
   function art({ lab, cards, now }) {
     const { vault, debt, working } = live(lab, now);
-    const picture = (x) => ["building", "building-f1", "building-f2", "building-f3"].map((name, i) => `<img alt="" draggable="false" class="${FRAMES[i]}" src="${ART}${name}.png" style="left:${x}px">`).join("");
+    const picture = (x) => ["building", "building-f1", "building-f2", "building-f3"].map((name, i) => `<img alt="" draggable="false" class="${FRAMES[i]}" src="${partOf(name)}" style="left:${x}px">`).join("");
     const box = (x, y, w, h, style, inner = "", tone = "") => `<span class="${tone}" style="left:${x * 2}px;top:${y * 2}px;width:${w * 2}px;height:${h * 2}px;${style}">${inner}</span>`;
     const shown = {
       mem: Boolean(lab.machines.mem.job) || hasParts(lab, "mem"), multi: Boolean(lab.multi), store: !isStoreEmpty(lab, cards),
@@ -183,7 +186,7 @@
     };
     let html = picture(0);
     Object.entries(LAYERS).forEach(([name, [x, y, w, h]]) => {
-      if (shown[name]) html += box(x, y, w, h, "", FRAMES.map((tone, i) => `<i class="${tone}" style="background:url(${ART}${name}.png) ${-i * w * 2}px 0/${w * 8}px ${h * 2}px"></i>`).join(""));
+      if (shown[name]) html += box(x, y, w, h, "", FRAMES.map((tone, i) => `<i class="${tone}" style="background:url(${partOf(name)}) ${-i * w * 2}px 0/${w * 8}px ${h * 2}px"></i>`).join(""));
     });
     lab.servers.forEach((server, s) => {
       if (!server) return;
@@ -229,9 +232,12 @@
     return `<div style="left:0;width:${WORLD.lift}px">${html}</div><div style="left:1574px;width:92px">${picture(-WORLD.lift)}</div>`;
   }
 
+  // The dark floors, and the chip machine: it makes only chips of the players' own coins, and there are none yet.
+  const isSoon = (id) => id === "chip" || id.startsWith("soon");
+
   // The state of a thing on its sign: [text, look].
   function tagOf(id, { lab, now }) {
-    if (id.startsWith("soon")) return ["скоро", "soon"];
+    if (isSoon(id)) return ["скоро", "soon"];
     if (id === "multi" && !lab.multi) return ["купити", "warm"];
     const machine = id === "multi" ? lab.multi : lab.machines[id];
     if (machine) {
@@ -249,7 +255,7 @@
     const plate = (id, [left, top, width, height], extra = "") => {
       const [name, , floor, color] = THINGS[id];
       const tag = tagOf(id, c);
-      const tone = id.startsWith("soon") ? "soon" : floor === 5 ? "low" : "";
+      const tone = isSoon(id) ? "soon" : floor === 5 ? "low" : "";
       return `<button type="button" class="${tone}" data-do="open" data-arg="${id}"${extra} style="left:${left}px;top:${top}px;width:${width}px;height:${height}px;--c:${color};--s:${SHADES[color]}"><span>${name}${tag ? `<span class="lab-tag ${tag[1]}">${tag[0]}</span>` : ""}</span></button>`;
     };
     return Object.keys(THINGS).map((id) => (id.startsWith("soon")
@@ -760,6 +766,9 @@
     },
 
     soon: () => ({ sub: "Поверх ще закритий", body: main(text("Поверх уже є в будівлі, але світло тут увімкнеться, коли вийде його система. Окремо платити за нього не треба.")) }),
+
+    chip: () => ({ title: "Станок: чип", sub: "Ще не працює", body: main(text("Тут ти робитимеш чипи для власної монети. Станок увімкнеться, коли в грі з’являться власні монети гравців."),
+      text("Чипи CRYP, Blue і Bitc продає Магазин, у розділі «Лабораторія»."), button("Купити чип у Магазині", "shop", { kind: "sec" })) }),
 
     store(c) {
       const { lab, ui } = c;
@@ -1879,12 +1888,12 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
       }));
     }
 
-    const pictures = (names) => Promise.all(names.map((name) => new Promise((resolve) => {
+    const pictures = (names, fileOf = (name) => ART + name + ".png") => Promise.all(names.map((name) => new Promise((resolve) => {
       const image = new Image();
       image.onload = image.onerror = resolve;
-      image.src = ART + name + ".png";
+      image.src = fileOf(name);
     })));
-    const buildingPictures = () => pictures(["building", "building-f1", "building-f2", "building-f3", "lift-shaft", "lift-cabin", "sprites", "server-1", "server-2", "server-3", "card-fans"]);
+    const buildingPictures = () => Promise.all([pictures(["building", "building-f1", "building-f2", "building-f3"], partOf), pictures(["lift-shaft", "lift-cabin", "sprites", "server-1", "server-2", "server-3", "card-fans"])]);
 
     // The usual visit: the lit building at night, then the flight into the lift. The server is asked meanwhile.
     async function enter() {
