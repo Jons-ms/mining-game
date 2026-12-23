@@ -408,6 +408,12 @@
     })));
   }
 
+  // The card in its slot, cut out of the picture of its server (42 x 29 native pixels); its fans turn while it mines.
+  function slotPicture(server, slot, card, turning) {
+    const top = [9, 14 - (slot % 3) * 2, 8][server], kind = SLOT_KINDS.indexOf(card.worn ? "worn" : card.chip);
+    return `<i class="pic" aria-hidden="true">${FRAMES.slice(0, turning && !card.worn ? 4 : 1).map((tone, n) => `<i class="${tone}" style="background:url(${ART}server-${server + 1}.png) ${-((kind + n * 3) * SLOT_TILE[0] + 10) * 2}px ${-(RACK_TILE[1] + slot * SLOT_TILE[1] + top) * 2}px/2604px 728px"></i>`).join("")}</i>`;
+  }
+
   // One card with everything it can do; it stands on a server or lies in the storage.
   function cardView(c, id) {
     const spot = placed(c.lab).find((item) => item.card.id === id);
@@ -544,12 +550,14 @@
       const taken = cards.filter(Boolean).length, free = open - taken;
       const hand = ui.hand && (c.cards || []).find((card) => card.id === ui.hand);
       const placing = hand && free;
+      const turning = live(lab, c.now).debt <= 0;
       const slots = [0, 3, 1, 4, 2, 5].map((slot) => {
         if (slot >= open) return '<button type="button" class="shut" disabled aria-label="Закритий слот"><b>закрито</b></button>';
         const card = cards[slot];
         if (!card) return `<button type="button" class="empty ${hand ? "here" : ""}" data-do="slot" data-arg="${slot}" aria-label="Порожній слот ${slot + 1}"${c.wait ? " disabled" : ""}><b>${hand ? "Сюди" : "+ Поставити"}</b></button>`;
         const name = `${CHIP_NAMES[card.chip]} · ${num(card.rating, 1)} %`;
-        return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn" : ""}" data-do="view" data-arg="${card.id}"${placing ? " disabled" : ""} style="--c:${COINS[card.chip][1]}" aria-label="Карта ${name}"><b>${name}</b><span>${card.worn ? "Потрібен ремонт" : `${speedOf(card.chip, card.speed)} ${unitOf(card.chip)}`}</span></button>`;
+return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn" : ""}" data-do="view" data-arg="${card.id}"${placing ? " disabled" : ""} style="--c:${COINS[card.chip][1]}" aria-label="Карта ${name}${card.worn ? ", потрібен ремонт" : ""}">${slotPicture(index, slot, card, turning)}`
+          + `<span><small>${CHIP_NAMES[card.chip]}</small><b>${num(card.rating, 1)} %</b><small>${card.worn ? "Ремонт" : `${speedOf(card.chip, card.speed)}/${COINS[card.chip][2]}`}</small></span></button>`;
       }).join("");
       const note = hand && !free ? text(`Вільних слотів немає. Карта чекає на складі: зніми іншу${server.columns < 2 ? " або купи другий стовпчик" : ""}.`, "hot")
         : text(hand ? "Натисни на порожній слот." : taken ? "Натисни на карту, щоб побачити її або зняти на склад." : "Збери карту на столі й постав її сюди.");

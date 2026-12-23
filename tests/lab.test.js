@@ -95,6 +95,20 @@ test('every server has its own look; only cards that mine turn', () => {
   }
 });
 
+test('the panel of a server shows every card as it stands in the rack; the fans turn only while it mines', () => {
+  const view = (server, change = () => {}) => {
+    const html = lab.panel(context(publicLab((stored) => {
+      stored.servers[server] = { columns: 2, slots: [null, 'a', null, null, 'w', null] };
+      if (server) stored.servers[0].slots.fill(null);
+      change(stored);
+    }, [card('a', { chip: 'blue' }), card('w', { worn: true })]), { sel: 's' + (server + 1) }));
+    return [...html.matchAll(/server-(\d)\.png\) -(\d+)px -(\d+)px/g)].map(([, sheet, x, y]) => [Number(sheet), Math.floor(x / 124), Math.floor((y - 188) / 90)]);
+  };
+  // [sheet, column, slot]: Blue at rest and in its 3 steps, the worn card stands still.
+  for (const server of [0, 1, 2]) assert.deepEqual(view(server), [[4, 1], [7, 1], [10, 1], [13, 1], [2, 4]].map((place) => [server + 1, ...place]));
+  assert.deepEqual(view(0, (stored) => { stored.electricity.debt = 100; }), [[1, 4, 1], [1, 2, 4]]);
+});
+
 test('the panel of a card: its fans turn only while it mines', () => {
   const view = (item, change) => lab.panel(context(publicLab(change, [item]), { sel: 's1', step: 'card', view: 'a' }));
   assert.equal((view(card('a')).match(/card-fans\.png/g) || []).length, 3);
@@ -241,7 +255,7 @@ test('the table counts what is certain and lets only a full set be assembled', (
 test('a server: cards, free and closed places, a card in hand', () => {
   const value = publicLab(undefined, [card('a'), strong]);
   const server = (ui = {}, more = {}) => words(lab.panel(context(value, { sel: 's1', ...ui }, more)));
-  assert.match(server(), /Сервер 1 2 карти, 1 вільний слот CRYP · 20 % 0,02 CRYP\/с закрито Bitc · 73 % 9,9 Bitc\/год закрито \+ Поставити закрито .*Другий стовпчик · 300\s000 ₴/);
+  assert.match(server(), /Сервер 1 2 карти, 1 вільний слот CRYP 20 % 0,02\/с закрито Bitc 73 % 9,9\/год закрито \+ Поставити закрито .*Другий стовпчик · 300\s000 ₴/);
   const stored = [{ ...engine.publicCard(card('z')) }];
   assert.match(server({ hand: 'z' }, { cards: stored }), /Куди поставити\? Карта: CRYP, 20 % .*Сюди .*Натисни на порожній слот\.$/);
   assert.match(server({ step: 'choose', slot: 2 }, { cards: stored }), /Обери карту Стане у слот 3 CRYP 0,02 CRYP\/с 30 кВт 20 %/);
@@ -278,7 +292,7 @@ test('worn cards: the note on the entry, the card, the way to the multi-machine'
   assert.equal(note(value, false), '');
   const machine = (stored) => { stored.multi = { level: 1, job: null }; };
   assert.match(note(publicLab(machine, [worn, card('c', { worn: true }), card('d', { worn: true })])), /^Зупинились 3 карти Їм потрібен ремонт на мультистанку\. До мультистанка$/);
-  assert.match(words(lab.panel(context(value, { sel: 's1' }))), /CRYP · 20 % Потрібен ремонт/);
+  assert.match(words(lab.panel(context(value, { sel: 's1' }))), /CRYP 20 % Ремонт/);
   assert.match(words(lab.panel(context(value, { sel: 's1', step: 'card', view: 'a' }))), /До ремонту 0 год .*Карта зупинилась: плата зношена\. Після ремонту рейтинг не зміниться\. Відремонтувати Зняти на склад$/);
 
   const multi = (ui, change = () => {}, more = { cards: [] }) => words(lab.panel(context(publicLab((stored) => { machine(stored); stored.raw = { cu: 36, al: 0, pl: 75, si: 9 }; change(stored); }, [strong]), { sel: 'multi', tab: 'repair', ...ui }, more)));
