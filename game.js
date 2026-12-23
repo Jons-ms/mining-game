@@ -490,7 +490,7 @@
   // the old per-currency documents for the tab (functions/lib/market-clock.js, legacyMirror).
   const CLIENT_VERSION = 2;
   // The laboratory (lab.js, lab-night.js, lab-book.js, lab.css) is loaded only when the player goes in; this version is its cache key.
-  const LAB_VERSION = "20261223-7";
+  const LAB_VERSION = "20261224-1";
   const labNumbers = window.CrypLabNumbers || null;
   let actionBusy = false;
   let stateEpoch = 0;
@@ -1730,6 +1730,21 @@
     renderStats();
   }
 
+  // ---- A new version of the game ----
+  // A phone keeps an opened page (above all the game on the home screen) in memory for days, so it would go on with the old
+  // files after an update. When the player comes back after a break, the files named in index.html are looked for in
+  // this page; if one is missing, the page is loaded anew. The session and an open laboratory come back by themselves.
+  const LONG_BREAK_MS = 5 * 60000; // after a shorter one (to copy a card number, for example) nothing typed may be lost
+  const filesOf = (html) => html.match(/[\w-]+\.(?:js|css)\?v=[\w-]+/g) || [];
+  const openedFiles = document.head ? filesOf(document.head.innerHTML) : []; // before the laboratory adds its own
+  async function reloadIfOld() {
+    try {
+      const answer = await fetch("index.html", { cache: "no-cache" });
+      const files = answer.ok ? filesOf(await answer.text()) : [];
+      if (files.some((file) => !openedFiles.includes(file)) && !actionBusy && !document.hidden) window.location.reload();
+    } catch (error) { /* no connection: the game goes on as it is */ }
+  }
+
   document.addEventListener("visibilitychange", () => {
     const now = Date.now();
     if (document.hidden) {
@@ -1737,6 +1752,7 @@
       lastVisibleTick = null;
       sendHeartbeat(true); // best effort: the server credits mining up to this moment
     } else {
+      if (hiddenAt !== null && now - hiddenAt >= LONG_BREAK_MS) reloadIfOld();
       // No local credit for the time the tab was hidden: only the server decides how much of the break counts
       // (60 s rule, server clock), so the balance never shows unpaid mining that the heartbeat below would take back.
       hiddenAt = null;

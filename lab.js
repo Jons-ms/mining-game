@@ -352,7 +352,7 @@
     return main(`<div class="lab-left"><span>${jobName(job, id)}</span><b>${timeLeft(job.endsAt - now)}</b></div>`, `<div class="lab-progress"><i style="width:${done.toFixed(1)}%"></i></div>`, text(notes.busy));
   }
 
-  // ---- The last attempts of a machine: [[q, time, a, b, c], ...], the newest first (this device only) ----
+  // ---- The last attempts of a machine: [[q, time, a, b, c], ...], the newest first (the server keeps them) ----
   // Where the sliders stand: as the player left them; before the first touch, as in the last attempt.
   const slidersOf = (ui, tries) => ui.sliders[ui.sel] || (tries.length ? tries[0].slice(1) : START_SLIDERS);
   const bestTry = (tries) => tries.reduce((best, item) => (best && best[0] >= item[0] ? best : item), null);
@@ -363,7 +363,7 @@
   }
   // Bars from the oldest to the newest: a press puts the sliders where they were. Under them: what was changed and what came of it.
   function triesBox(tries, sliders, pressed, { names, write, wait }) {
-    if (!tries.length) return `<div class="lab-tries"><h3>Твої спроби</h3>${text("Тут з’являться результати твоїх покращень, щоб їх порівнювати. Список зберігається лише на цьому пристрої.")}</div>`;
+    if (!tries.length) return `<div class="lab-tries"><h3>Твої спроби</h3>${text("Тут з’являться результати твоїх покращень, щоб їх порівнювати. Список однаковий на всіх твоїх пристроях.")}</div>`;
     const best = bestTry(tries), now = tryNow(tries, sliders, pressed);
     const title = (i) => `Спроба ${tries.length - i} з ${tries.length}: ${percent(tries[i][0])}`;
     // The number on a bar is rounded down: 99,75 % must not look like 100.
@@ -1056,7 +1056,7 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
     let hurry = null; // ends the look at the building on the entry (the player touched the screen)
     let city = null; // what moves outside on a wide screen: { canvas, stop() }
     let wait = false; // a request is on the way
-    let tries = null; // the last attempts, read from this device
+    let tries = null; // the last attempts this device kept before the server did
     let note = false; // the message about the cards that have stopped: once, on the entry
     let book = null; // the open guide
     let made = null; // the card that has just been assembled, shown over everything
@@ -1068,7 +1068,8 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
     // What is open. Between two panels only the filter, the sliders, the parts on the table and the card of the vault are kept.
     const freshUi = ({ filter = "all", sliders = {}, table = {}, currency = "uah" } = {}) => ({ floor: 4, ride: null, sel: null, tab: "", step: null, result: null, pick: null, slot: null, view: null, hand: null, bill: null, paid: null, currency, to: "", who: null, sent: null, logOf: "all", amount: "", typed: false, all: false, tried: null, filter, sliders, table });
 
-    // The last attempts of every machine live on this device only: [[q, time, a, b, c], ...], the newest first.
+    // The last attempts of every machine are in `lab.tries`, the same on every device. Until 24.12.2026 each device kept its own
+    // list in localStorage: it moves to the server once, on the way in. It is also used while the server is older than this page.
     const triesKey = () => "crypLabTries:" + host.uid;
     function readTries() {
       if (tries) return tries;
@@ -1080,7 +1081,17 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
       } catch (error) { /* no storage: the list is simply empty */ }
       return tries;
     }
-    function triesOf(id) { return readTries()[id] || []; }
+    function triesOf(id) { return (lab.tries || readTries())[id] || []; }
+    async function bringTries(loaded) {
+      const mine = session, old = readTries(), key = triesKey();
+      if (!loaded.tries || !Object.keys(old).length) return loaded;
+      try {
+        const data = await host.request("bringTries", { tries: old });
+        localStorage.removeItem(key);
+        if (mine === session) tries = {};
+        return data.lab;
+      } catch (error) { return loaded; } // the list stays here until the next visit
+    }
     function keepTry(id, q, sliders) {
       readTries()[id] = [[q, ...sliders]].concat(triesOf(id)).slice(0, N.TRIES_KEPT);
       try { localStorage.setItem(triesKey(), JSON.stringify(tries)); } catch (error) { /* the list lives until the page is closed */ }
@@ -1414,7 +1425,7 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
       if (!data || !job) return;
       const result = { ...job, ...data.result };
       if (!data.result && before) result.q = Number(Object.keys(lab.parts[id]).find((q) => (lab.parts[id][q] || 0) > (before[q] || 0)) || 0);
-      if (result.kind === "improve") keepTry(id, result.q, result.sliders);
+      if (result.kind === "improve" && !lab.tries) keepTry(id, result.q, result.sliders);
       // The repaired card lies in the storage as a new one; without the answer the list is asked for again.
       if (result.kind === "repair") cards = cards && result.card ? cards.map((card) => (card.id === result.card.id ? result.card : card)) : null;
       set({ result });
@@ -1886,7 +1897,9 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
         const { lab: loaded } = await host.request("state");
         // Only cards may be left in the storage: the shelf is drawn full only if they are known.
         const stored = isStoreEmpty(loaded, null) ? (await host.request("cards")).result.cards : null;
-        if (mine === session) { lab = loaded; cards = stored; note = placed(lab).some((item) => item.card.worn); }
+        if (mine !== session) return;
+        const complete = await bringTries(loaded);
+        if (mine === session) { lab = complete; cards = stored; note = placed(lab).some((item) => item.card.worn); }
       };
       const wide = !quick && isCity();
       const seen = again ? render() : dip(() => { el.root.classList.add("on"); render(); }, wide ? pictures(nightPictures(true)) : null);

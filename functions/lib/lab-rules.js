@@ -59,6 +59,7 @@ const MELT_MINUTES = [10, 7, 5, 3, 2];
 const TIME_MIN = 10;
 const SLIDER_MAX = 100;
 const HIDDEN_SLIDERS = 3;
+const TRIES_KEPT = 10; // the last attempts of a machine shown to the player
 
 // `min`/`max`: speed of the card in its own unit (`per`: second or hour); `kw`: base power.
 const CHIPS = {
@@ -114,6 +115,6 @@ const speedPerMs = (chip, speed) => speed / (CHIPS[chip].per === "h" ? HOUR_MS :
 module.exports = {
   Q_MAX, MINUTE_MS, HOUR_MS, MACHINES, RAW, CHIP_IDS, MAX_LEVEL, SERVER_COUNT, SLOTS_PER_COLUMN, SLOTS_PER_SERVER, PRICES, MAX_RAW_KG,
   LIGHT_PRICE, FUND_RATE, DEBT_FEE_RATE, TOP_UP_FREE, TOP_UP_FEE_RATE, MIN_AMOUNT, MAX_BILLS, ONLINE_GAP_MS, RECIPES, REPAIR_COST,
-  MELT_RETURN, FULL_MINUTES, REPAIR_MINUTES, MELT_MINUTES, TIME_MIN, SLIDER_MAX, HIDDEN_SLIDERS, CHIPS,
+  MELT_RETURN, FULL_MINUTES, REPAIR_MINUTES, MELT_MINUTES, TIME_MIN, SLIDER_MAX, HIDDEN_SLIDERS, TRIES_KEPT, CHIPS,
   fullMs, improveMs, repairMs, meltMs, successOf, meltReturn, cardStats, speedPerMs
 };

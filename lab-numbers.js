@@ -52,7 +52,7 @@
   const MELT_MINUTES = [10, 7, 5, 3, 2];
   const TIME_MIN = 10;
   const SLIDER_MAX = 100;
-  const TRIES_KEPT = 10; // the last attempts of a machine remembered on this device
+  const TRIES_KEPT = 10; // the last attempts of a machine shown to the player
   const CHIPS = {
     cryp: { min: 0.02, max: 0.3, per: "s", kw: 30 },
     blue: { min: 0.015, max: 0.16, per: "s", kw: 60 },

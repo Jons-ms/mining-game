@@ -67,7 +67,8 @@ function makeDatabase(seed = {}) {
   return { database, documents };
 }
 
-function createGame({ firebase = null } = {}) {
+// `site`: { opened: the head of the page as it was opened, now: index.html on the site at this moment (null: no connection) }.
+function createGame({ firebase = null, site = null } = {}) {
   const gamePath = path.join(__dirname, '..', 'game.js');
   const source = fs.readFileSync(gamePath, 'utf8');
   const elements = new Map();
@@ -94,7 +95,8 @@ function createGame({ firebase = null } = {}) {
       documentListeners.get(type).push(callback);
     },
     createElement: (tag) => makeElement(tag),
-    createElementNS: (_namespace, tag) => makeElement(tag)
+    createElementNS: (_namespace, tag) => makeElement(tag),
+    ...(site ? { head: { innerHTML: site.opened } } : {})
   };
   let randomSeed = 0.137;
   const deterministicMath = Object.create(Math);
@@ -110,7 +112,8 @@ function createGame({ firebase = null } = {}) {
     firebase: { firestore: { FieldValue: { serverTimestamp: () => ({ serverTimestamp: true }) } } },
     setInterval: () => 1,
     addEventListener() {},
-    scrollTo() {}
+    scrollTo() {},
+    location: { reload() { site.reloads = (site.reloads || 0) + 1; } }
   };
   const schedule = (callback) => {
     const id = nextTimerId++;
@@ -204,6 +207,7 @@ function createGame({ firebase = null } = {}) {
     setInterval: (callback, delay) => { const id = nextTimerId++; intervals.set(id, { callback, delay }); return id; },
     clearInterval: (id) => { intervals.delete(id); },
     Date: TestDate,
+    ...(site ? { fetch: async () => { if (site.now === null) throw new TypeError('no connection'); return { ok: !site.error, text: async () => site.now }; } } : {}),
     Intl,
     Math: deterministicMath
   };
@@ -681,6 +685,29 @@ test('after a long break the screen shows no mining of its own: only what the se
   await new Promise((resolve) => setImmediate(resolve));
   assert.ok(Math.abs(server.state.blue - 0.9) < 1e-9, 'the server pays the 60 s cap');
   assert.ok(Math.abs(api.getState().blue - 0.9) < 1e-9, 'and the screen then agrees with the server');
+});
+
+test('a page kept open for long loads itself anew when the site has a new version, and only then', async () => {
+  const page = (game, lab) => `<link rel="stylesheet" href="style.css?v=1"><script src="https://cdn/firebase.js"></script><script src="lab-numbers.js?v=${lab}" defer></script><script src="game.js?v=${game}" defer></script>`;
+  const reloads = async (site, minutes) => {
+    const { api } = createGame({ site });
+    api.setRenderNoop();
+    api.setDocumentHidden(true);
+    api.triggerVisibilityChange();
+    api.advanceTime(minutes * 60_000);
+    api.setDocumentHidden(false);
+    api.triggerVisibilityChange();
+    await new Promise((resolve) => setImmediate(resolve));
+    return site.reloads || 0;
+  };
+  const opened = page('20261223-7', '20261223-1');
+  assert.equal(await reloads({ opened, now: page('20261224-1', '20261223-1') }, 60), 1, 'a new game.js');
+  assert.equal(await reloads({ opened, now: page('20261223-7', '20261224-1') }, 5), 1, 'another new file');
+  assert.equal(await reloads({ opened, now: opened }, 60), 0, 'nothing new');
+  assert.equal(await reloads({ opened, now: page('20261224-1', '20261224-1') }, 4), 0, 'a short absence keeps what is typed');
+  assert.equal(await reloads({ opened, now: null }, 60), 0, 'no connection');
+  assert.equal(await reloads({ opened, now: page('20261224-1', '20261224-1'), error: true }, 60), 0, 'an error page');
+  assert.equal(await reloads({ opened: opened + '<script src="extension.js?v=9"></script>', now: opened }, 60), 0, 'a browser extension is no new version');
 });
 
 test('the Podium shows the hourly server snapshot and is not rebuilt when nothing changed', () => {

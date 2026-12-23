@@ -210,7 +210,7 @@ test('the last attempts: marks under the sliders show the best one; without atte
   const marks = [...attempts().matchAll(/<i class="lab-best" aria-hidden="true" style="left:calc\(([\d.]+)% \+ (-?[\d.]+)px\)/g)].map((match) => [Number(match[1]), Number(match[2])]);
   assert.deepEqual(marks, [[33.3, -3], [30, -2.4], [70, -9.6], [50, -6]], 'the time slider starts at 10');
   const empty = attempts({}, []);
-  assert.match(words(empty), /Твої спроби Тут з’являться результати .* лише на цьому пристрої\. Час 30 хв В’язкість пасти 50/);
+  assert.match(words(empty), /Твої спроби Тут з’являться результати .* однаковий на всіх твоїх пристроях\. Час 30 хв В’язкість пасти 50/);
   assert.doesNotMatch(empty, /lab-best|data-do="again"/);
   assert.match(attempts(), /<\/div><div class="lab-foot"><button[^>]*>Почати покращення<\/button><\/div>$/, 'the button does not scroll away');
 });
