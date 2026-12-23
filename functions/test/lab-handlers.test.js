@@ -324,6 +324,8 @@ test("no answer of any handler carries a secret of the laboratory", async () => 
   await run("autoPay", { on: true });
   await run("prepay", { amount: 1 });
   await run("bookOpened");
+  await run("bringTries", { tries: { cool: [[100, 50, 1, 2, 3]] } });
+  assert.deepEqual([db.read("labs/u1").tries.mem.length, db.read("labs/u1").tries.cool], [1, [{ q: 100, sliders: [50, 1, 2, 3] }]], "the attempts are stored");
   const known = new Set(answers.map(([type]) => type));
   const missing = lab.ACTION_TYPES.filter((type) => !known.has(type) && type !== "buy" && type !== "buyMulti");
   assert.deepEqual(missing, [], "every action was asked");

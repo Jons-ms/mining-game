@@ -261,6 +261,34 @@ test("improve: needs a simple part, once, honest time, exact percent", () => {
   refuses(() => act({ lab: taken.lab, state: player() }, "improve", { machine: "mem", sliders: [50, 0, 0, 0] }), /простої деталі немає/);
 });
 
+test("the last attempts: every finished improvement is kept, the newest first, 10 for each machine", () => {
+  let world = { lab: labWith([], { parts: { mem: { 0: 12 } } }), state: player() };
+  assert.deepEqual(L.publicLab(world.lab).tries, { mem: [], cool: [], power: [], board: [], firm: [] }, "a laboratory from before the list");
+  for (let time = 10; time < 22; time += 1) {
+    world = act(world, "improve", { machine: "mem", sliders: [time, 70, 30, 85] });
+    assert.equal(world.lab.tries.mem.length, Math.min(10, time - 10), "nothing is told before the part is taken");
+    world = act(world, "take", { machine: "mem" }, { nowMs: clock(20) });
+  }
+  assert.deepEqual(world.lab.tries.mem[0], { q: 21 + 290, sliders: [21, 70, 30, 85] });
+  const shown = L.publicLab(world.lab).tries;
+  assert.deepEqual([shown.mem.length, shown.mem[0], shown.mem[9][1], shown.cool], [10, [311, 21, 70, 30, 85], 12, []]);
+  assert.deepEqual(L.normalizeLab(JSON.parse(JSON.stringify(world.lab))).tries, world.lab.tries);
+  assert.ok(!Object.values(world.lab.tries).flat().some(Array.isArray), "Firestore stores no list inside a list");
+});
+
+test("the last attempts of a device move to the server once: behind its own, without repeats and nonsense", () => {
+  const first = { q: 300, sliders: [50, 1, 2, 3] };
+  const world = { lab: labWith([], { tries: { mem: [first] } }), state: player() };
+  const mine = [[300, 50, 1, 2, 3], [200, 40, 1, 2, 3], [200, 40, 1, 2, 3], [401, 40, 1, 2, 3], [1, 9, 1, 2, 3], [1, 40, 1, 2], "x", null, [1.5, 40, 1, 2, 3]];
+  const moved = act(world, "bringTries", { tries: { mem: mine, cool: [[8, 10, 0, 0, 0]], secret: [[1]] } });
+  const second = { q: 200, sliders: [40, 1, 2, 3] };
+  assert.deepEqual(moved.lab.tries, { mem: [first, second, second], cool: [{ q: 8, sliders: [10, 0, 0, 0] }], power: [], board: [], firm: [] });
+  assert.deepEqual(act(moved, "bringTries", { tries: { mem: mine } }).lab.tries, moved.lab.tries, "the same list again adds nothing");
+  assert.deepEqual([moved.lab.parts, moved.state], [world.lab.parts, world.state], "only the list changes");
+  assert.equal(act(world, "bringTries", { tries: { mem: Array(50).fill([4, 40, 1, 2, 3]) } }).lab.tries.mem.length, 10);
+  for (const tries of [undefined, null, "x", { mem: 5 }]) assert.deepEqual(act(world, "bringTries", { tries }).lab.tries, world.lab.tries);
+});
+
 test("improve: whole sliders inside their limits", () => {
   const world = { lab: labWith([], { parts: { mem: { 0: 1 } } }), state: player() };
   for (const sliders of [[9, 0, 0, 0], [101, 0, 0, 0], [10, -1, 0, 0], [10, 0, 0, 101], [10.5, 0, 0, 0], [10, 0, 0], [10, 0, 0, 0, 0], ["10", 0, 0, 0], null]) {

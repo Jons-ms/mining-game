@@ -76,6 +76,14 @@ function normalizeDays(source) {
     Object.fromEntries(DAY_TOTALS.map((key) => [key, roundCoin(amountOf(totals && totals[key]))]).filter(([, value]) => value > 0))]));
 }
 
+const validSliders = (sliders) => Array.isArray(sliders) && sliders.length === 1 + rules.HIDDEN_SLIDERS
+  && sliders.every((value, index) => Number.isInteger(value) && value >= (index ? 0 : rules.TIME_MIN) && value <= rules.SLIDER_MAX);
+
+// The last attempts of a machine, the newest first: [{ q, sliders: [time, a, b, c] }]. Only shown to the player, nothing is counted from them.
+const normalizeTries = (source) => (Array.isArray(source) ? source : [])
+  .filter((item) => item && Number.isInteger(item.q) && item.q >= 0 && item.q <= Q_MAX && validSliders(item.sliders))
+  .slice(0, rules.TRIES_KEPT).map(({ q, sliders }) => ({ q, sliders: sliders.slice() }));
+
 // The four card numbers of the vault, or null until the server has given them out (lab-service.js).
 const normalizeNumbers = (source) => (source && Object.keys(CURRENCIES).every((currency) => typeof source[currency] === "string")
   ? mapOf(Object.keys(CURRENCIES), (currency) => source[currency]) : null);
@@ -95,6 +103,7 @@ function normalizeLab(saved) {
     raw: mapOf(RAW, (item) => count(lab.raw && lab.raw[item])),
     chips: mapOf(CHIP_IDS, (chip) => count(lab.chips && lab.chips[chip])),
     parts: mapOf(MACHINES, parts),
+    tries: mapOf(MACHINES, (id) => normalizeTries(lab.tries && lab.tries[id])),
     field: Object.fromEntries(Object.entries(lab.field || {}).map(([id, card]) => [id, normalizeCard({ ...card, id })])),
     vault: { uah: roundCash(amountOf(lab.vault && lab.vault.uah)), ...mapOf(CHIP_IDS, (chip) => roundCoin(amountOf(lab.vault && lab.vault[chip]))) },
     numbers: normalizeNumbers(lab.numbers),
@@ -340,9 +349,7 @@ const ACTIONS = {
   },
   improve(lab, state, { machine: id, sliders }, { nowMs }) {
     const machine = machineOf(lab, id);
-    const valid = Array.isArray(sliders) && sliders.length === 1 + rules.HIDDEN_SLIDERS
-      && sliders.every((value, index) => Number.isInteger(value) && value >= (index ? 0 : rules.TIME_MIN) && value <= rules.SLIDER_MAX);
-    if (!valid) fail("invalid-argument", "Невірні повзунки.");
+    if (!validSliders(sliders)) fail("invalid-argument", "Невірні повзунки.");
     requireFree(machine);
     if (!lab.parts[id]["0"]) fail("failed-precondition", "Спершу виготов деталь: простої деталі немає на складі.");
     takePart(lab, id, 0);
@@ -357,6 +364,7 @@ const ACTIONS = {
     if (job.kind === "make" || job.kind === "improve") {
       const q = job.kind === "make" ? 0 : rules.successOf(job.sliders, lab.secret[id]);
       addPart(lab, id, q);
+      if (job.kind === "improve") lab.tries[id] = normalizeTries([{ q, sliders: job.sliders }].concat(lab.tries[id]));
       return { kind: job.kind, machine: id, q, ...(job.sliders ? { sliders: job.sliders } : {}) };
     }
     if (job.kind === "melt") {
@@ -468,6 +476,15 @@ const ACTIONS = {
   },
   bookOpened(lab) {
     lab.bookOpened = true;
+  },
+  // The attempts a browser kept on its own device before the server did: { mem: [[q, time, a, b, c], ...], ... }, the newest first.
+  // They are older than everything the server has. What is already there (a list sent twice) is not added again.
+  bringTries(lab, state, { tries }) {
+    MACHINES.forEach((id) => {
+      const known = new Set(lab.tries[id].map((item) => [item.q, ...item.sliders].join()));
+      const brought = (tries && Array.isArray(tries[id]) ? tries[id] : []).filter((item) => Array.isArray(item) && !known.has(item.join()));
+      lab.tries[id] = normalizeTries(lab.tries[id].concat(brought.map(([q, ...sliders]) => ({ q, sliders }))));
+    });
   }
 };
 
@@ -557,6 +574,7 @@ function publicLab(lab) {
     multi: machine(lab.multi),
     servers: lab.servers.map((server) => server && { columns: server.columns, slots: server.slots }),
     raw: lab.raw, chips: lab.chips, parts: lab.parts,
+    tries: mapOf(MACHINES, (id) => lab.tries[id].map(({ q, sliders }) => [q, ...sliders])),
     field: Object.fromEntries(Object.entries(lab.field).map(([id, card]) => [id, publicCard(card)])),
     vault: lab.vault, numbers: lab.numbers, days: lab.days, fund: lab.fund,
     electricity: { meterHour, meterKwMs, autoPay, bills, debt, prepaid },
