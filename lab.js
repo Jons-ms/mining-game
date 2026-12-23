@@ -114,7 +114,7 @@
   const minutes = (ms) => num(ms / N.MINUTE_MS, 1) + " хв";
 
   // ---- Small pieces of HTML. Every value in them is a number, a server id or a text of this file. ----
-  const ICONS = { back: "M15 6l-6 6 6 6", close: "M6 6l12 12M18 6L6 18", yes: "M4 13l5 5L20 6" };
+  const ICONS = { back: "M15 6l-6 6 6 6", next: "M9 6l6 6-6 6", close: "M6 6l12 12M18 6L6 18", yes: "M4 13l5 5L20 6" };
   const icon = (name) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[name]}"></path></svg>`;
   const sprite = (name, k = 1, style = "") => `<i class="lab-sprite" aria-hidden="true" style="${N.spriteStyle(name, k)};${style}"></i>`;
   const row = (label, value, tone = "") => `<div class="lab-row"><span>${label}</span><b class="${tone}">${value}</b></div>`;
@@ -137,7 +137,7 @@
    * (a bill whose time is over is a debt already) and the cards that mine. The server has the last word.
    */
   function live(lab, now) {
-    const { bills, debt: known, meterKwMs, meterHour, autoPay } = lab.electricity;
+    const { bills, debt: known, meterKwMs, meterHour, autoPay, prepaid = 0 } = lab.electricity;
     const rest = (bill) => N.round(bill.amount - (bill.paid || 0), 2);
     const waiting = bills.filter((bill) => bill.status === "unpaid" && rest(bill) > 0);
     const late = waiting.filter((bill) => bill.dueAt <= now);
@@ -149,7 +149,7 @@
     const vault = { ...lab.vault };
     working.forEach(({ card }) => { vault[card.chip] += N.speedPerMs(card.chip, card.speed) * ms; });
     return {
-      vault, debt, due, unpaid: sum(due), owed: N.round(debt + sum(due), 2), autoPay, working,
+      vault, debt, due, unpaid: sum(due), owed: N.round(debt + sum(due), 2), autoPay, prepaid, working,
       dueAt: due.length ? Math.min(...due.map((bill) => bill.dueAt)) : null,
       kw: working.reduce((total, { card }) => total + card.kw, 0),
       meterKwh: (meterKwMs + working.reduce((total, { card }) => total + card.kw, 0) * Math.min(ms, Math.max(0, meterHour + N.HOUR_MS - lab.settledAt))) / N.HOUR_MS
@@ -432,6 +432,121 @@
       + `${button("Поставити на сервер", "madePut")}${button("На склад", "madeStore", { kind: "sec" })}</div></div>`;
   }
 
+  // ---- The light: the display shows how much to pay, the receipts show what for ----
+  const kyivDate = (ms, month) => new Date(ms).toLocaleDateString("uk-UA", { timeZone: "Europe/Kiev", day: month === "long" ? "numeric" : "2-digit", month });
+  const hoursOf = (ms) => `${clock(ms)}–${clock(ms + N.HOUR_MS)}`;
+  const kwh = (value) => num(value, 1) + " кВт·год";
+  const costOf = (value) => Math.floor(value * N.LIGHT_PRICE + 1e-6); // the running hour, in whole hryvnias: never more than there is
+  const restOf = (bill) => N.round(bill.amount - (bill.paid || 0), 2);
+
+  // How long the money lasts at the present consumption; "" while nothing takes light. What has already run up this hour is
+  // taken off first: from the prepaid money, then from the vault.
+  function lastsFor(money, state) {
+    const minutes = state.kw > 0 ? Math.floor(Math.max(0, money) / (state.kw * N.LIGHT_PRICE) * 60) : 0;
+    return minutes > 0 ? `≈ ${minutes >= 60 ? Math.floor(minutes / 60) + " год " : ""}${minutes % 60} хв світла` : "";
+  }
+
+  // Seven-segment digits, like on the switchboard in the picture: [segments of a digit], each drawn on a 12 x 20 grid.
+  const SEGMENTS = { a: "M2 0h8v2h-8z", b: "M10 2h2v7h-2z", c: "M10 11h2v7h-2z", d: "M2 18h8v2h-8z", e: "M0 11h2v7h-2z", f: "M0 2h2v7h-2z", g: "M2 9h8v2h-8z" };
+  const DIGITS = ["abcdef", "bc", "abged", "abgcd", "fgbc", "afgcd", "afgedc", "abc", "abcdefg", "abcdfg"];
+  const segments = (list) => [...list].map((name) => SEGMENTS[name]).join("");
+  function digits(value) {
+    const signs = [...uah(value).slice(0, -2)];
+    // Every sign is a part of a digit wide; a long sum gets smaller digits, so that it always fits.
+    const share = (sign) => (/\d/.test(sign) ? 1 : 0.25);
+    const wide = Math.min(27, Math.floor((286 - signs.length * 5) / signs.reduce((sum, sign) => sum + share(sign), 0)));
+    return `<div class="lab-num" role="img" aria-label="${uah(value)}" style="--w:${wide}px">${signs.map((sign) => (/\d/.test(sign) ? `<svg viewBox="0 0 12 20"><path d="${segments("abcdefg")}" opacity=".13"></path><path d="${segments(DIGITS[sign])}"></path></svg>` : `<i class="${sign === "," ? "dot" : ""}"></i>`)).join("")}<b>₴</b></div>`;
+  }
+
+  // What the switchboard says: { tone, chip, label, sum, left, right, part (of the bar, 0-1), paper, id (of the receipt it opens) }.
+  function display(lab, state, now) {
+    const { bills } = lab.electricity, due = state.due[0];
+    const part = (ms) => Math.min(1, Math.max(0, ms / N.HOUR_MS));
+    const next = Math.floor(now / N.HOUR_MS) * N.HOUR_MS + N.HOUR_MS; // bills follow clock hours
+    if (state.debt > 0) {
+      const late = bills.find((bill) => bill.status === "debt" || (bill.status === "unpaid" && bill.dueAt <= now));
+      return { tone: "debt", chip: "Борг", label: "До сплати", sum: state.owed, paper: `Борг ${uah(state.debt)}${due ? ` + рахунок ${uah(state.unpaid)}` : ""}`, id: late ? late.id : "",
+        ...(due ? { left: "Рахунок стане боргом о " + clock(state.dueAt), right: "ще " + timeLeft(state.dueAt - now), part: part(state.dueAt - now) } : {}) };
+    }
+    if (due) {
+      return { tone: "owes", chip: "Треба сплатити", label: "До сплати", sum: state.owed, left: "Сплатити до " + clock(state.dueAt), right: "ще " + timeLeft(state.dueAt - now), part: part(state.dueAt - now),
+        paper: `${state.due.length > 1 ? count(state.due.length, "рахунок", "рахунки", "рахунків") : "Рахунок " + hoursOf(due.hour)}, ${kwh(state.due.reduce((sum, bill) => sum + bill.kwh, 0))}`, id: due.id };
+    }
+    const taking = state.kw > 0 || state.meterKwh > 0, last = bills[bills.length - 1];
+    if (!bills.length && !taking) return { tone: "zero", chip: "Рахунків ще немає", label: "Світло лабораторії", sum: 0, text: "Рахунки почнуть приходити щогодини, коли на сервері запрацює перша карта." };
+    return { tone: "ok", chip: "Усе сплачено", label: "Набігло за цю годину", sum: costOf(state.meterKwh),
+      ...(taking ? { left: "Рахунок прийде о " + clock(next), right: "ще " + timeLeft(next - now), part: part(N.HOUR_MS - (next - now)) } : { text: "Поле зараз не бере світла." }),
+      ...(state.meterKwh > 0 ? { paper: "Ця година, " + kwh(state.meterKwh), id: "now" } : last ? { paper: `Останній чек, ${kyivDate(last.hour, "2-digit")}, ${hoursOf(last.hour)}`, id: last.id } : {}) };
+  }
+
+  const slot = (tone = "") => `<div class="lab-slit ${tone}" aria-hidden="true"></div>`;
+  const line = (name, value) => `<div class="line"><span>${name}</span><b>${value}</b></div>`;
+  // A receipt out of the slit. `key`: another receipt is a new sheet, so it comes out again.
+  const receipt = (key, tone, { title, date, lines, name, sum, note = "", stamp }) => `<div class="lab-paper ${tone}">${slot()}<div class="window"><article data-key="${key}"><h3>${title}</h3><p>${date}</p>`
+    + `${lines.map((group) => `<hr>${group.join("")}`).join("")}<hr><div class="line sum"><span>${name}</span><b>${sum}</b></div><p class="note">${note}</p>${stamp ? `<em class="${stamp[1]}">${stamp[0]}</em>` : ""}</article></div></div>`;
+  const STAMPS = { paid: ["Сплачено", "paid"], debt: ["Борг", "debt"], part: ["Частина", "part"] };
+
+  // The receipts the player can turn over: the bills from the oldest, then the hour that is still counted.
+  function rollOf(lab, state, now) {
+    const bills = lab.electricity.bills.map((bill) => ({ ...bill, status: bill.status === "unpaid" && bill.dueAt <= now ? "debt" : bill.status }));
+    return state.meterKwh > 0 ? bills.concat({ id: "now", hour: lab.electricity.meterHour, kwh: state.meterKwh, status: "now" }) : bills;
+  }
+  function billReceipt(bill, now) {
+    const paper = { title: "Рахунок за світло", date: `${kyivDate(bill.hour, "long")}, ${hoursOf(bill.hour)}`, lines: [[line("Спожито", kwh(bill.kwh)), line("Тариф", `${N.LIGHT_PRICE} ₴ за кВт·год`)]] };
+    if (bill.status === "now") {
+      const next = bill.hour + N.HOUR_MS;
+      return receipt("now", "feed", { ...paper, title: "Ця година ще триває", name: "Набігло", sum: uah(costOf(bill.kwh)), note: next > now ? `Рахунок о ${clock(next)}, ще ${timeLeft(next - now)}` : "Рахунок уже друкується" });
+    }
+    if (bill.status === "paid") return receipt(bill.id, "feed", { ...paper, name: "Сума", sum: uah(bill.amount), stamp: STAMPS.paid });
+    if (bill.paid > 0) paper.lines.push([line("Сума", uah(bill.amount)), line("Уже сплачено", uah(bill.paid))]);
+    return receipt(bill.id, "feed", { ...paper, name: "До сплати", sum: uah(restOf(bill)), ...(bill.status === "debt" ? { note: "Перейшов у борг", stamp: STAMPS.debt } : { note: "Сплатити до " + clock(bill.dueAt) }) });
+  }
+
+  // The bars over the receipts: a press takes out that receipt. The days stand under their bars when there is room.
+  function rollBars(roll, chosen) {
+    const most = Math.max(...roll.map((bill) => bill.kwh)), days = [];
+    roll.forEach((bill) => {
+      const day = kyivDate(bill.hour, "2-digit");
+      if (!days.length || days[days.length - 1].day !== day) days.push({ day, bars: [] });
+      days[days.length - 1].bars.push(`<button type="button" class="${bill.status}" data-do="receipt" data-arg="${bill.id}" aria-pressed="${bill === chosen}" aria-label="${day}, ${hoursOf(bill.hour)}: ${kwh(bill.kwh)}"><i style="--h:${(bill.kwh / most).toFixed(3)}"></i></button>`);
+    });
+    return `<div class="lab-roll" role="group" aria-label="Чеки: вищий стовпчик — більше світла">${days.map(({ day, bars }) => `<div style="flex-grow:${bars.length};max-width:${bars.length * 24}px"><div>${bars.join("")}</div><span>${bars.length > 2 ? day : ""}</span></div>`).join("")}</div>`;
+  }
+
+  // Who takes the light now: every server with its cards.
+  function consumers(lab, state) {
+    const all = placed(lab);
+    return lab.servers.map((server, s) => {
+      const cards = all.filter((item) => item.server === s).map(({ card }) => card);
+      if (!cards.length) return "";
+      const kwOf = (card) => (card.worn || state.debt > 0 ? 0 : card.kw);
+      return `<div class="lab-load"><h4><span>${THINGS[SERVERS[s]][0]}</span><b>${num(cards.reduce((sum, card) => sum + kwOf(card), 0), 1)} кВт</b></h4><div class="lab-cells">${cards.map((card) => `<div class="${kwOf(card) ? "" : "off"}" style="--c:${COINS[card.chip][1]}"><span>${CHIP_NAMES[card.chip]} · ${num(card.rating, 1)} %</span><small>${card.worn ? "на ремонт" : state.debt > 0 ? "стоїть" : num(card.kw, 1) + " кВт"}</small></div>`).join("")}</div></div>`;
+    }).join("");
+  }
+
+  // The money that has just been paid, printed. Without `parts` (a server older than this file) only the sum is known.
+  function paidReceipt({ amount, parts = [], owed = 0, prepaid = 0, before = 0, at, kind, freed }) {
+    const covered = kind === "pay" ? amount : N.round(parts.reduce((sum, part) => sum + part.amount, 0), 2), ahead = N.round(amount - covered, 2);
+    const lines = parts.map((part) => line(`${part.debt ? "Борг" : "Рахунок"} ${hoursOf(part.hour)}`, uah(part.amount)));
+    if (!lines.length && covered > 0) lines.push(line("За світло", uah(covered)));
+    if (kind === "prepay" && ahead > 0) lines.push(line("Наперед", uah(ahead)));
+    const rows = [];
+    if (kind === "prepay") rows.push(line("Передоплата тепер", uah(prepaid)));
+    if (covered > 0) rows.push(line(`У Фонд, ${num(N.FUND_RATE * 100)} % оплати`, uah(N.round(covered * N.FUND_RATE, 2))));
+    return main(receipt("paid-" + at, "print", { title: covered > 0 ? "Оплата світла" : "Передоплата", date: `${kyivDate(at, "long")}, ${clock(at)}`, lines: [lines, rows].filter((group) => group.length),
+      name: covered > 0 ? "Сплачено" : "Внесено", sum: uah(amount), note: owed > 0 ? "Лишилось " + uah(owed) : "", stamp: before > 0 && owed > 0 ? STAMPS.part : covered > 0 ? STAMPS.paid : ["Внесено", "paid"] }),
+    freed ? '<p class="lab-freed">Борг погашено, поле знову працює</p>' : "", button("Готово", "receiptTaken", { kind: "ok" }));
+  }
+
+  // From the ordinary bank into the vault: the same form in the vault and at the switchboard (`missing`: for the bills).
+  function topUpView({ lab, ui, now, player, wait }, missing = 0) {
+    const day = kyivDay.format(new Date(now)), used = lab.topUp.day === day ? lab.topUp.uah : 0;
+    const amount = typed(ui.amount), known = amount > 0 && amount <= player.cash;
+    const { fee, receive } = N.topUpPrice(known ? amount : 0, used);
+    return { title: "Поповнити ₴", sub: "Зі звичайного банку у Сховище", back: true, body: main(row("У звичайному банку", uah(player.cash)), missing > 0 ? row("Для оплати бракує", uah(missing), "money") : "", amountField("Сума, ₴", ui.amount),
+      row("Сьогодні без комісії", "ще " + uah(Math.max(0, N.TOP_UP_FREE - used))), row("Комісія", uah(fee)), row("Надійде у Сховище", uah(receive), "get"), button("Поповнити", "topUp", { off: !known, wait })) };
+  }
+
   const PANELS = {
     machine(c) {
       const { lab, ui, wait } = c;
@@ -559,15 +674,9 @@
     },
 
     vault(c) {
-      const { lab, ui, now, player, wait } = c;
+      const { lab, ui, now, wait } = c;
       const { vault, debt } = live(lab, now);
-      if (ui.step === "topUp") {
-        const day = kyivDay.format(new Date(now)), used = lab.topUp.day === day ? lab.topUp.uah : 0;
-        const amount = typed(ui.amount), known = amount > 0 && amount <= player.cash;
-        const { fee, receive } = N.topUpPrice(known ? amount : 0, used);
-        return { title: "Поповнити ₴", sub: "Зі звичайного банку у Сховище", back: true, body: main(row("У звичайному банку", uah(player.cash)), amountField("Сума, ₴", ui.amount),
-          row("Сьогодні без комісії", "ще " + uah(Math.max(0, N.TOP_UP_FREE - used))), row("Комісія", uah(fee)), row("Надійде у Сховище", uah(receive), "get"), button("Поповнити", "topUp", { off: !known, wait })) };
-      }
+      if (ui.step === "topUp") return topUpView(c);
       if (ui.step === "withdraw") {
         const { currency } = ui, have = vault[currency], name = currency === "uah" ? "₴" : CHIP_NAMES[currency];
         const chooser = `<div class="lab-tabs" role="group" aria-label="Валюта">${["uah"].concat(CHIP_IDS).map((id) => `<button type="button" data-do="currency" data-arg="${id}" aria-pressed="${id === currency}">${id === "uah" ? "₴" : CHIP_NAMES[id]}</button>`).join("")}</div>`;
@@ -647,26 +756,57 @@
     fund: ({ lab }) => ({ sub: "Для майбутніх власних монет", body: main(row("У фонді", uah(lab.fund), "money"), text(`Сюди йде ${num(N.FUND_RATE * 100)} % кожної оплати за світло лабораторії. Поки що фонд лише накопичується, зняти гроші не можна.`)) }),
 
     meter(c) {
-      const { lab, now, wait } = c;
-      const state = live(lab, now);
-      const view = { sub: "Світло лабораторії" };
-      const auto = `<button type="button" class="lab-row link" role="switch" aria-checked="${state.autoPay}" data-do="autoPay"${wait ? " disabled" : ""}><span>Автооплата зі Сховища</span><b class="lab-switch">${state.autoPay ? "увімкнена" : "вимкнена"}<i></i></b></button>`;
-      if (state.debt > 0) {
-        // Until the player types a sum, everything that can be paid is offered: the debt first, then the bills.
-        const most = Math.min(state.owed, state.vault.uah), amount = c.ui.typed ? typed(c.ui.amount) : most;
+      const { lab, ui, now, wait } = c;
+      const state = live(lab, now), { owed, prepaid } = state, have = state.vault.uah, running = state.meterKwh * N.LIGHT_PRICE;
+      const missing = N.round(owed - have, 2);
+      if (ui.paid) return { sub: "Оплата пройшла", body: paidReceipt(ui.paid) };
+      if (ui.step === "topUp") return topUpView(c, missing);
+      const short = missing > 0 ? text(`У Сховищі ${uah(have)}, бракує ${uah(missing)}.`, "hot") + button("Поповнити Сховище", "step", { arg: "topUp", kind: "sec" }) : "";
+      if (ui.step === "pay" && owed > 0) {
+        // Until the player types a sum, everything that can be paid is offered.
+        const most = Math.min(owed, have), amount = ui.typed ? typed(ui.amount) : most;
         const known = amount >= 0.01 && amount <= most;
-        return { ...view, body: main(row("Борг", uah(state.debt), "bad"), state.due.length ? row("Рахунок, сплатити до " + clock(state.dueAt), uah(state.unpaid), "money") : "",
-          warn(`Поле стоїть, доки борг не сплачено повністю. Майстерня працює. За перекази зі Сховища — комісія ${num(N.DEBT_FEE_RATE * 100)} %.`), row("₴ у Сховищі", uah(state.vault.uah)),
-          most >= 0.01 ? amountField("Сума оплати, ₴", c.ui.typed ? c.ui.amount : num(most, 2)) + button("Сплатити", "pay", { off: !known, wait }) : "",
-          state.vault.uah < state.debt ? button("Поповнити Сховище", "fill", { kind: most >= 0.01 ? "sec" : "" }) : "", auto) };
+        return { title: "Сплатити за світло", sub: "Усе одразу або частину", back: true, body: main(row("Треба сплатити", uah(owed), "money"), row("₴ у Сховищі", uah(have)),
+          most >= 0.01 ? amountField("Сума оплати, ₴", ui.typed ? ui.amount : num(most, 2)) + row("Лишиться сплатити", uah(N.round(owed - (known ? amount : 0), 2)), known && amount >= owed ? "get" : "")
+            + button(known ? "Сплатити " + uah(amount) : "Сплатити", "pay", { off: !known, wait }) : "", short) };
       }
-      if (state.due.length) {
-        const kwh = state.due.reduce((total, bill) => total + bill.kwh, 0), sum = state.unpaid;
-        return { ...view, body: main(row(state.due.length > 1 ? "Рахунки, " + state.due.length : "Рахунок за годину", uah(sum), "money"), row("Спожито", `${num(kwh, 1)} кВт·год × ${N.LIGHT_PRICE} ₴`), row("Сплатити до", clock(state.dueAt)), auto,
-          state.vault.uah < sum ? text(`У Сховищі ${uah(state.vault.uah)}, бракує ${uah(sum - state.vault.uah)}.`) + button("Поповнити Сховище", "fill") : button("Сплатити " + uah(sum), "payAll", { wait })) };
+      if (ui.step === "prepay") {
+        const amount = typed(ui.amount), known = amount >= 0.01 && amount <= have;
+        const after = N.round(prepaid + Math.max(0, (known ? amount : 0) - owed), 2);
+        return { title: "Внести передоплату", sub: "Зі Сховища, наперед за світло", back: true, body: main(row("₴ у Сховищі", uah(have)), amountField("Сума, ₴", ui.amount), owed > 0 ? row(state.debt > 0 ? "Спершу погасить борг і рахунки" : "Спершу закриє рахунок", uah(owed), "money") : "",
+          row("Передоплата стане", uah(after), "get"), row("Вистачить", lastsFor(after - running, state) || "—"), text("Рахунки самі спишуться з передоплати. Повернути її у Сховище не можна."),
+          button(known ? "Внести " + uah(amount) : "Внести", "prepay", { off: !known, wait })) };
       }
-      if (!lab.electricity.bills.length && !state.meterKwh) return { ...view, body: main(row("Рахунків ще немає", "0 ₴"), auto, text("Рахунки почнуть приходити щогодини, коли на сервері запрацює перша карта.")) };
-      return { ...view, body: main(row("Неоплачених рахунків", "немає", "good"), row("Карти споживають зараз", num(state.kw, 1) + " кВт"), row("За цю годину", `${num(state.meterKwh, 2)} кВт·год · ${uah(N.round(state.meterKwh * N.LIGHT_PRICE, 2))}`), auto) };
+
+      const view = { sub: "Світло лабораторії", tabs: [["bill", "Рахунок"], ["use", "Споживання"], ["log", "Чеки"]] };
+      if (ui.tab === "use") {
+        const day = kyivDay.format(new Date(now));
+        const today = lab.electricity.bills.reduce((sum, bill) => sum + (kyivDay.format(new Date(bill.hour)) === day ? bill.kwh : 0), 0) + state.meterKwh;
+        return { ...view, body: main(`<div class="lab-cells two"><div><span>Зараз</span><b>${num(state.kw, 1)} <u>кВт</u></b><span>${uah(N.round(state.kw * N.LIGHT_PRICE, 2))} за годину</span></div><div><span>Сьогодні</span><b>${num(today, 1)} <u>кВт·год</u></b><span>${uah(costOf(today))}</span></div></div>`,
+          "<h3>Хто споживає</h3>", consumers(lab, state) || none("На серверах ще немає карт.")) };
+      }
+      if (ui.tab === "log") {
+        const roll = rollOf(lab, state, now);
+        if (!roll.length) return { ...view, body: main(none("Чеків ще немає. Тут з’являться 24 останні.")) };
+        // The chosen receipt; at first the one to pay, then the newest.
+        const chosen = roll.find((bill) => bill.id === ui.bill) || roll.find((bill) => bill.status === "debt" || bill.status === "unpaid") || roll[roll.length - 1];
+        const i = roll.indexOf(chosen);
+        const turn = (to, name, side) => `<button type="button" class="turn" data-do="receipt" data-arg="${roll[to] ? roll[to].id : ""}" aria-label="${name}"${roll[to] ? "" : " disabled"}>${icon(side)}</button>`;
+        return { ...view, body: main(rollBars(roll, chosen), `<div class="lab-turn">${turn(i - 1, "Попередній чек", "back")}${billReceipt(chosen, now)}${turn(i + 1, "Наступний чек", "next")}</div>`, `<p class="lab-text page">Чек ${i + 1} з ${roll.length}</p>`) };
+      }
+
+      const show = display(lab, state, now);
+      const lcd = `<div class="lab-lcd ${show.tone}"><div class="top"><span>${show.label}</span><b>${show.chip}</b></div>${digits(show.sum)}${show.text ? `<p>${show.text}</p>` : ""}`
+        + `${show.left ? `<div class="bar" aria-hidden="true">${Array.from({ length: 12 }, (_, i) => `<i class="${i < Math.ceil(show.part * 12) ? "on" : ""}"></i>`).join("")}</div><div class="ends"><span>${show.left}</span><b>${show.right}</b></div>` : ""}</div>`
+        + (show.paper ? `${slot("full")}<button type="button" class="lab-tongue" data-do="receipt" data-arg="${show.id}"><span>${show.paper}</span>${icon("next")}</button>` : "");
+      const purse = (name, value, note, tone, label, step, off) => `<div><span>${name}</span><b>${value}</b><small class="${tone}">${note}</small>${button(label, "step", { arg: step, kind: "sec low", off })}</div>`;
+      const hint = state.autoPay ? "Рахунок сам спишеться з передоплати, а далі зі Сховища. Чого не вистачить, стане боргом."
+        : prepaid > 0 ? "Рахунок спишеться з передоплати. Якщо її не вистачить, решта одразу стане боргом, і поле зупиниться." : "Рахунок треба сплатити до наступного, інакше він стане боргом, і поле зупиниться.";
+      return { ...view, body: main(`<div>${lcd}</div>`,
+        state.debt > 0 ? warn(`Поле стоїть, доки не сплатиш увесь борг. Перекази зі Сховища — з комісією ${num(N.DEBT_FEE_RATE * 100)} %.`, "bad") : "",
+        owed > 0 ? button(missing > 0 ? "Сплатити" : "Сплатити " + uah(owed), "step", { arg: "pay" }) : "",
+        `<div class="lab-purses">${purse("Передоплата", uah(prepaid), prepaid > 0 ? lastsFor(prepaid - running, state) : "не внесено", "", "Внести", "prepay", have < 0.01)}${purse("₴ у Сховищі", uah(have), missing > 0 ? "бракує " + uah(missing) : lastsFor(have - owed - Math.max(0, running - prepaid), state), missing > 0 ? "bad" : "", "Поповнити", "topUp")}</div>`,
+        `<button type="button" class="lab-auto" role="switch" aria-checked="${state.autoPay}" data-do="autoPay"${wait ? " disabled" : ""}><span><b>Автооплата зі Сховища</b><small>${hint}</small></span><b class="lab-switch"><i></i></b></button>`) };
     }
   };
   const kindOf = (id) => (id.startsWith("soon") ? "soon" : MACHINES.includes(id) ? "machine" : SERVERS.includes(id) ? "server" : id);
@@ -678,7 +818,7 @@
     const view = { title: THINGS[id][0], sub: "", ...(make ? make(c) : { body: "" }) };
     const back = view.back ? `<button type="button" data-do="back" aria-label="Назад">${icon("back")}</button>` : "";
     return `<div class="lab-head">${back}<div><h2>${view.title}</h2><p>${view.sub}</p></div><button type="button" data-do="shut" aria-label="Закрити">${icon("close")}</button></div>`
-      + `<div class="lab-body" data-key="${id}-${c.ui.tab}-${c.ui.step || ""}${c.ui.result ? "-result" : ""}">${view.tabs ? tabsOf(c.ui, view.tabs) : ""}${view.body}</div>${view.foot ? `<div class="lab-foot">${view.foot}</div>` : ""}`;
+      + `<div class="lab-body" data-key="${id}-${c.ui.tab}-${c.ui.step || ""}${c.ui.result ? "-result" : ""}${c.ui.paid ? "-paid" : ""}">${view.tabs ? tabsOf(c.ui, view.tabs) : ""}${view.body}</div>${view.foot ? `<div class="lab-foot">${view.foot}</div>` : ""}`;
   }
 
   // ---- The night outside ----
@@ -773,7 +913,7 @@
     // A card that already stands on a server (put there on another device) is no longer in the storage.
     const context = () => ({ lab, ui, cards: cards && cards.filter((card) => !lab.field[card.id]), wait, now: host.serverNow(), player: host.player(), accounts: host.accounts(), tries: triesOf });
     // What is open. Between two panels only the filter, the sliders and the parts on the table are kept.
-    const freshUi = ({ filter = "all", sliders = {}, table = {} } = {}) => ({ floor: 4, ride: null, sel: null, tab: "", step: null, result: null, pick: null, slot: null, view: null, hand: null, currency: "uah", amount: "", typed: false, all: false, tried: null, filter, sliders, table });
+    const freshUi = ({ filter = "all", sliders = {}, table = {} } = {}) => ({ floor: 4, ride: null, sel: null, tab: "", step: null, result: null, pick: null, slot: null, view: null, hand: null, bill: null, paid: null, currency: "uah", amount: "", typed: false, all: false, tried: null, filter, sliders, table });
 
     // The last attempts of every machine live on this device only: [[q, time, a, b, c], ...], the newest first.
     const triesKey = () => "crypLabTries:" + host.uid;
@@ -851,10 +991,10 @@
       place(animated);
     }
 
-    // The storage keeps the height of its tallest tab (parts shown whole), so switching tabs or filters
+    // The storage and the switchboard keep the height of their tallest tab (parts shown whole), so switching tabs or filters
     // never moves the panel and the scene above it.
     function steady(c) {
-      const tabs = c.ui.sel === "store" && !c.ui.step ? ["raw", "parts", "cards"] : [];
+      const tabs = c.ui.step || c.ui.paid ? [] : { store: ["raw", "parts", "cards"], meter: ["bill", "use", "log"] }[c.ui.sel] || [];
       let tallest = 0;
       if (tabs.length) {
         const ghost = el.panel.cloneNode(false);
@@ -979,7 +1119,7 @@
     // ---- Moving about ----
     function go(id, more = {}) {
       const opened = !ui.sel;
-      ui = { ...freshUi(ui), floor: THINGS[id][2], sel: id, tab: id === "store" ? "raw" : id === "multi" ? "repair" : "make", ...more };
+      ui = { ...freshUi(ui), floor: THINGS[id][2], sel: id, tab: id === "store" ? "raw" : id === "multi" ? "repair" : id === "meter" ? "bill" : "make", ...more };
       render(true, opened);
       needCards();
     }
@@ -1025,10 +1165,10 @@
       goto: (id) => go(id),
       back: () => set(ui.step === "card" && ui.hand ? { step: null, view: null } : { step: null, view: null, slot: null, hand: null }),
       bank: () => leave(host.toBank),
-      tab: (tab) => set({ tab, step: null }),
+      tab: (tab) => set({ tab, step: null, bill: null }),
       filter: (filter) => set({ filter }),
       floor: (floor) => { if (ui.sel) shut(); else { ui = { ...ui, floor: Number(floor) }; render(true); } },
-      step: (step) => set({ step }),
+      step: (step) => set({ step, amount: "", typed: false }),
       make: () => start("make", { machine: ui.sel }),
       improve: () => start("improve", { machine: ui.sel, sliders: slidersOf(ui, triesOf(ui.sel)) }),
       take,
@@ -1054,12 +1194,13 @@
       buyColumn: (server) => act("buyColumn", { server: Number(server) }),
       vault: (step) => set({ step, amount: "", all: false }),
       currency: (currency) => set({ currency, amount: "", all: false }),
-      all: () => { if (document.activeElement) document.activeElement.blur(); set(ui.step === "topUp" ? { amount: num(host.player().cash, 2) } : { all: true, typed: false }); },
+      all: () => { if (document.activeElement) document.activeElement.blur(); set(ui.step === "topUp" ? { amount: num(host.player().cash, 2) } : ui.step === "prepay" ? { amount: num(lab.vault.uah, 2) } : { all: true, typed: false }); },
       topUp: () => pay("topUp", { amount: typed(ui.amount) }, ({ receive }) => `У Сховище надійшло ${uah(receive)}.`),
       withdraw: () => pay("withdraw", { currency: ui.currency, ...(ui.all ? { all: true } : { amount: typed(ui.amount) }) }, ({ currency, receive }) => `У банк надійшло ${moneyOf(currency, receive)}.`),
-      payAll: () => pay("pay", { all: true }, ({ amount }) => `Сплачено ${uah(amount)}.`),
-      pay: () => pay("pay", ui.typed ? { amount: typed(ui.amount) } : { all: true }, ({ amount }) => `Сплачено ${uah(amount)}.`),
-      fill: () => go("vault", { step: "topUp" }),
+      pay: () => payLight("pay", ui.typed ? { amount: typed(ui.amount) } : { all: true }),
+      prepay: () => payLight("prepay", { amount: typed(ui.amount) }),
+      receipt: (id) => set({ tab: "log", bill: id }),
+      receiptTaken: () => set({ paid: null, tab: "bill" }),
       autoPay: () => act("autoPay", { on: !lab.electricity.autoPay }),
       upgrade: () => act("upgrade", { machine: ui.sel }),
       again: (index) => set({ tried: Number(index), sliders: { ...ui.sliders, [ui.sel]: triesOf(ui.sel)[index].slice(1) } }),
@@ -1082,6 +1223,17 @@
       if (!data) return;
       toast(data.result ? message(data.result) : "Готово.");
       set({ step: null, amount: "", typed: false, all: false });
+    }
+
+    // A payment at the switchboard is printed as a receipt. After a lost answer nobody knows the sum, so it is only said.
+    async function payLight(kind, payload) {
+      const before = live(lab, host.serverNow());
+      const data = await send(kind, payload);
+      if (!data) return;
+      const done = { step: null, tab: "bill", amount: "", typed: false, all: false };
+      if (!data.result) { toast("Готово."); set(done); return; }
+      const after = live(lab, host.serverNow());
+      set({ ...done, paid: { owed: after.owed, ...data.result, kind, before: before.owed, at: host.serverNow(), freed: before.debt > 0 && after.debt <= 0 } });
     }
 
     async function assemble() {

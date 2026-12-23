@@ -36,7 +36,7 @@
   field: { [cardId]: Card },           // cards that stand on a server
   vault: { uah, cryp, blue, bitc },
   fund,
-  electricity: { meterHour, meterKwMs, autoPay: false, bills: [], debt: 0 },
+  electricity: { meterHour, meterKwMs, autoPay: false, bills: [], debt: 0, prepaid: 0 },
   dRate,                               // Bitc per hour this lab has in D right now
   topUp: { day, uah },                 // ₴ topped up today (Kyiv day)
   bookOpened: false,
@@ -106,8 +106,8 @@ Card = { id, chip, parts: [q mem, cool, power, board, firm], limitMs, workedMs, 
 - Година закрилась → рахунок `кВт·год × 10`. Нуль — без рахунку. Зберігаємо останні 24, але неоплачені не викидаємо.
 - **Строк:** рахунок, що з'явився, коли гравець був у грі, — ще година. Рахунок, що з'явився за його відсутності, — до найближчої межі години після `nowMs`. Під час відсутності такий рахунок боргом не стає.
 - Рахунок, виставлений до виходу й не сплачений, стає боргом у свій строк, і з цієї миті поле стоїть.
-- Автооплата: у мить виставлення взяти з `vault.uah` скільки є, решта одразу борг.
-- Кожна оплата додає `roundCash(сума × 0,3)` у `fund`. Спершу гаситься борг, потім рахунки від найстарішого.
+- У мить виставлення рахунок бере гроші з `prepaid`, далі, якщо ввімкнена автооплата, з `vault.uah`. Чого не вистачило, одразу борг. Якщо `prepaid` порожній і автооплата вимкнена, рахунок чекає свій строк.
+- Кожна оплата рахунку чи боргу додає `roundCash(сума × 0,3)` у `fund`; внесок у `prepaid` — ні, доки з нього не спишеться рахунок. Спершу гаситься борг, потім рахунки від найстарішого.
 - Не використовуй електрику ферми (`players.electricity`): це окрема система.
 
 ## 5. Функція `labAction`
@@ -133,7 +133,8 @@ Card = { id, chip, parts: [q mem, cool, power, board, firm], limitMs, workedMs, 
 | `melt` | `{ part, q }` | мультистанок вільний, деталь є |
 | `topUp` | `{ amount }` | мінімум 0,01, до 2 знаків. Комісія 5 % з перевищення понад 100 000 ₴ за день, віднімається із суми. Рахунок частини — як у `transfers.price` |
 | `withdraw` | `{ currency, amount }` або `{ currency, all: true }` | є `bankAccounts/{uid}_{currency}`. Під час боргу 25 % зникає |
-| `pay` | `{ amount }` або `{ all: true }` | ₴ зі Сховища, не більше за борг і рахунки |
+| `pay` | `{ amount }` або `{ all: true }` | ₴ зі Сховища, не більше за борг і рахунки. `result` — для надрукованого чека: `{ amount, parts: [{ hour, amount, debt }], owed, prepaid }` |
+| `prepay` | `{ amount }` | ₴ зі Сховища, мінімум 0,01, до 2 знаків. Спершу борг, потім рахунки, решта в `prepaid`. `result` — як у `pay` |
 | `autoPay` | `{ on }` | |
 | `bookOpened` | | |
 

@@ -261,13 +261,95 @@ test('the vault: the fee of a top-up, the missing bank card, the fee during a de
   assert.match(words(vault({ step: 'withdraw', amount: '100,5' }, debt)), /Комісія 25 % · 25,13 ₴ Надійде у твій банк 75,37 ₴/);
 });
 
-test('the meter: no bills, a bill, too little in the vault', () => {
-  const meter = (change, cards = []) => words(lab.panel(context(publicLab(change, cards), { sel: 'meter' })));
-  assert.match(meter(), /Рахунків ще немає 0 ₴ Автооплата зі Сховища вимкнена Рахунки почнуть приходити щогодини, коли на сервері запрацює перша карта/);
-  const bill = { id: '1', hour: NOW - H, kwh: 124, amount: 1240, paid: 0, dueAt: NOW + H, status: 'unpaid' };
-  assert.match(meter((value) => { value.electricity.bills = [bill]; value.vault.uah = 5000; }), /Рахунок за годину 1\s240 ₴ Спожито 124 кВт·год × 10 ₴ Сплатити до 15:00 .*Сплатити 1\s240 ₴$/);
-  assert.match(meter((value) => { value.electricity.bills = [bill]; value.vault.uah = 240; }), /бракує 1\s000 ₴\. Поповнити Сховище$/);
-  assert.match(meter((value) => { value.electricity.bills = [{ ...bill, paid: 1240, status: 'paid' }]; }, [card('a')]), /Неоплачених рахунків немає Карти споживають зараз 30 кВт/);
+// The switchboard: `change` the stored laboratory, `ui`, the cards on the first server; HTML, and the sum on its display.
+const meterOf = (change, ui = {}, onServer = [], more = {}) => lab.panel(context(publicLab(change, onServer), { sel: 'meter', tab: 'bill', ...ui }, more));
+const shown = (html) => html.match(/class="lab-num" role="img" aria-label="([^"]+)"/)[1].replace(/\s/g, ' ');
+const lightBill = { id: '1', hour: NOW - H, kwh: 124, amount: 1240, paid: 0, dueAt: NOW + H, status: 'unpaid' };
+
+test('the switchboard: no bills, a bill, too little in the vault, everything paid', () => {
+  const empty = meterOf();
+  assert.equal(shown(empty), '0 ₴');
+  assert.match(words(empty), /Рахунків ще немає ₴ Рахунки почнуть приходити щогодини, коли на сервері запрацює перша карта\. Передоплата 0 ₴ не внесено Внести/);
+  assert.match(empty, /data-arg="prepay"[^>]* disabled/, 'nothing in the vault to prepay with');
+
+  const one = (uah) => meterOf((value) => { value.electricity.bills = [lightBill]; value.vault.uah = uah; });
+  assert.equal(shown(one(5000)), '1 240 ₴');
+  assert.match(words(one(5000)), /До сплати Треба сплатити ₴ Сплатити до 15:00 ще 60 хв Рахунок 13:00–14:00, 124 кВт·год Сплатити 1\s240 ₴ Передоплата/);
+  assert.match(words(one(240)), /124 кВт·год Сплатити Передоплата .*₴ у Сховищі 240 ₴ бракує 1\s000 ₴ Поповнити/);
+
+  const paid = (value) => { value.electricity.bills = [{ ...lightBill, paid: 1240, status: 'paid' }]; };
+  assert.match(words(meterOf(paid)), /Усе сплачено ₴ Поле зараз не бере світла\. Останній чек, 22\.12, 13:00–14:00/);
+  const running = meterOf(paid, {}, [card('a')], { now: NOW + H / 2 });
+  assert.equal(shown(running), '150 ₴');
+  assert.match(words(running), /Набігло за цю годину Усе сплачено ₴ Рахунок прийде о 15:00 ще 30 хв Ця година, 15 кВт·год/);
+  assert.match(words(meterOf(undefined, {}, [card('a')])), /Рахунок прийде о 15:00 ще 60 хв Передоплата/, 'a card that has just started');
+});
+
+test('the display: every digit is drawn, a long sum gets narrower ones', () => {
+  const sum = (amount) => meterOf((value) => { value.electricity.bills = [{ ...lightBill, amount }]; });
+  const drawn = (html) => html.match(/class="lab-num".*?<b>₴<\/b>/)[0];
+  for (const [amount, digits] of [[7, 1], [1240, 4], [1234567890, 10], [6160.45, 6]]) {
+    const html = drawn(sum(amount));
+    assert.equal((html.match(/<svg/g) || []).length, digits, amount);
+    assert.doesNotMatch(html, /undefined|NaN/);
+  }
+  const width = (html) => Number(html.match(/--w:(\d+)px/)[1]);
+  assert.equal(width(sum(1240)), 27);
+  assert.ok(width(sum(1234567890)) < 27);
+});
+
+test('the switchboard: who takes the light, and what a day has cost', () => {
+  const html = words(meterOf((value) => { value.electricity.bills = [lightBill, { ...lightBill, id: '0', hour: NOW - 24 * H }]; }, { tab: 'use' }, [card('a'), card('b', { worn: true })]));
+  assert.match(html, /Зараз 30 кВт 300 ₴ за годину Сьогодні 124 кВт·год 1\s240 ₴ Хто споживає Сервер 1 30 кВт CRYP · 20 % 30 кВт CRYP · 20 % на ремонт$/);
+  assert.match(words(meterOf(undefined, { tab: 'use' })), /На серверах ще немає карт\.$/);
+  assert.match(words(meterOf((value) => { value.electricity.debt = 50; }, { tab: 'use' }, [card('a')])), /Зараз 0 кВт .*CRYP · 20 % стоїть$/);
+});
+
+test('the receipts: first the one to pay, then any other; the running hour is the last', () => {
+  const bills = (value) => { value.electricity.bills = [{ ...lightBill, id: '0', hour: NOW - 2 * H, kwh: 62, amount: 620, paid: 620, dueAt: NOW, status: 'paid' }, { ...lightBill, paid: 240 }]; };
+  const log = (bill) => meterOf(bills, { tab: 'log', bill }, [card('a')], { now: NOW + H / 2 });
+  assert.match(words(log()), /Рахунок за світло 22 грудня, 13:00–14:00 Спожито 124 кВт·год Тариф 10 ₴ за кВт·год Сума 1\s240 ₴ Уже сплачено 240 ₴ До сплати 1\s000 ₴ Сплатити до 15:00 Чек 2 з 3$/);
+  assert.match(words(log('0')), /22 грудня, 12:00–13:00 Спожито 62 кВт·год .*Сума 620 ₴ Сплачено Чек 1 з 3$/);
+  assert.match(log('0'), /aria-label="Попередній чек" disabled/);
+  assert.match(words(log('now')), /Ця година ще триває 22 грудня, 14:00–15:00 Спожито 15 кВт·год .*Набігло 150 ₴ Рахунок о 15:00, ще 30 хв Чек 3 з 3$/);
+  assert.equal((log().match(/data-do="receipt" data-arg="[^"]+" aria-pressed/g) || []).length, 3, 'a bar for every receipt');
+  assert.match(words(meterOf(undefined, { tab: 'log' })), /Чеків ще немає\. Тут з’являться 24 останні\.$/);
+});
+
+test('paying for the light: all or a part, only from the vault', () => {
+  const pay = (uah, ui = {}) => meterOf((value) => { value.electricity.bills = [lightBill]; value.vault.uah = uah; }, { step: 'pay', ...ui });
+  assert.match(pay(5000), /data-amount="1"[^>]* value="1\s240"/);
+  assert.match(words(pay(5000)), /Треба сплатити 1\s240 ₴ ₴ у Сховищі 5\s000 ₴ Сума оплати, ₴ Усе Лишиться сплатити 0 ₴ Сплатити 1\s240 ₴$/);
+  assert.match(words(pay(240)), /Лишиться сплатити 1\s000 ₴ Сплатити 240 ₴ У Сховищі 240 ₴, бракує 1\s000 ₴\. Поповнити Сховище$/);
+  assert.match(words(pay(0)), /₴ у Сховищі 0 ₴ У Сховищі 0 ₴, бракує 1\s240 ₴\. Поповнити Сховище$/);
+  assert.doesNotMatch(pay(5000, { typed: true, amount: '240,5' }), /data-do="pay"[^>]* disabled/);
+  assert.match(pay(5000, { typed: true, amount: '1240,01' }), /data-do="pay"[^>]* disabled/);
+  assert.match(words(pay(240, { step: 'topUp' })), /Поповнити ₴ .*Для оплати бракує 1\s000 ₴/);
+});
+
+test('prepayment: from the vault, the bills first; how long it lasts', () => {
+  const prepay = (amount, change = () => {}) => meterOf((value) => { value.vault.uah = 5000; change(value); }, { step: 'prepay', amount }, [card('a')]);
+  assert.match(words(prepay('3000')), /Внести передоплату .*Передоплата стане 3\s000 ₴ Вистачить ≈ 10 год 0 хв світла Рахунки самі спишуться з передоплати\. Повернути її у Сховище не можна\. Внести 3\s000 ₴$/);
+  assert.match(words(prepay('3000', (value) => { value.electricity.bills = [lightBill]; })), /Спершу закриє рахунок 1\s240 ₴ Передоплата стане 1\s760 ₴/);
+  assert.match(prepay('5000,01'), /data-do="prepay"[^>]* disabled/);
+  assert.match(prepay(''), /data-do="prepay"[^>]* disabled/);
+
+  const half = { now: NOW + H / 2 }, some = (value) => { value.electricity.prepaid = 1000; value.vault.uah = 700; };
+  // 30 kW cost 300 UAH an hour; 150 UAH have run up already.
+  assert.match(words(meterOf(some, {}, [card('a')], half)), /Передоплата 1\s000 ₴ ≈ 2 год 50 хв світла Внести ₴ у Сховищі 700 ₴ ≈ 2 год 20 хв світла .*Якщо її не вистачить, решта одразу стане боргом/);
+  // A laboratory from a server that knows no prepayment yet.
+  const old = publicLab(); delete old.electricity.prepaid;
+  assert.match(words(lab.panel(context(old, { sel: 'meter', tab: 'bill' }))), /Передоплата 0 ₴ не внесено/);
+});
+
+test('the printed receipt: what has been paid, the Fund, what is left', () => {
+  const printed = (paid) => words(meterOf(undefined, { paid: { at: NOW, ...paid } }));
+  const parts = [{ hour: NOW - H, amount: 1240, debt: true }];
+  assert.match(printed({ kind: 'pay', amount: 1240, parts, owed: 0, before: 1240, freed: true }), /Оплата світла 22 грудня, 14:00 Борг 13:00–14:00 1\s240 ₴ У Фонд, 30 % оплати 372 ₴ Сплачено 1\s240 ₴ Сплачено Борг погашено, поле знову працює Готово$/);
+  assert.match(printed({ kind: 'pay', amount: 500, parts: [{ hour: NOW - H, amount: 500, debt: false }], owed: 740, before: 1240 }), /Рахунок 13:00–14:00 500 ₴ У Фонд, 30 % оплати 150 ₴ Сплачено 500 ₴ Лишилось 740 ₴ Частина Готово$/);
+  assert.match(printed({ kind: 'prepay', amount: 1500, parts, owed: 0, prepaid: 260, before: 1240 }), /Борг 13:00–14:00 1\s240 ₴ Наперед 260 ₴ Передоплата тепер 260 ₴ У Фонд, 30 % оплати 372 ₴ Сплачено 1\s500 ₴/);
+  assert.match(printed({ kind: 'prepay', amount: 500, parts: [], owed: 0, prepaid: 500, before: 0 }), /^Щитова Оплата пройшла Передоплата 22 грудня, 14:00 Наперед 500 ₴ Передоплата тепер 500 ₴ Внесено 500 ₴ Внесено Готово$/);
+  assert.match(printed({ kind: 'pay', amount: 500, owed: 0, before: 500 }), /За світло 500 ₴ У Фонд, 30 % оплати 150 ₴ Сплачено 500 ₴/, 'an answer without parts');
 });
 
 test('worn cards: the note on the entry, the card, the way to the multi-machine', () => {
@@ -301,14 +383,12 @@ test('a debt: the strip, what can be paid, paying in parts', () => {
   const bill = { id: '1', hour: NOW - 2 * H, kwh: 124, amount: 1240, paid: 0, dueAt: NOW - H, status: 'debt' };
   const debt = (uah) => publicLab((stored) => { stored.electricity.bills = [bill]; stored.electricity.debt = 1240; stored.vault.uah = uah; }, [card('a')]);
   assert.match(words(lab.alerts(context(debt(0), {}), true)), /^Борг 1\s240 ₴ Сплатити →$/);
-  const meter = (uah, ui = {}) => lab.panel(context(debt(uah), { sel: 'meter', ...ui }));
-  assert.match(meter(5000), /data-amount="1"[^>]* value="1\s240"/);
-  assert.match(words(meter(5000)), /Борг 1\s240 ₴ Поле стоїть, доки борг не сплачено повністю\. Майстерня працює\. За перекази зі Сховища — комісія 25 %\. ₴ у Сховищі 5\s000 ₴ Сума оплати, ₴ Усе Сплатити Автооплата зі Сховища вимкнена$/);
-  assert.match(meter(300), /value="300"/);
-  assert.match(words(meter(300)), /Сплатити Поповнити Сховище/);
-  assert.match(words(meter(0)), /₴ у Сховищі 0 ₴ Поповнити Сховище Автооплата/);
-  assert.doesNotMatch(meter(5000, { typed: true, amount: '240,5' }), /data-do="pay"[^>]* disabled/);
-  assert.match(meter(5000, { typed: true, amount: '1240,01' }), /data-do="pay"[^>]* disabled/);
+  const meter = (uah, ui = {}) => lab.panel(context(debt(uah), { sel: 'meter', tab: 'bill', ...ui }));
+  assert.equal(shown(meter(5000)), '1 240 ₴');
+  assert.match(words(meter(5000)), /До сплати Борг ₴ Борг 1\s240 ₴ Поле стоїть, доки не сплатиш увесь борг\. Перекази зі Сховища — з комісією 25 %\. Сплатити 1\s240 ₴/);
+  assert.match(words(meter(300)), /₴ у Сховищі 300 ₴ бракує 940 ₴ Поповнити/);
+  assert.match(meter(300, { step: 'pay' }), /value="300"/);
+  assert.match(words(meter(0, { tab: 'log' })), /До сплати 1\s240 ₴ Перейшов у борг Борг Чек 1 з 1$/);
 });
 
 test('the Farm loads none of the laboratory but its banner; the files come on the first visit', () => {
