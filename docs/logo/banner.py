@@ -3,7 +3,7 @@ from studio import *
 import solid as S
 from solid import L,unary_union,box
 from shapely.geometry import Polygon as G
-COL=dict(C=("#1fe08f","#c4ffe8"),R=("#3f6dff","#c9dcff"),Y=("#ff8a2e","#ffe2bd"),P=("#ff3f83","#ffd0e0"))
+COL=dict(C=("#2beea3","#b8ffe6"),R=("#3f6dff","#c9dcff"),Y=("#ff8a2e","#ffe2bd"),P=("#ff3f83","#ffd0e0"))
 def oct_(x0,y0,x1,y1,c): return G([(x0+c,y0),(x1-c,y0),(x1,y0+c),(x1,y1-c),(x1-c,y1),(x0+c,y1),(x0,y1-c),(x0,y0+c)])
 hole=oct_(-38,-54,43,8,17)
 W=dict(
@@ -21,9 +21,9 @@ def word(path,w,sm):
     studio(True); st=mat("b","#d3d9e6",.3,.9)
     for i,k in enumerate("CRYP"): letter(k,(i-1.5)*2.36,st)
     camera(-9,69,24,(0,-.10,.2),85,.5); render(path,w,int(w*.425),sm,bloom=.8,exposure=0)
-def icon(path,n,sm):
-    studio(False); letter("C",0,mat("b","#d3d9e6",.3,.9)); camera(-13,66,7.9,(.03,-.08,.25),85,7); render(path,n,n,sm,bloom=.95,exposure=.1)
+def icon(path,n,sm,dist=7.9):          # dist: 7.9 store icon, 9.8 room for Android masks, 6.5 close-up for tiny sizes
+    studio(False); letter("C",0,mat("b","#d3d9e6",.3,.9)); camera(-13,66,dist,(.03,-.08,.25),85,7); render(path,n,n,sm,bloom=.95,exposure=.1)
 def core(path,n,sm):
     studio(False); S.core(); camera(-13,66,7.9,(.03,-.08,.25),85,7); render(path,n,n,sm,bloom=.8,exposure=.35)
 if __name__=="__main__":
-    a,w,sm,p=sys.argv[1],int(sys.argv[2]),int(sys.argv[3]),os.path.abspath(sys.argv[4]); dict(word=word,icon=icon,core=core)[a](p,w,sm)
+    a,w,sm,p=sys.argv[1],int(sys.argv[2]),int(sys.argv[3]),os.path.abspath(sys.argv[4]); dict(word=word,icon=icon,core=core)[a](p,w,sm,*map(float,sys.argv[5:]))

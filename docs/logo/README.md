@@ -1,6 +1,20 @@
-# Логотип CRYP: ескізи
+# Логотип CRYP
 
-У грі поки стоїть стара іконка з папки `icons/`: жоден варіант ще не вибрано.
+**Вибір власника (24.12.2026): знак «Грані» разом із його банером зі світних кубів.** Назва гри скрізь просто CRYP.
+
+![Іконка](../../icons/icon-192.png)
+
+Готові файли в `final/`:
+
+- `icon-1024.png` — App Store й аватар у всіх соцмережах; `google-play-icon-512.png` — Google Play. Кути не закруглені навмисно: магазини й соцмережі роблять це самі.
+- `google-play-1024x500.jpg` — графіка для сторінки Google Play; `youtube-2560x1440.jpg`, `x-1500x500.jpg` (слово зсунуте праворуч, щоб аватар його не закривав), `facebook-1640x624.jpg` — обкладинки; `link-1200x630.jpg` — картка посилання.
+- `banner-original-2000x850.webp` — банер власника без змін.
+
+У грі: `icons/` (іконки, `share.jpg` для картки посилання), `manifest.webmanifest`, `index.html`.
+
+Перемалювати: іконка `python3 banner.py icon 1024 96 icon.png`, з запасом для Android `python3 banner.py icon 512 32 mask.png 9.8`, крупна для вкладки `python3 banner.py icon 512 32 close.png 6.5` (потрібно `pip install bpy shapely scipy pillow`); обкладинки `python3 social.py final/banner-original-2000x850.webp final`.
+
+Далі — історія ескізів.
 
 ## Знак разом із банером (24.12.2026)
 

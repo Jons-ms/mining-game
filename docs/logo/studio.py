@@ -27,11 +27,9 @@ def finish(ob,m,angle=40):
     me=ob.data; me.materials.clear(); me.materials.append(m)
     for p in me.polygons: p.use_smooth=True
     me.set_sharp_from_angle(angle=math.radians(angle)); return ob
-def ringpts(g,step=2.2,scale=.01):
-    """Outline with corners kept and long edges split, counter-clockwise, y up."""
-    c=np.array(g.exterior.coords)[:-1]; c=c[np.r_[True,np.hypot(*(c[1:]-c[:-1]).T)>.05]]; out=[]
-    for a,b in zip(c,np.roll(c,-1,0)):
-        n=max(1,int(np.hypot(*(b-a))//step)); out+=[a+(b-a)*k/n for k in range(n)]
+def ringpts(g,scale=.01):
+    """Outline as corner points only, counter-clockwise, y up. No points along straight edges: the bevel would fold them over a sharp corner."""
+    c=np.array(g.exterior.coords)[:-1]; out=c[np.r_[True,np.hypot(*(c[1:]-c[:-1]).T)>.05]]
     p=np.array(out)*[scale,-scale]; x,y=p.T
     return p if (x*np.roll(y,-1)-np.roll(x,-1)*y).sum()>0 else p[::-1]
 def solid(shape,depth,z,m,bevel=.035,res=7,at=(0,0)):
