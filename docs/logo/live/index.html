@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Живий банер CRYP</title>
+<meta name="claude:search" content="Жива проба банера CRYP: слово з кубів, що світяться м'ятним, синім, помаранчевим і рожевим на темній підлозі. Можна вибрати, як блимають пікселі (живі пікселі, хвиля, майнінг, неон, пульс), поставити надпис рівно або по діагоналі, змінити швидкість і побачити банер у меню входу на телефоні. Анімований логотип, неонова вивіска.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;750&display=swap">
+<style>
+:root{color-scheme:dark;--bg:#06080d;--panel:#10141e;--line:#2a3448;--ink:#f1f4fb;--soft:#a3aec4;--mint:#80f0bd}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+.stage{position:relative;max-width:1600px;margin:auto;aspect-ratio:2000/850;background:var(--bg)}
+.stage canvas{position:absolute;inset:0;width:100%;height:100%;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent;-webkit-mask:linear-gradient(#000 78%,transparent);mask:linear-gradient(#000 78%,transparent)}
+main{max-width:1080px;margin:auto;padding:8px 20px 56px;display:grid;gap:36px;grid-template-columns:minmax(0,1fr) 300px;align-items:start}
+h1{margin:0 0 6px;font-size:clamp(28px,4.4vw,40px);line-height:1.1;font-weight:750;letter-spacing:-.02em}
+p{margin:0;color:var(--soft)}
+h2{margin:26px 0 10px;font-size:16px;font-weight:600}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible,input:focus-visible{outline:2px solid var(--mint);outline-offset:3px}
+#modes{display:grid;gap:8px}
+#modes button{display:grid;gap:1px;padding:12px 16px;text-align:left;border:1px solid var(--line);border-radius:14px;background:var(--panel)}
+#modes b{font-weight:600}#modes span{color:var(--soft);font-size:14px;line-height:1.4}
+#modes button:hover{border-color:#46546f}
+#modes [aria-pressed=true]{border-color:var(--mint);background:#122620}
+.row{display:flex;flex-wrap:wrap;gap:8px 28px;align-items:end}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;border-radius:14px;background:var(--panel);box-shadow:inset 0 0 0 1px var(--line)}
+.two button{min-height:44px;padding:0 16px;border:0;border-radius:10px;background:none;color:var(--soft);font-weight:600;font-size:15px}
+.two [aria-pressed=true]{color:var(--ink);background:#2b3446}
+input[type=range]{display:block;width:190px;height:44px;margin:4px 0;accent-color:var(--mint)}
+#play{min-height:52px;padding:0 20px;border:1px solid var(--line);border-radius:14px;background:var(--panel);font-weight:600;font-size:15px}
+.phone{overflow:hidden;border:8px solid #1a2030;border-radius:38px;background:#06080d;box-shadow:0 0 0 1px #333e55}
+.phone canvas{display:block;width:112%;margin:0 -6%;-webkit-mask:linear-gradient(#000 76%,transparent);mask:linear-gradient(#000 76%,transparent)}
+.login{padding:6px 16px 26px;font-size:13px}
+.login .two{border-radius:12px}.login .two i{display:grid;place-items:center;min-height:34px;border-radius:9px;color:var(--soft);font-style:normal;font-weight:600;font-size:12px;white-space:nowrap}
+.login .two i:first-child{background:#2b3446;color:var(--ink)}
+.login p{margin:14px 0 6px;color:var(--ink);font-weight:600}
+.login div.f{height:40px;border:1px solid #273044;border-radius:10px;background:var(--panel)}
+.login div.b{display:grid;place-items:center;height:44px;margin-top:16px;border-radius:12px;background:linear-gradient(#a6fbd6,#5fe9ab);color:#07130e;font-weight:750;font-size:15px;box-shadow:0 8px 28px -8px #3fe6a080}
+figure{margin:0}figcaption{margin-top:12px;color:var(--soft);font-size:14px;text-align:center}
+@media(max-width:760px){.stage{position:sticky;top:0;z-index:2}main{grid-template-columns:minmax(0,1fr)}figure{width:300px;max-width:100%;margin:auto}}
+</style>
+</head>
+<body>
+<div class="stage"><canvas id="banner" role="img" aria-label="CRYP із кубів, що світяться"></canvas></div>
+<main>
+  <section>
+    <h1>Живий банер CRYP</h1>
+    <p>Кожен куб світиться окремо. Вибери, як саме, і торкнись надпису: по кубах піде хвиля.</p>
+    <h2 id="lm">Як блимає</h2>
+    <div id="modes" role="group" aria-labelledby="lm">
+      <button type="button" data-mode="live"><b>Живі пікселі</b><span>Надпис горить, а окремі куби час від часу гаснуть і вмикаються знову</span></button>
+      <button type="button" data-mode="mine"><b>Майнінг</b><span>Куби загоряються по одному, доки не складеться слово</span></button>
+      <button type="button" data-mode="wave"><b>Хвиля</b><span>Світло пробігає словом зліва направо</span></button>
+      <button type="button" data-mode="neon"><b>Неонова вивіска</b><span>Літери вмикаються по черзі з миготінням, потім одна зрідка мигне</span></button>
+      <button type="button" data-mode="pulse"><b>Пульс</b><span>Увесь надпис плавно світлішає й темнішає</span></button>
+    </div>
+    <h2 id="lw">Надпис</h2>
+    <div class="row">
+      <div class="two" role="group" aria-labelledby="lw"><button type="button" data-word="level">Рівний</button><button type="button" data-word="diag">Діагональний</button></div>
+      <label for="speed">Швидкість<input id="speed" type="range" min="0.4" max="1.8" step="0.1" value="1"></label>
+      <button type="button" id="play">Пауза</button>
+    </div>
+  </section>
+  <figure>
+    <div class="phone"><canvas id="mini" aria-hidden="true"></canvas>
+      <div class="login"><div class="two"><i>Увійти</i><i>Створити акаунт</i></div><p>Нікнейм</p><div class="f"></div><p>Пароль</p><div class="f"></div><div class="b">Увійти</div></div>
+    </div>
+    <figcaption>Так це виглядало б у меню входу</figcaption>
+  </figure>
+</main>
+<script src="lights.js"></script>
+<script>
+{
+  const CUBES = {"level":[[0,1,0,0.155,0.3302,0.0457],[0,2,0,0.2007,0.3302,0.0457],[0,3,0,0.2464,0.3302,0.0457],[0,0,1,0.1062,0.4278,0.046],[0,0,2,0.1031,0.527,0.0464],[0,1,3,0.1467,0.6278,0.0468],[0,2,3,0.1935,0.6278,0.0468],[0,3,3,0.2403,0.6278,0.0468],[1,0,0,0.3241,0.3302,0.0457],[1,1,0,0.3698,0.3302,0.0457],[1,2,0,0.4155,0.3302,0.0457],[1,0,1,0.3227,0.4278,0.046],[1,3,1,0.4608,0.4278,0.046],[1,0,2,0.3213,0.527,0.0464],[1,1,2,0.3677,0.527,0.0464],[1,2,2,0.4141,0.527,0.0464],[1,0,3,0.3198,0.6278,0.0468],[1,3,3,0.4602,0.6278,0.0468],[2,0,0,0.5389,0.3302,0.0457],[2,3,0,0.6759,0.3302,0.0457],[2,0,1,0.5392,0.4278,0.046],[2,3,1,0.6773,0.4278,0.046],[2,1,2,0.5859,0.527,0.0464],[2,2,2,0.6323,0.527,0.0464],[2,1,3,0.5866,0.6278,0.0468],[2,2,3,0.6334,0.6278,0.0468],[3,0,0,0.7536,0.3302,0.0457],[3,1,0,0.7993,0.3302,0.0457],[3,2,0,0.845,0.3302,0.0457],[3,0,1,0.7556,0.4278,0.046],[3,3,1,0.8938,0.4278,0.046],[3,0,2,0.7577,0.527,0.0464],[3,1,2,0.8041,0.527,0.0464],[3,2,2,0.8505,0.527,0.0464],[3,0,3,0.7597,0.6278,0.0468]],"diag":[[0,1,0,0.1394,0.4413,0.0472],[0,2,0,0.1861,0.4262,0.0471],[0,3,0,0.2328,0.4112,0.047],[0,0,1,0.0967,0.5588,0.0476],[0,0,2,0.1009,0.6627,0.0479],[0,1,3,0.153,0.7523,0.0482],[0,2,3,0.2007,0.7365,0.0481],[0,3,3,0.2483,0.7208,0.048],[1,0,0,0.3118,0.3856,0.0468],[1,1,0,0.3582,0.3707,0.0467],[1,2,0,0.4044,0.3558,0.0466],[1,0,1,0.3175,0.487,0.0471],[1,3,1,0.4572,0.4416,0.0468],[1,0,2,0.3232,0.5898,0.0474],[1,1,2,0.3702,0.5744,0.0473],[1,2,2,0.4171,0.5591,0.0472],[1,0,3,0.329,0.6941,0.0478],[1,3,3,0.4707,0.6474,0.0475],[2,0,0,0.5288,0.3156,0.0463],[2,3,0,0.6661,0.2713,0.046],[2,0,1,0.536,0.416,0.0466],[2,3,1,0.6742,0.371,0.0463],[2,1,2,0.5897,0.5025,0.0468],[2,2,2,0.6361,0.4873,0.0467],[2,1,3,0.5974,0.6055,0.0472],[2,2,3,0.6441,0.5901,0.0471],[3,0,0,0.7435,0.2463,0.0458],[3,1,0,0.7889,0.2316,0.0457],[3,2,0,0.8342,0.217,0.0456],[3,0,1,0.7522,0.3457,0.0461],[3,3,1,0.8889,0.3012,0.0458],[3,0,2,0.7609,0.4464,0.0465],[3,1,2,0.8069,0.4313,0.0464],[3,2,2,0.8528,0.4163,0.0462],[3,0,3,0.7697,0.5486,0.0468]]};
+  const $ = s => document.querySelector(s), all = s => [...document.querySelectorAll(s)];
+  const mini = $('#mini'), mg = mini.getContext('2d');
+  const lights = crypLights($('#banner'), { always: true, frame(c) {
+    const w = Math.round(mini.clientWidth * Math.min(devicePixelRatio || 1, 2)) || 640, h = Math.round(w * c.height / c.width);
+    if (mini.width !== w || mini.height !== h) { mini.width = w; mini.height = h; }
+    mg.imageSmoothingQuality = 'high'; mg.drawImage(c, 0, 0, w, h);
+  } });
+  const press = (list, on) => list.forEach(b => b.setAttribute('aria-pressed', b === on));
+  const setMode = b => { press(all('[data-mode]'), b); lights.mode(b.dataset.mode); };
+  const setWord = b => { press(all('[data-word]'), b); const w = b.dataset.word; return lights.scene(w + '-off.webp', w + '-on.webp', CUBES[w]); };
+  let run = !matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const show = () => { $('#play').textContent = run ? 'Пауза' : 'Запустити'; lights.play(run); };
+  all('[data-mode]').forEach(b => b.addEventListener('click', () => setMode(b)));
+  all('[data-word]').forEach(b => b.addEventListener('click', () => setWord(b)));
+  $('#speed').addEventListener('input', e => lights.speed(+e.target.value));
+  $('#play').addEventListener('click', () => { run = !run; show(); });
+  setMode($('[data-mode=live]')); setWord($('[data-word=level]')); show();
+  window.lights = lights;
+}
+</script>
+</body>
+</html>

@@ -22,18 +22,24 @@ def word(path,w,sm):
     for i,k in enumerate("CRYP"): letter(k,(i-1.5)*2.36,st)
     camera(-9,69,24,(0,-.10,.2),85,.5); render(path,w,int(w*.425),sm,bloom=.8,exposure=0)
 KEYS=dict(C="0111 1000 1000 0111",R="1110 1001 1110 1001",Y="1001 1001 0110 0110",P="1110 1001 1110 1000")
+UNLIT=dict(C="#123a2b",R="#18244d",Y="#45250f",P="#481228")
 LIT=dict(C=("#14cf86","#86ffd6"),R=("#3057ea","#8cb3ff"),Y=("#f0731c","#ffbd7c"),P=("#e6246a","#ff8ab6"))
-def level(path,w,sm,el=66,dist=24.5,ratio=.425):
-    """The owner's cube banner with the word standing level. el: height of the camera, 90 looks straight down."""
+def level(path,w,sm,el=66,dist=24,ratio=.425,az=0,roll=0,off=0):
+    """The owner's cube banner. Level word: az 0, roll 0; the original diagonal: el 69, az -9, roll .5. el: height of the camera, 90 looks straight down.
+    off=1 renders the same scene with every cube switched off and writes the place of each cube in the picture to path.json."""
+    from bpy_extras.object_utils import world_to_camera_view as view; import json
     s=reset(); floor(mat("floor","#0c0e15",.45,spec=.16)); s.world.node_tree.nodes["Background"].inputs[0].default_value=lin("#7f95c8")
     area((0,11.5,8.5),(0,1.5,0),9,3300,"#e6ecff",5); area((-7,-6,8),(0,0,.3),5,260,"#dfe6ff")
-    dark=mat("key","#10141e",.42,spec=.3); step=.485
+    dark=mat("key","#10141e",.42,spec=.3); step=.485; at=[]
     for i,k in enumerate("CRYP"):
-        g=glow("g"+k,*LIT[k],half=.235,cast=3.2)
+        g=mat("u"+k,UNLIT[k],.38,spec=.35) if off else glow("g"+k,*LIT[k],half=.235,cast=3.2)
         for r,row in enumerate(KEYS[k].split()):
             for q,v in enumerate(row):
-                on=v=="1"; h=.47 if on else .36; a=.458 if on else .44; cube((a,a,h),((i-1.5)*2.28+(q-1.5)*step,(1.5-r)*step,.05+h/2),g if on else dark,.065 if on else .045)
-    camera(0,el,dist,(0,.0,.2),85,0); render(path,w,int(w*ratio),sm,bloom=.75,exposure=.1)
+                on=v=="1"; h=.47 if on else .36; a=.458 if on else .44; p=((i-1.5)*2.28+(q-1.5)*step,(1.5-r)*step,.05+h/2); cube((a,a,h),p,g if on else dark,.065 if on else .045)
+                if on: at.append((i,q,r,Vector((p[0],p[1],.45)),Vector((p[0]+step,p[1],.45))))
+    c=camera(az,el,dist,(0,.0,.2),85,roll); render(path,w,int(w*ratio),sm,bloom=0 if off else .7,exposure=.1)
+    if off:
+        f=lambda v:(lambda n:(n.x,1-n.y))(view(s,c,v)); json.dump([[i,q,r,round(f(a)[0],4),round(f(a)[1],4),round(math.hypot(f(b)[0]-f(a)[0],(f(b)[1]-f(a)[1])*ratio),4)] for i,q,r,a,b in at],open(path+".json","w"))
 def icon(path,n,sm,dist=7.9):          # dist: 7.9 store icon, 9.8 room for Android masks, 6.5 close-up for tiny sizes
     studio(False); letter("C",0,mat("b","#d3d9e6",.3,.9)); camera(-13,66,dist,(.03,-.08,.25),85,7); render(path,n,n,sm,bloom=.95,exposure=.1)
 def core(path,n,sm):
