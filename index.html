@@ -23,7 +23,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="CRYP">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
-  <link rel="stylesheet" href="style.css?v=20261223-1">
+  <link rel="stylesheet" href="style.css?v=20261224-1">
   <script>
     // Diagnostics for login issues, including browser-native form validation.
     window.addEventListener("error", function (event) {
@@ -70,28 +70,34 @@
   <script src="bank-transfer.js?v=20261224-1" defer></script>
   <script src="bank-deposit.js?v=20261215-1" defer></script>
   <script src="bank-request.js?v=20261215-1" defer></script>
+  <script src="login-lights.js?v=20261224-1" defer></script>
   <script src="game.js?v=20261224-2" defer></script>
 </head>
 <body>
 
     <section id="authScreen" class="auth-screen" hidden>
-      <div class="auth-card panel">
-        <h1>CRYP</h1>
-        <p class="hint">Увійди, щоб зберігати прогрес і грати з різних пристроїв.</p>
+      <h1 class="auth-logo" id="authLogo"><img src="assets/login/cubes-on.webp" width="1200" height="510" alt="CRYP" loading="lazy" decoding="async"></h1>
+      <div class="auth-card">
         <div class="auth-tabs">
-          <button type="button" class="nav-button active" id="showLogin">Увійти</button>
-          <button type="button" class="nav-button" id="showRegister">Створити акаунт</button>
+          <button type="button" class="auth-tab active" id="showLogin">Увійти</button>
+          <button type="button" class="auth-tab" id="showRegister">Створити акаунт</button>
         </div>
+        <p class="auth-lead">З акаунтом прогрес зберігається, і можна грати з різних пристроїв.</p>
         <form id="authForm" class="auth-form">
           <label for="authUsername">Нікнейм</label>
-          <input id="authUsername" required minlength="3" maxlength="20" autocomplete="username" pattern="[A-Za-z0-9_\-АБВГҐДЕЄЖЗИІЇЙКЛМНОПРСТУФХЦЧШЩЬЮЯабвгґдеєжзиіїйклмнопрстуфхцчшщьюя&#39;]+" placeholder="3–20 символів: літери, цифри, _ або -">
+          <input id="authUsername" required minlength="3" maxlength="20" autocomplete="username" autocapitalize="none" spellcheck="false" aria-describedby="authNickRule" pattern="[A-Za-z0-9_\-АБВГҐДЕЄЖЗИІЇЙКЛМНОПРСТУФХЦЧШЩЬЮЯабвгґдеєжзиіїйклмнопрстуфхцчшщьюя&#39;]+">
+          <small class="auth-rule" id="authNickRule">3–20 символів: літери, цифри, _ або -</small>
           <label for="authPassword">Пароль</label>
-          <input id="authPassword" type="password" required minlength="6" autocomplete="current-password" placeholder="Щонайменше 6 символів">
-          <button class="primary-button full-width" id="authSubmit" type="submit">Увійти</button>
+          <input id="authPassword" type="password" required minlength="6" autocomplete="current-password" aria-describedby="authPasswordRule">
+          <small class="auth-rule" id="authPasswordRule">Щонайменше 6 символів</small>
+          <button class="primary-button auth-submit" id="authSubmit" type="submit">Увійти</button>
         </form>
+        <p class="auth-message" id="authMessage" role="status" aria-live="polite"></p>
         <div class="auth-divider">або</div>
-        <button type="button" class="secondary-button full-width" id="googleSignIn">Продовжити з Google</button>
-        <p class="small-note" id="authMessage" role="status" aria-live="polite"></p>
+        <button type="button" class="auth-google" id="googleSignIn">
+          <svg viewBox="0 0 48 48" width="20" height="20" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>
+          Продовжити з Google
+        </button>
       </div>
     </section>
 
