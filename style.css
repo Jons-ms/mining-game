@@ -209,11 +209,13 @@ footer { color: #69758b; font-size: 10px; margin-top: 22px; justify-content: fle
 .exchange-balance-card strong { color:var(--accent); font-size:clamp(25px,4.5vw,34px); letter-spacing:-.03em; overflow-wrap:anywhere; }
 
 
-/* Екран авторизації: сталеве слово CRYP на темній підлозі, один м'ятний куб і нічого зайвого. Картинка сама розчиняється по краях. */
+/* Екран авторизації: слово CRYP із кубів, що світяться, завширшки з форму. Картинка сама розчиняється по краях; як воно згасає і складається знову — login-lights.js. */
 .auth-screen { --line:#273044; position:fixed; inset:0; z-index:100; display:grid; grid-template-rows:1fr auto auto 1.3fr; justify-items:center; overflow:auto; background:radial-gradient(90% 55% at 50% 0,#10131b,#07090e 75%) #07090e; }
 .auth-screen[hidden] { display:none; }
-.auth-logo { grid-row:2; width:100%; margin:0; overflow:hidden; }
-.auth-logo img { display:block; width:min(112%,475px); height:auto; margin:0 0 0 50%; transform:translateX(-50%); mix-blend-mode:lighten; color:var(--text); text-align:center; }
+.auth-logo { grid-row:2; display:grid; grid-template-columns:minmax(0,1fr); width:100%; margin:0; overflow:hidden; }
+.auth-logo img, .auth-logo canvas { grid-area:1/1; display:block; width:min(112%,475px); height:auto; margin:0 0 0 50%; transform:translateX(-50%); mix-blend-mode:lighten; color:var(--text); text-align:center; }
+.auth-logo canvas, .auth-logo.is-live img { opacity:0; }
+.auth-logo.is-live canvas { opacity:1; }
 .auth-card { grid-row:3; width:min(420px,100%); padding:0 20px calc(28px + env(safe-area-inset-bottom)); }
 .auth-tabs { display:grid; grid-template-columns:minmax(0,1fr) minmax(max-content,1fr); gap:4px; padding:4px; border-radius:14px; background:#10141e; box-shadow:inset 0 0 0 1px var(--line); }
 .auth-tab { min-height:44px; padding:0 8px; border:0; border-radius:10px; background:none; color:var(--muted); font-size:15px; font-weight:650; transition:color .15s,background .15s; }
