@@ -31,5 +31,3 @@ cover("x-1500x500.jpg",1500,500,1030,cx=905,cy=245)    # the avatar covers the l
 cover("facebook-1640x624.jpg",1640,624,1080)           # phones show the middle 1110 px
 cover("google-play-1024x500.jpg",1024,500,850)
 cover("link-1200x630.jpg",1200,630,1010)
-cover("login-1600x2000.webp",1600,2000,1300)           # login screen of the game (assets/login): one tall scene for phones and computers
-cover("login-900x1125.webp",900,1125,731)

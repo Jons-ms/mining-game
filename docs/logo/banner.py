@@ -44,5 +44,13 @@ def icon(path,n,sm,dist=7.9):          # dist: 7.9 store icon, 9.8 room for Andr
     studio(False); letter("C",0,mat("b","#d3d9e6",.3,.9)); camera(-13,66,dist,(.03,-.08,.25),85,7); render(path,n,n,sm,bloom=.95,exposure=.1)
 def core(path,n,sm):
     studio(False); S.core(); camera(-13,66,7.9,(.03,-.08,.25),85,7); render(path,n,n,sm,bloom=.8,exposure=.35)
+def quiet(path,w,sm,kind=0,el=66,dist=20,ratio=.5):
+    """Calm scenes for the login screen: steel, a dark floor and one mint cube. kind 0: the letter C of the icon, 1: the whole word, level."""
+    s=reset(); floor(mat("floor","#0a0c12",.5,spec=.12)); s.world.node_tree.nodes["Background"].inputs[0].default_value=lin("#7f95c8")
+    st=mat("b","#c3cad8",.34,.9); area((0,9,8),(0,.4,0),6 if kind else 4.4,1500 if kind else 900,"#eaeeff",3.4); area((-7,-5,7),(0,0,.3),4,230 if kind else 150,"#e6ebff"); area((8,-2,4),(.5,0,.3),3,120 if kind else 70,"#a9bcff")
+    for i,k in enumerate("CRYP" if kind else "C"):
+        g,(cx,cy),size=W[k]; x=(i-1.5)*2.5 if kind else 0; solid(g,.6,.10,st,.05,at=(x,0))
+        if k=="C": cube(size,(x+cx,cy,.10+size/2+.02),glow("gC","#1fd894","#a8ffe0",half=size/2,cast=6),.07)
+    camera(0 if kind else -13,el,dist,(0,-.05,.2),85,0 if kind else 7); render(path,w,int(w*ratio),sm,bloom=.55,exposure=-.15)
 if __name__=="__main__":
-    a,w,sm,p=sys.argv[1],int(sys.argv[2]),int(sys.argv[3]),os.path.abspath(sys.argv[4]); dict(word=word,icon=icon,core=core,level=level)[a](p,w,sm,*map(float,sys.argv[5:]))
+    a,w,sm,p=sys.argv[1],int(sys.argv[2]),int(sys.argv[3]),os.path.abspath(sys.argv[4]); dict(word=word,icon=icon,core=core,level=level,quiet=quiet)[a](p,w,sm,*map(float,sys.argv[5:]))
