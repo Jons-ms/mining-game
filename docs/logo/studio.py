@@ -34,25 +34,29 @@ def ringpts(g,step=2.2,scale=.01):
         n=max(1,int(np.hypot(*(b-a))//step)); out+=[a+(b-a)*k/n for k in range(n)]
     p=np.array(out)*[scale,-scale]; x,y=p.T
     return p if (x*np.roll(y,-1)-np.roll(x,-1)*y).sum()>0 else p[::-1]
-def solid(shape,depth,z,m,bevel=.035,res=7):
-    """Extrude a shapely outline without holes (y down, 100 = 1 unit) to a solid with rounded edges, bottom at z."""
-    p=ringpts(shape); n=len(p); d=np.roll(p,-1,0)-p; d/=np.hypot(*d.T)[:,None]; nr=np.c_[d[:,1],-d[:,0]]; a=np.roll(nr,1,0); v=a+nr; v/=(1+(a*nr).sum(1))[:,None]   # mitre normals
+def solid(shape,depth,z,m,bevel=.035,res=7,at=(0,0)):
+    """Extrude a shapely outline (y down, 100 = 1 unit, holes allowed) to a solid with rounded edges, bottom at z."""
+    from shapely import constrained_delaunay_triangles as cdt; from scipy.spatial import cKDTree
     prof=[(bevel*(1-math.sin(t)),bevel*(1-math.cos(t))) for t in np.linspace(0,math.pi/2,res+1)]          # inset, height from the edge plane
-    rows=[(o,h) for o,h in prof]; rows=[(o,h) for o,h in rows]+[(o,depth-h) for o,h in rows[::-1]]
-    V=[(x,y,h) for o,h in rows for x,y in p-v*o]; F=[(r*n+k,r*n+(k+1)%n,(r+1)*n+(k+1)%n,(r+1)*n+k) for r in range(len(rows)-1) for k in range(n)]
-    inn=p-v*rows[-1][0]; from shapely import constrained_delaunay_triangles as cdt; from scipy.spatial import cKDTree
-    T=cdt(Polygon(inn).buffer(0)); tree=cKDTree(inn); up=(len(rows)-1)*n
-    for t in T.geoms:
-        d_,q=tree.query(np.array(t.exterior.coords)[:3]); q=[int(a) for a in q]
+    rows=prof+[(o,depth-h) for o,h in prof[::-1]]; last=len(rows)-1
+    TT=[(math.cos(t),-math.sin(t)) for t in np.linspace(0,math.pi/2,res+1)][::-1]+[(math.cos(t),math.sin(t)) for t in np.linspace(0,math.pi/2,res+1)]   # horizontal and vertical part of the normal per row
+    V,F,N,tops,bots,caps=[],[],[],[],[],[]
+    for q,ring in enumerate([shape.exterior,*shape.interiors]):
+        p=ringpts(Polygon(ring)); p=p[::-1] if q else p; n=len(p); base=len(V)
+        d=np.roll(p,-1,0)-p; d/=np.hypot(*d.T)[:,None]; nr=np.c_[d[:,1],-d[:,0]]; a=np.roll(nr,1,0); v=a+nr; v/=(1+(a*nr).sum(1))[:,None]   # mitre normals
+        V+=[(x,y,h) for o,h in rows for x,y in p-v*o]; soft=(a*nr).sum(1)>math.cos(math.radians(35)); av=(a+nr)/np.hypot(*(a+nr).T)[:,None]
+        for r in range(last):
+            for k in range(n):
+                f=[(r,k),(r,(k+1)%n),(r+1,(k+1)%n),(r+1,k)]; F.append(tuple(base+R*n+K for R,K in f))
+                for R,K in f: h=av[K] if soft[K] else nr[k]; c,w=TT[R]; N.append((h[0]*c,h[1]*c,w))
+        caps.append(p-v*rows[-1][0]); tops+=range(base+last*n,base+(last+1)*n); bots+=range(base,base+n)
+    P=np.vstack(caps); tree=cKDTree(P)
+    for t in cdt(Polygon(caps[0],caps[1:]).buffer(0)).geoms:
+        q=[int(x) for x in tree.query(np.array(t.exterior.coords)[:3])[1]]
         if len(set(q))<3: continue
-        A,B,C=inn[q]; q=q if (B[0]-A[0])*(C[1]-A[1])-(B[1]-A[1])*(C[0]-A[0])>0 else q[::-1]; F+=[tuple(up+a for a in q),tuple(q[::-1])]
-    me=bpy.data.meshes.new("solid"); me.from_pydata(V,[],F); ob=bpy.data.objects.new("solid",me); bpy.context.collection.objects.link(ob); ob.location.z=z; finish(ob,m)
-    T=[(math.cos(t),-math.sin(t)) for t in np.linspace(0,math.pi/2,res+1)][::-1]+[(math.cos(t),math.sin(t)) for t in np.linspace(0,math.pi/2,res+1)]   # horizontal and vertical part of the normal per row
-    soft=(a*nr).sum(1)>math.cos(math.radians(35)); av=(a+nr)/np.hypot(*(a+nr).T)[:,None]; N=[]
-    for f in F:
-        if len(f)==3: N+=[(0,0,1 if f[0]>=up else -1)]*3; continue
-        k=f[0]%n
-        for q in f: h=av[q%n] if soft[q%n] else nr[k]; c,w=T[q//n]; N.append((h[0]*c,h[1]*c,w))
+        A,B,C=P[q]; q=q if (B[0]-A[0])*(C[1]-A[1])-(B[1]-A[1])*(C[0]-A[0])>0 else q[::-1]
+        F+=[tuple(tops[x] for x in q),tuple(bots[x] for x in q[::-1])]; N+=[(0,0,1)]*3+[(0,0,-1)]*3
+    me=bpy.data.meshes.new("solid"); me.from_pydata(V,[],F); ob=bpy.data.objects.new("solid",me); bpy.context.collection.objects.link(ob); ob.location=(at[0],at[1],z); finish(ob,m)
     me.normals_split_custom_set(N); return ob
 def cube(size,loc,m,bevel=.05,seg=6):
     sx,sy,sz=(size,)*3 if not hasattr(size,"__len__") else size
