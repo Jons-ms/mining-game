@@ -10,6 +10,8 @@
 - `google-play-1024x500.jpg` — графіка для сторінки Google Play; `youtube-2560x1440.jpg`, `x-1500x500.jpg` (слово зсунуте праворуч, щоб аватар його не закривав), `facebook-1640x624.jpg` — обкладинки; `link-1200x630.jpg` — картка посилання.
 - `banner-original-2000x850.webp` — банер власника без змін.
 
+Екран входу: `assets/login/scene-1600.webp` і `scene-900.webp` — та сама сцена банера, висока (`python3 social.py final/banner-original-2000x850.webp out login-`).
+
 У грі: `icons/` (іконки, `share.jpg` для картки посилання), `manifest.webmanifest`, `index.html`.
 
 Перемалювати: іконка `python3 banner.py icon 1024 96 icon.png`, з запасом для Android `python3 banner.py icon 512 32 mask.png 9.8`, крупна для вкладки `python3 banner.py icon 512 32 close.png 6.5` (потрібно `pip install bpy shapely scipy pillow`); обкладинки `python3 social.py final/banner-original-2000x850.webp final`.
