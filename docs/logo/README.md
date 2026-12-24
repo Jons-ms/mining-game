@@ -16,6 +16,8 @@
 
 Перемалювати: іконка `python3 banner.py icon 1024 96 icon.png`, з запасом для Android `python3 banner.py icon 512 32 mask.png 9.8`, крупна для вкладки `python3 banner.py icon 512 32 close.png 6.5` (потрібно `pip install bpy shapely scipy pillow`); обкладинки `python3 social.py final/banner-original-2000x850.webp final`.
 
+Проба банера з рівним надписом (24.12.2026, ще не вибрано): `level/level-top.webp` — вигляд трохи зверху, `level/level-front.webp` — точно згори. Перемалювати: `python3 banner.py level 2000 40 out.png 66 25` і `… 90 25`; висока сцена для меню входу: `python3 banner.py level 1600 20 out.png 66 32.4 1.25`.
+
 Далі — історія ескізів.
 
 ## Знак разом із банером (24.12.2026)
