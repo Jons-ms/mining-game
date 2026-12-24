@@ -213,7 +213,7 @@ footer { color: #69758b; font-size: 10px; margin-top: 22px; justify-content: fle
 .auth-screen { --line:#273044; position:fixed; inset:0; z-index:100; display:grid; grid-template-rows:1fr auto auto 1.3fr; justify-items:center; overflow:auto; background:radial-gradient(90% 55% at 50% 0,#10131b,#07090e 75%) #07090e; }
 .auth-screen[hidden] { display:none; }
 .auth-logo { grid-row:2; display:grid; grid-template-columns:minmax(0,1fr); width:100%; margin:0; overflow:hidden; }
-.auth-logo img, .auth-logo canvas { grid-area:1/1; display:block; width:min(112%,475px); height:auto; margin:0 0 0 50%; transform:translateX(-50%); mix-blend-mode:lighten; color:var(--text); text-align:center; }
+.auth-logo img, .auth-logo canvas { grid-area:1/1; display:block; width:min(112%,475px); height:auto; aspect-ratio:1200/510; margin:0 0 0 50%; transform:translateX(-50%); mix-blend-mode:lighten; color:var(--text); text-align:center; }
 .auth-logo canvas, .auth-logo.is-live img { opacity:0; }
 .auth-logo.is-live canvas { opacity:1; }
 .auth-card { grid-row:3; width:min(420px,100%); padding:0 20px calc(28px + env(safe-area-inset-bottom)); }
