@@ -31,7 +31,9 @@
   const COIN = { name: "Моя монета", tick: "MYC", tape: "", form: "metal", shape: "round", metal: "gold", edge: "gold", rim: "studs", field: "shine", icon: "crypto", finish: "relief", size: "l", fx: "shine", halo: "cyan", back: "one", scene: "planet", sky: "s0", mix: [200, 52] };
   const TALL = ["shape", "metal", "edge", "fx", "back", "size"]; // tiles with a whole coin
   const TEXTS_MAX = 8, STICKERS_MAX = 8, COINS_MAX = 20, MADE_MAX = 30, DRAWINGS_MAX = 40, LOOKS_MAX = 20, UNDO_MAX = 40;
-  const SAVE_AFTER_MS = 2500;
+  // One save costs 3-4 reads and 3 writes of Firestore, so while the player draws there is at most one in this time.
+  // Closing the menu, leaving and hiding the game save at once.
+  const SAVE_EVERY_MS = 30000;
   const TAKEN = ["CRYP", "BLUE", "BITC"]; // short names of the game's own coins
   const UNDO = "M9 5L4 10l5 5M4 10h10a5 5 0 010 10h-4";
 
@@ -69,29 +71,31 @@
     }
     function changed(what = true) {
       if (what) dirty = true;
-      clearTimeout(saveTimer);
-      saveTimer = setTimeout(save, SAVE_AFTER_MS);
+      saveTimer = saveTimer || setTimeout(save, SAVE_EVERY_MS);
       host.render();
     }
     // Everything that waits goes to the server: first the design (a look may use a colour made just now), then the looks.
     function save() {
       clearTimeout(saveTimer);
       saveTimer = null;
-      if (!saving) saving = send().finally(() => { saving = null; if (!gone && (dirty || edits.size) && !saveTimer) saveTimer = setTimeout(save, SAVE_AFTER_MS); });
+      if (!saving) saving = send().then((done) => { saving = null; if (done && !gone && (dirty || edits.size) && !saveTimer) saveTimer = setTimeout(save, SAVE_EVERY_MS); });
       return saving;
     }
+    // Returns false when something was not taken: it stays here and goes with the next change or when the menu is closed.
     async function send() {
       const { own, ...sent } = design, looks = [...edits];
       if (dirty) {
         dirty = false;
-        if (!(await host.save("designSave", { design: sent }))) return;
+        if (!(await host.save("designSave", { design: sent }))) { dirty = true; return false; }
       }
       for (const [id, look] of looks) {
         const done = await host.save("designCard", { cardId: id, look });
         // A card that cannot be painted any more (it has just been put on a server) keeps the look it has there.
-        if (edits.get(id) === look) edits.delete(id);
-        if (!done) break;
+        const card = host.cards().find((item) => item.id === id);
+        if (edits.get(id) === look && (done || !card || isFixed(card))) edits.delete(id);
+        if (!done) return false;
       }
+      return true;
     }
     // Before a card leaves the storage or the player leaves the laboratory.
     const flush = async () => { if (saving) await saving; if (dirty || edits.size) await save(); };

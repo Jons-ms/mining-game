@@ -1490,6 +1490,7 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
       if (!ui.sel) return;
       const x = THINGS[ui.sel][1];
       if (x !== null) camera.x = x - size().width / 2;
+      if (studio && isStudio(ui.sel)) studio.flush();
       ui = { ...freshUi(ui), floor: ui.floor };
       render(true);
     }
@@ -1542,7 +1543,7 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
       noted: () => { note = false; render(); },
       buyMulti: () => act("buyMulti"),
       fix,
-      repair: async (id) => { if (await send("repair", { cardId: id })) shut(); else askCards(); },
+      repair: async (id) => { if (studio) await studio.flush(); if (await send("repair", { cardId: id })) shut(); else askCards(); },
       scrap: (value) => set({ step: "melt", view: value }),
       melt: () => { const [part, q] = ui.view.split(":"); start("melt", { part, q: Number(q) }); },
       stored: () => go("store", { tab: "cards" }),
