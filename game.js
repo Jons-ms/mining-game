@@ -490,7 +490,7 @@
   // the old per-currency documents for the tab (functions/lib/market-clock.js, legacyMirror).
   const CLIENT_VERSION = 2;
   // The laboratory (lab.js, lab-night.js, lab-book.js, lab.css) is loaded only when the player goes in; this version is its cache key.
-  const LAB_VERSION = "20261224-2";
+  const LAB_VERSION = "20261225-1";
   const labNumbers = window.CrypLabNumbers || null;
   let actionBusy = false;
   let stateEpoch = 0;
@@ -1144,6 +1144,7 @@
     labLoading = Promise.all([
       add("link", { rel: "stylesheet", href: "lab.css?v=" + LAB_VERSION }),
       add("script", { src: "lab.js?v=" + LAB_VERSION }),
+      add("script", { src: "lab-paint.js?v=" + LAB_VERSION }).then(() => add("script", { src: "lab-studio.js?v=" + LAB_VERSION })),
       add("script", { src: "lab-night.js?v=" + LAB_VERSION }),
       add("script", { src: "lab-book.js?v=" + LAB_VERSION })
     ]).catch((error) => { labLoading = null; throw error; });
@@ -1151,11 +1152,14 @@
   }
 
   // One request of the laboratory. Throws an Error with a text for the player.
+  // What the design floor saves goes in the background and holds nothing back.
+  const LAB_SAVES = ["designSave", "designCard"];
   async function labRequest(type, payload = {}) {
     const functions = functionsClient();
     if (!functions || !serverReady) throw new Error("Сервер ще не підключений. Спробуй за кілька секунд.");
-    if (actionBusy) throw new Error("Зачекай, попередня операція ще виконується.");
-    actionBusy = true;
+    const quiet = LAB_SAVES.includes(type);
+    if (!quiet && actionBusy) throw new Error("Зачекай, попередня операція ще виконується.");
+    if (!quiet) actionBusy = true;
     try {
       const data = await callServer(functions.httpsCallable("labAction"), { type, payload, opId: makeOpId() });
       stateEpoch += 1; // a heartbeat still in flight is older than this answer
@@ -1165,7 +1169,7 @@
       console.error("Дія лабораторії не виконана:", error);
       throw new Error(errorMessage(error));
     } finally {
-      actionBusy = false;
+      if (!quiet) actionBusy = false;
     }
   }
 

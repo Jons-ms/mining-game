@@ -46,6 +46,7 @@ function setup({ config = { testers: ["u1"] }, hasLab = true, cards = [], farm =
   return { db, fns, act, stored: () => db.read("labs/u1"), player: () => db.read("players/u1"), rate: () => db.read("market/bitc").rate };
 }
 afterEach(() => mock.restoreAll());
+const LOOK = { paint: "berry", pattern: "stripe", fan: "turbo", c1: "cyan", c2: "pink", glow: "steady", stickers: [{ id: "star", x: 52, y: 25, side: "front" }], texts: [] };
 const rejects = (promise, code, pattern = /./) => assert.rejects(promise, (error) => { assert.equal(error.code, code, error.message); assert.match(error.message, pattern); return true; });
 
 // ---- Access ----
@@ -318,6 +319,9 @@ test("no answer of any handler carries a secret of the laboratory", async () => 
   await run("buyColumn", { server: 0 });
   const { result } = await run("assemble", { chip: "cryp", parts: { mem: 0, cool: 0, power: 0, board: 0, firm: 0 } });
   await run("cards");
+  await run("designBuy", { group: "paint", id: "gold" });
+  await run("designSave", { design: answers[0][1].lab.design });
+  await run("designCard", { cardId: result.card.id, look: LOOK });
   await run("install", { cardId: result.card.id, server: 0, slot: 1 });
   await run("remove", { server: 0, slot: 1 });
   await run("pay", { all: true });
@@ -338,4 +342,62 @@ test("no answer of any handler carries a secret of the laboratory", async () => 
     if (type !== "heartbeat") assert.equal(typeof answer.serverNow, "number");
     assert.ok(answer.lab, type);
   }
+});
+
+// ---- The design floor ----
+
+test("a template is bought once, for money, and belongs to the design", async () => {
+  const { act, db, player } = setup({ player: { cash: 150000 } });
+  assert.deepEqual((await act("state")).lab.design.own, {});
+  const answer = await act("designBuy", { group: "form", id: "holo" });
+  assert.deepEqual([answer.state.cash, player().cash, answer.lab.design.own], [50000, 50000, { "form:holo": true }]);
+  await rejects(act("designBuy", { group: "form", id: "holo" }), "failed-precondition", /уже куплено/);
+  await rejects(act("designBuy", { group: "paint", id: "gold" }), "failed-precondition");
+  await rejects(act("designBuy", { group: "paint", id: "violet" }), "invalid-argument");
+  assert.deepEqual([player().cash, db.read("labs/u1/design/main").own], [50000, { "form:holo": true }]);
+  assert.equal((await act("cards")).lab.design, undefined, "only the actions that need the design read it");
+});
+
+test("the coins and the order are kept, and nothing of the player's money moves", async () => {
+  const { act, db, player } = setup();
+  const { design } = (await act("state")).lab;
+  const before = player().cash, coins = [design.coins[0], { ...design.coins[0], id: "c2", metal: "sea" }];
+  await act("designSave", { design: { ...design, own: { "form:holo": true }, coins, exhibit: { kind: "coins", card: null, coin: null } } });
+  const again = (await act("state")).lab.design;
+  assert.deepEqual([again.coins.map((coin) => coin.metal), again.exhibit.kind, again.own], [["gold", "sea"], "coins", {}], "purchases never come from the browser");
+  assert.equal(player().cash, before);
+  await rejects(act("designSave", { design: { ...design, coins: [{ ...coins[0], form: "holo" }] } }), "failed-precondition", /не куплено/);
+  assert.equal(db.read("labs/u1/design/main").coins.length, 2);
+});
+
+test("a card is painted only in the storage; its look goes with it and changes nothing else", async () => {
+  const { act, db, stored } = setup({ cards: [card("a")], labData: { multi: { level: 1, job: null }, raw: { cu: 9000, al: 9000, pl: 9000, si: 9000 } } });
+  db.put("labs/u1/cards/w", card("w", { worn: true }));
+  await rejects(act("designCard", { cardId: "a", look: LOOK }), "failed-precondition", /із сервера на склад/);
+  await rejects(act("designCard", { cardId: "nobody", look: LOOK }), "not-found");
+  await rejects(act("designCard", { look: LOOK }), "not-found");
+  const plain = (await act("state")).lab.field.a;
+  await act("remove", { server: 0, slot: 0 });
+  const { result } = await act("designCard", { cardId: "a", look: LOOK });
+  assert.deepEqual(result.card, { ...plain, look: LOOK }, "the same speed, light and rating");
+  assert.deepEqual((await act("cards")).result.cards.find((item) => item.id === "a").look, LOOK);
+  await act("install", { cardId: "a", server: 0, slot: 2 });
+  assert.deepEqual([stored().field.a.look, (await act("state")).lab.field.a.look], [LOOK, LOOK]);
+  await act("remove", { server: 0, slot: 2 });
+  await act("designCard", { cardId: "a", look: null });
+  assert.equal(db.read("labs/u1/cards/a").look, undefined, "without paint again");
+  await act("designCard", { cardId: "w", look: LOOK });
+  await act("repair", { cardId: "w" });
+  await rejects(act("designCard", { cardId: "w", look: null }), "failed-precondition", /ремонті/);
+  clock += H;
+  await act("take", { machine: "multi" });
+  assert.deepEqual(db.read("labs/u1/cards/w").look, LOOK, "the repair keeps the paint");
+});
+
+test("the account goes together with its design", async () => {
+  const { act, db, fns } = setup();
+  await act("designBuy", { group: "paint", id: "gold" });
+  assert.ok(db.read("labs/u1/design/main"));
+  await withAuth(() => fns.deleteAccount(as("u1", { confirm: true })));
+  assert.equal(db.read("labs/u1/design/main"), undefined);
 });

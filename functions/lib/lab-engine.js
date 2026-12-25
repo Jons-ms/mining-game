@@ -11,6 +11,7 @@
  */
 const engine = require("./engine.js");
 const rules = require("./lab-rules.js");
+const designs = require("./lab-design.js");
 const { dayKey } = require("./transfers.js");
 
 const { MACHINES, RAW, CHIP_IDS, PRICES, HOUR_MS, MINUTE_MS, Q_MAX } = rules;
@@ -57,7 +58,8 @@ function normalizeCard(card) {
     limitMs: count(card.limitMs),
     workedMs: count(card.workedMs),
     worn: card.worn === true,
-    madeAt: count(card.madeAt)
+    madeAt: count(card.madeAt),
+    ...(card.look && typeof card.look === "object" ? { look: card.look } : {}) // how the player has painted it (lab-design.js)
   };
 }
 
@@ -327,7 +329,8 @@ function moneyAmount(value, digits, minimum) {
 
 /*
  * Each action gets (lab, state, payload, ctx) and changes copies. ctx: { nowMs, randomInt, newId, card (the stored card of
- * the payload), save(card), drop(id) }. The returned value is `result`.
+ * the payload), design (a copy of the design floor, only for DESIGN_ACTIONS), save(card), drop(id) }. The returned value
+ * is `result`.
  */
 const ACTIONS = {
   buyRaw(lab, state, { item, kg }) {
@@ -477,6 +480,22 @@ const ACTIONS = {
   bookOpened(lab) {
     lab.bookOpened = true;
   },
+  // The design floor. A template is paid for once; a look changes only the picture of a card, and only in the storage.
+  designBuy(lab, state, payload, { design }) {
+    spend(state, designs.priceOf(design, payload));
+    design.own[`${payload.group}:${payload.id}`] = true;
+  },
+  designSave(lab, state, { design: sent }, { design }) {
+    Object.assign(design, designs.saveDesign(design, sent));
+  },
+  designCard(lab, state, { look }, ctx) {
+    if (Object.keys(lab.field).includes(ctx.cardId)) fail("failed-precondition", "Спершу забери карту із сервера на склад.");
+    const card = storedCard(lab, ctx);
+    const clean = designs.checkLook(ctx.design, look);
+    if (clean) card.look = clean; else delete card.look;
+    ctx.save(card);
+    return { card: publicCard(card) };
+  },
   // The attempts a browser kept on its own device before the server did: { mem: [[q, time, a, b, c], ...], ... }, the newest first.
   // They are older than everything the server has. What is already there (a list sent twice) is not added again.
   bringTries(lab, state, { tries }) {
@@ -505,8 +524,11 @@ function topUpPrice(amount, used) {
 const ACTION_TYPES = READ_ACTIONS.concat("buy", Object.keys(ACTIONS));
 const isRead = (type) => READ_ACTIONS.includes(type);
 // Actions that change the player's own balances (everything else stays inside the laboratory).
-const MONEY_ACTIONS = ["buy", "buyRaw", "buyChip", "upgrade", "buyMulti", "buyServer", "buyColumn"];
+const MONEY_ACTIONS = ["buy", "buyRaw", "buyChip", "upgrade", "buyMulti", "buyServer", "buyColumn", "designBuy"];
 const isMoney = (type) => MONEY_ACTIONS.includes(type);
+// Actions that need the design floor; the entrance ("state" and "buy") shows it.
+const DESIGN_ACTIONS = ["designBuy", "designSave", "designCard"];
+const needsDesign = (type) => DESIGN_ACTIONS.includes(type) || type === "state" || type === "buy";
 
 function checkAction(action) {
   const type = action && action.type;
@@ -516,16 +538,17 @@ function checkAction(action) {
 }
 
 /*
- * One action of the player. `lab` (null before the purchase) and `state` (the player) are already settled to ctx.nowMs.
- * Returns { lab, state, saved: [cards to store], dropped: [ids to delete], result, duplicate } and leaves the input untouched;
- * throws GameError when the action is not possible. A repeated opId changes nothing.
+ * One action of the player. `lab` (null before the purchase) and `state` (the player) are already settled to ctx.nowMs;
+ * `design` (lab-design.js, normalizeDesign) is there when needsDesign() says so.
+ * Returns { lab, state, design: the changed one or null, saved: [cards to store], dropped: [ids to delete], result, duplicate }
+ * and leaves the input untouched; throws GameError when the action is not possible. A repeated opId changes nothing.
  */
-function applyLabAction({ lab, state }, action, ctx) {
+function applyLabAction({ lab, state, design = null }, action, ctx) {
   const type = checkAction(action);
   const payload = action.payload && typeof action.payload === "object" ? action.payload : {};
   const saved = [];
   const dropped = [];
-  const done = (next, player, extra = {}) => ({ lab: next, state: player, saved, dropped, result: null, duplicate: false, ...extra });
+  const done = (next, player, extra = {}) => ({ lab: next, state: player, design: null, saved, dropped, result: null, duplicate: false, ...extra });
   if (type !== "buy" && !lab) fail("failed-precondition", "Лабораторію ще не куплено.");
   if (isRead(type)) return done(lab, state);
   if (lab && lab.ops.includes(action.opId)) return done(lab, state, { duplicate: true });
@@ -539,15 +562,16 @@ function applyLabAction({ lab, state }, action, ctx) {
     return done({ ...newLab(ctx.nowMs, ctx.randomInt), ops: [action.opId] }, player);
   }
   const next = clone(lab);
-  const result = ACTIONS[type](next, player, payload, { ...ctx, save: (card) => saved.push(card), drop: (id) => dropped.push(id) }) || null;
+  const drawn = DESIGN_ACTIONS.includes(type) ? clone(design) : null;
+  const result = ACTIONS[type](next, player, payload, { ...ctx, design: drawn, cardId: payload.cardId, save: (card) => saved.push(card), drop: (id) => dropped.push(id) }) || null;
   next.ops = lab.ops.concat(action.opId).slice(-MAX_OPS);
-  return done(next, player, { result });
+  return done(next, player, { result, design: type === "designBuy" || type === "designSave" ? drawn : null });
 }
 
 // The stored card an action needs, if any ("take" needs the repaired one).
 function neededCardId(lab, action) {
   const payload = action.payload || {};
-  if (action.type === "install" || action.type === "repair") return typeof payload.cardId === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(payload.cardId) ? payload.cardId : null;
+  if (["install", "repair", "designCard"].includes(action.type)) return typeof payload.cardId === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(payload.cardId) ? payload.cardId : null;
   if (action.type === "take" && payload.machine === "multi" && lab && lab.multi && lab.multi.job) return lab.multi.job.cardId || null;
   return null;
 }
@@ -556,7 +580,7 @@ function neededCardId(lab, action) {
 
 // `repairFrom`-`repairTo` is the whole interval of the board, never the time left, so the breakdown cannot be computed.
 function publicCard(card) {
-  return { id: card.id, chip: card.chip, parts: card.parts.slice(), ...statsOf(card), worn: card.worn, madeAt: card.madeAt };
+  return { id: card.id, chip: card.chip, parts: card.parts.slice(), ...statsOf(card), worn: card.worn, madeAt: card.madeAt, ...(card.look ? { look: card.look } : {}) };
 }
 
 function publicJob(job) {
@@ -584,5 +608,5 @@ function publicLab(lab) {
 
 module.exports = {
   ACTION_TYPES, CURRENCIES, SETTLE_EVERY_MS, newLab, normalizeLab, normalizeCard, settleLab, settleDue, bitcRatePerHour, lightOwed,
-  topUpPrice, wholeOf, checkAction, isRead, isMoney, applyLabAction, neededCardId, publicCard, publicLab
+  topUpPrice, wholeOf, checkAction, isRead, isMoney, needsDesign, applyLabAction, neededCardId, publicCard, publicLab
 };

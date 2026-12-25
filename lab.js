@@ -27,7 +27,7 @@
   const FLOORS = ["5 · Ринок монет", "4 · Аукціон", "3 · Дизайн", "2 · Поле лабораторії", "1 · Майстерня", "П · Підвал"];
   const FIELD_FLOOR = 3;
   const PINK = "#FF4FA8", CYAN = "#3FE0FF", GOLD = "#FBBF24", GREEN = "#4ADE80", VIOLET = "#8B6CFF", QUIET = "#6D5FD0";
-  const SHADES = { [PINK]: "#B8237A", [CYAN]: "#1689B8", [GOLD]: "#92400E", [GREEN]: "#14604E", [VIOLET]: "#4C3A9A", [QUIET]: "#2A2160" };
+  const SHADES = { [PINK]: "#B8237A", [CYAN]: "#1689B8", [GOLD]: "#92400E", [GREEN]: "#14604E", [VIOLET]: "#4C3A9A", [QUIET]: "#2A2160", "#FF9B7D": "#A8432C", "#A78BFA": "#4C3A9A", "#FFE3A8": "#8A6A2A" };
   // Every thing the player can press: [name, centre x, floor (0 is the top one), colour, box of the button].
   const THINGS = {
     mem: ["Пам’ять", 124, 4, PINK, [33, 1104, 182, 204]],
@@ -49,6 +49,10 @@
     soon1: ["Аукціон", null, 1, QUIET],
     soon2: ["Дизайн", null, 2, QUIET]
   };
+  // The machines of the design floor join THINGS as "d_paint", "d_press" ... when the server sends `lab.design` (lab-studio.js).
+  const isStudio = (id) => id.startsWith("d_");
+  // What is there: without the studios their floor is dark, with them it has no "скоро".
+  const isThere = (id, studio) => (isStudio(id) ? Boolean(studio) : id !== "soon2" || !studio);
   const SOON_ROOMS = [80, 450, 850, 1230]; // the sign "скоро" stands in every room of the dark floors
   const SERVERS = ["s1", "s2", "s3"];
   // Native pixels of building.png. Each layer is a strip: the base picture and 3 frames.
@@ -84,6 +88,9 @@
   // The cards of the vault, in the order they are swiped: [what the card is called, its colour].
   const WALLETS = { uah: ["₴", "#4ADE80"], cryp: ["CRYP", "#FF7ABC"], blue: ["Blue", CYAN], bitc: ["Bitc", "#FFAD3D"] };
   const WALLET_IDS = Object.keys(WALLETS);
+  // Every issued coin of the player has a card too, after the others: create() keeps them in WALLETS as "own:c2" ...
+  const isOwn = (currency) => currency.startsWith("own:");
+  const walletIds = () => WALLET_IDS.concat(Object.keys(WALLETS).filter(isOwn));
   const CARD_STEP = 332; // a card and the gap to the next one
   const HOLD_S = 10; // the sender may cancel during this time (transfers.js, HOLD_MS)
   const RAW_OF = { cu: "міді", al: "алюмінію", pl: "пластику", si: "кремнію" };
@@ -175,6 +182,9 @@
 
   // ---- The picture ----
 
+  // What the player has painted (lab-studio.js); create() sets it while the studios are open.
+  let painted = null;
+
   // building.png and its frames, then one layer for each thing the player has (docs/lab/DESIGN.md, section 3).
   function art({ lab, cards, now }) {
     const { vault, debt, working } = live(lab, now);
@@ -202,8 +212,10 @@
       const step = (n) => (slot) => SLOT_KINDS.indexOf(kinds[slot]) + n * 3;
       const all = kinds.map((_, slot) => slot), shining = all.filter((slot) => CHIP_IDS.includes(kinds[slot])), worn = all.filter((slot) => kinds[slot] === "worn");
       const layer = (tone, content) => (content ? `<i class="${tone}">${content}</i>` : "");
+      // The cards the player has painted, over the usual ones; the light of the shelf stays of the currency.
+      const own = (n) => (painted ? shining.map((slot) => { const face = painted.slotFace(server.slots[slot], s, n); return face ? box(1 + Math.floor(slot / 3) * 42, 2 + (slot % 3) * 25, slotW, slotH, `background:url(${face}) 0 0/100% 100%`) : ""; }).join("") : "");
       // The shining cards come last: their light falls on the slots around them.
-      let inner = rack(0) + slots(all.filter((slot) => !shining.includes(slot)), step(0)) + slots(shining, step(0));
+      let inner = rack(0) + slots(all.filter((slot) => !shining.includes(slot)), step(0)) + slots(shining, step(0)) + own(0);
       // The cabinet (server 2) has a lamp for each slot at the top.
       if (s === 1) inner += worn.concat(shining).map((slot) => box(81 + (slot % 3) * 4, 12 + Math.floor(slot / 3) * 3, 3, 2, `background:${kinds[slot] === "worn" ? GOLD : COINS[kinds[slot]][1]}`, "", kinds[slot] === "worn" && debt <= 0 ? "lab-alarm" : "")).join("");
       // During a debt nothing works, so nothing moves.
@@ -211,7 +223,7 @@
         const light = (left, top, tone, style) => tile(left, top, 15, 15, 5 * rackW, 0, tone, style);
         if (shining.length) {
           // The fans turn; the cards breathe with light, every second one in its turn.
-          inner += rack(1) + FRAMES.slice(1).map((tone, i) => layer(tone, rack(i + 2) + slots(shining, step(i + 1)))).join("")
+          inner += rack(1) + FRAMES.slice(1).map((tone, i) => layer(tone, rack(i + 2) + slots(shining, step(i + 1)) + own(i + 1))).join("")
             + layer("lab-glow", slots(shining.filter((_, i) => i % 2 === 0), step(4))) + layer("lab-glow late", slots(shining.filter((_, i) => i % 2), step(4)));
           // The light of the server: along the shelves with working cards, behind the grille, around the neon tube.
           if (s === 0) inner += [0, 1, 2].filter((shelf) => shining.some((slot) => slot % 3 === shelf)).map((shelf) => light(4, [27, 52, 78][shelf], "lab-run1", `;animation-delay:${-shelf * 1.3}s`)).join("");
@@ -258,14 +270,15 @@
       const tone = isSoon(id) ? "soon" : floor === 5 ? "low" : "";
       return `<button type="button" class="${tone}" data-do="open" data-arg="${id}"${extra} style="left:${left}px;top:${top}px;width:${width}px;height:${height}px;--c:${color};--s:${SHADES[color]}"><span>${name}${tag ? `<span class="lab-tag ${tag[1]}">${tag[0]}</span>` : ""}</span></button>`;
     };
-    return Object.keys(THINGS).map((id) => (id.startsWith("soon")
+    const moving = c.studio && c.studio.arranging();
+    return Object.keys(THINGS).filter((id) => isThere(id, c.studio) && !(moving && isStudio(id))).map((id) => (id.startsWith("soon")
       ? SOON_ROOMS.map((x, i) => plate(id, [x, WORLD.tops[THINGS[id][2]] + 16, 220, 204], i ? ' tabindex="-1" aria-hidden="true"' : "")).join("")
-      : plate(id, THINGS[id][4]))).join("");
+      : plate(id, THINGS[id][4]))).join("") + (moving ? c.studio.places() : "");
   }
 
   // The strip at the bottom: the things of this floor and the lift. The frame (what is on the screen) moves with the camera.
   function minimap(c) {
-    const dots = Object.keys(THINGS).filter((id) => THINGS[id][2] === c.ui.floor && THINGS[id][1]).map((id) => {
+    const dots = Object.keys(THINGS).filter((id) => THINGS[id][2] === c.ui.floor && THINGS[id][1] && isThere(id, c.studio)).map((id) => {
       const tag = tagOf(id, c);
       return `<i class="${tag && ["busy", "done"].includes(tag[1]) && !SERVERS.includes(id) ? tag[1] : ""}" style="left:${(THINGS[id][1] / WORLD.width * 100).toFixed(2)}%"></i>`;
     }).join("");
@@ -411,8 +424,14 @@
   const backTo = (part) => Object.entries(N.meltReturn(part)).filter(([, count]) => count);
   const inRepair = ({ multi }) => (multi && multi.job && multi.job.cardId) || null;
 
+  // The picture of a card: the usual one, or the one the player has painted.
+  const cardPicture = (card, k = 1) => {
+    const face = painted && painted.cardFace(card.id);
+    return face ? `<i class="lab-sprite" aria-hidden="true" style="width:${101 * k}px;height:${54 * k}px;background:url(${face}) 0 0/100% 100%"></i>` : sprite("card", k);
+  };
+
   function cardRow(card, act, { note = "", off = false } = {}) {
-    return `<button type="button" class="lab-card ${card.worn ? "worn" : ""}" data-do="${act}" data-arg="${card.id}"${off ? " disabled" : ""} style="--c:${COINS[card.chip][1]}">${sprite("card")}<span><b>${CHIP_NAMES[card.chip]}</b><small>${note || `${speedOf(card.chip, card.speed)} ${unitOf(card.chip)}<br>${num(card.kw, 1)} кВт`}</small></span><strong>${num(card.rating, 1)} %</strong></button>`;
+    return `<button type="button" class="lab-card ${card.worn ? "worn" : ""}" data-do="${act}" data-arg="${card.id}"${off ? " disabled" : ""} style="--c:${COINS[card.chip][1]}">${cardPicture(card)}<span><b>${CHIP_NAMES[card.chip]}</b><small>${note || `${speedOf(card.chip, card.speed)} ${unitOf(card.chip)}<br>${num(card.kw, 1)} кВт`}</small></span><strong>${num(card.rating, 1)} %</strong></button>`;
   }
   // The cards of the storage (they come from the server only when a panel needs them), the strongest first.
   function cardList(c, act, empty) {
@@ -428,7 +447,8 @@
   // The card in its slot, cut out of the picture of its server (42 x 29 native pixels); its fans turn while it mines.
   function slotPicture(server, slot, card, turning) {
     const top = [9, 14 - (slot % 3) * 2, 8][server], kind = SLOT_KINDS.indexOf(card.worn ? "worn" : card.chip);
-    return `<i class="pic" aria-hidden="true">${FRAMES.slice(0, turning && !card.worn ? 4 : 1).map((tone, n) => `<i class="${tone}" style="background:url(${ART}server-${server + 1}.png) ${-((kind + n * 3) * SLOT_TILE[0] + 10) * 2}px ${-(RACK_TILE[1] + slot * SLOT_TILE[1] + top) * 2}px/2604px 728px"></i>`).join("")}</i>`;
+    const own = (n) => { const face = painted && !card.worn && painted.slotFace(card.id, server, n); return face ? `<i style="background:url(${face}) -20px ${-top * 2}px/124px 90px"></i>` : ""; };
+    return `<i class="pic" aria-hidden="true">${FRAMES.slice(0, turning && !card.worn ? 4 : 1).map((tone, n) => `<i class="${tone}" style="background:url(${ART}server-${server + 1}.png) ${-((kind + n * 3) * SLOT_TILE[0] + 10) * 2}px ${-(RACK_TILE[1] + slot * SLOT_TILE[1] + top) * 2}px/2604px 728px">${own(n)}</i>`).join("")}</i>`;
   }
 
   // One card with everything it can do; it stands on a server or lies in the storage.
@@ -438,10 +458,11 @@
     if (!card) return { title: "Карта", sub: "", back: true, body: main(none("Цієї карти вже немає.")) };
     const repair = id === inRepair(c.lab);
     // The fans of a card that mines turn here too (card-fans.png: 3 more places of the blades).
-    const fans = spot && !card.worn && live(c.lab, c.now).debt <= 0 ? FRAMES.slice(1).map((tone, i) => `<i class="${tone}" style="background:url(${ART}card-fans.png) ${-i * 202}px 0/606px 108px"></i>`).join("") : "";
+    const blades = (i) => (painted && painted.cardFace(id, i + 1) ? `url(${painted.cardFace(id, i + 1)}) 0 0/202px 108px` : `url(${ART}card-fans.png) ${-i * 202}px 0/606px 108px`);
+    const fans = spot && !card.worn && live(c.lab, c.now).debt <= 0 ? FRAMES.slice(1).map((tone, i) => `<i class="${tone}" style="background:${blades(i)}"></i>`).join("") : "";
     const bars = MACHINES.map((type, i) => `<div><span>${PARTS[type][0]}</span><i><u style="width:${card.parts[i] / 4}%;background:${PARTS[type][2]}"></u></i><b>${percent(card.parts[i])}</b></div>`).join("");
     return { title: "Карта " + CHIP_NAMES[card.chip], sub: spot ? "Стоїть на сервері " + (spot.server + 1) : repair ? "У ремонті на мультистанку" : "Лежить на складі", back: true,
-      body: main(`<div class="lab-face ${card.worn ? "worn" : ""}" style="--c:${COINS[card.chip][1]}"><div class="lab-fans">${sprite("card", 2)}${fans}</div><span>Рейтинг<b>${num(card.rating, 1)} %</b></span></div>`, cardCells(card), `<div class="lab-bars">${bars}</div>`,
+      body: main(`<div class="lab-face ${card.worn ? "worn" : ""}" style="--c:${COINS[card.chip][1]}"><div class="lab-fans">${cardPicture(card, 2)}${fans}</div><span>Рейтинг<b>${num(card.rating, 1)} %</b></span></div>`, cardCells(card), `<div class="lab-bars">${bars}</div>`,
         card.worn && !repair ? warn("Карта зупинилась: плата зношена. Після ремонту рейтинг не зміниться.") + button("Відремонтувати", "fix", { arg: id, wait: c.wait }) : card.throttled ? throttle(card.parts[0], card.parts[1]) : "",
         spot ? button("Зняти на склад", "remove", { arg: `${spot.server}:${spot.slot}`, kind: "sec", wait: c.wait }) : repair || card.worn ? "" : button("Поставити на сервер", "hand", { arg: id })) };
   }
@@ -588,13 +609,14 @@
   const digitsIn = (currency) => (currency === "uah" ? 2 : 6);
   // The picture of a card, as wide as `width`; the four stand one under another on a sheet of 160 x 392.
   const cardArt = (currency, width) => { const k = width / 160; return `background:url(${ART}vault-cards.png) 0 ${-WALLET_IDS.indexOf(currency) * 98 * k}px/${width}px ${392 * k}px;width:${width}px;height:${98 * k}px`; };
-  const walletMoney = (currency, value) => (currency === "uah" ? uah(value) : `${coins(value)} ${WALLETS[currency][0]}`);
+  const walletMoney = (currency, value = 0) => (currency === "uah" ? uah(value) : `${coins(value)} ${WALLETS[currency][0]}`);
   // Never more than there is: the sum behind "Усе".
   const mostOf = (currency, have) => Math.floor(have * Math.pow(10, digitsIn(currency)) + 1e-6) / Math.pow(10, digitsIn(currency));
 
   // One face of the vault: the card with its balance and number. Without a number (a server older than this file) it has dots.
-  const bankCard = (currency, vault, numbers, on) => `<button type="button" class="lab-bank-card" data-do="currency" data-arg="${currency}" aria-pressed="${on}" aria-label="Картка ${WALLETS[currency][0]}, ${walletMoney(currency, vault[currency])}" style="${cardArt(currency, 320)};--c:${WALLETS[currency][1]}">`
-    + `<span class="brand">СХОВИЩЕ</span><span class="code">${WALLETS[currency][0]}</span><span class="label">Баланс</span><b>${walletMoney(currency, vault[currency])}</b><span class="number">${numbers ? groups(numbers[currency]) : "•••• •••• •••• ••••"}</span></button>`;
+  const ownSkin = (currency) => { const id = currency.slice(4), { row, hue } = painted.issued().find((one) => one.id === id); return `<i class="skin" style="background-position:0 ${row / 7 * 100}%;filter:hue-rotate(${hue}deg)"></i><img class="coin" alt="" src="${painted.coinFace(id)}">`; };
+  const bankCard = (currency, vault, numbers, on) => `<button type="button" class="lab-bank-card" data-do="currency" data-arg="${currency}" aria-pressed="${on}" aria-label="Картка ${WALLETS[currency][0]}, ${walletMoney(currency, vault[currency])}" style="${isOwn(currency) ? "width:320px;height:196px" : cardArt(currency, 320)};--c:${WALLETS[currency][1]}">${isOwn(currency) ? ownSkin(currency) : ""}`
+    + `<span class="brand">СХОВИЩЕ</span><span class="code">${WALLETS[currency][0]}</span><span class="label">Баланс</span><b>${walletMoney(currency, vault[currency])}</b><span class="number">${numbers && numbers[currency] ? groups(numbers[currency]) : "•••• •••• •••• ••••"}</span></button>`;
 
   // What has been mined or paid for the light today, the seconds since the last answer of the server included.
   function todayOf(lab, vault, now) {
@@ -640,11 +662,11 @@
     const cell = (name, value, tone = "") => `<div><span>${name}</span><b class="${tone}">${value}</b></div>`;
     const came = ((bank && bank.items) || []).filter((item) => !item.outgoing && item.currency === "uah" && kyivDay.format(new Date(item.at)) === kyivDay.format(new Date(now))).reduce((sum, item) => sum + item.amount, 0);
     const facts = currency === "uah" ? cell("Світло за сьогодні", today.light > 0 ? "−" + uah(today.light) : uah(0), "warm") + cell("Надійшло сьогодні", !bank || !bank.items ? "…" : came > 0 ? "+" + uah(came) : uah(0), "get")
-      : cell("Намайнено сьогодні", "+" + coins(today[currency]), "get") + cell("Майнить зараз", `${num(rate, 1)} / год`);
+      : cell("Намайнено сьогодні", "+" + coins(today[currency] || 0), "get") + cell("Майнить зараз", `${num(rate, 1)} / год`);
     return { sub: "Банк лабораторії", body: main(
-      `<div class="lab-bank"><div class="track" style="transform:translateX(${-WALLET_IDS.indexOf(currency) * CARD_STEP}px)">${WALLET_IDS.map((id) => bankCard(id, vault, lab.numbers, id === currency)).join("")}</div></div>`,
-      `<div class="lab-dots" role="group" aria-label="Картки">${WALLET_IDS.map((id) => `<button type="button" data-do="currency" data-arg="${id}" aria-pressed="${id === currency}" aria-label="${WALLETS[id][0]}" style="--c:${WALLETS[id][1]}"><i></i></button>`).join("")}</div>`,
-      `<div class="lab-pair bank">${button(icon("swap") + "Переказати", "toSend", { off: !lab.numbers })}${button(icon("copy") + "Номер", "copy", { kind: "sec", off: !lab.numbers })}</div>`,
+      `<div class="lab-bank"><div class="track" style="transform:translateX(${-walletIds().indexOf(currency) * CARD_STEP}px)">${walletIds().map((id) => bankCard(id, vault, lab.numbers, id === currency)).join("")}</div></div>`,
+      `<div class="lab-dots" role="group" aria-label="Картки">${walletIds().map((id) => `<button type="button" data-do="currency" data-arg="${id}" aria-pressed="${id === currency}" aria-label="${WALLETS[id][0]}" style="--c:${WALLETS[id][1]}"><i></i></button>`).join("")}</div>`,
+      `<div class="lab-pair bank">${button(icon("swap") + "Переказати", "toSend", { off: !lab.numbers || isOwn(currency) })}${button(icon("copy") + "Номер", "copy", { kind: "sec", off: !lab.numbers || !lab.numbers[currency] })}</div>`,
       lab.numbers ? "" : text("Картки отримають номери, щойно оновиться сервер. Зайди трохи пізніше."),
       state.debt > 0 ? warn(`Борг за світло ${uah(state.debt)}. Комісія за перекази ${num(N.DEBT_FEE_RATE * 100)} %.`, "bad") : "",
       `<div class="lab-cells two vault">${facts}</div>`,
@@ -657,7 +679,7 @@
     const days = [...new Set(rows.map((item) => item.day))];
     const chip = (id, name, color) => `<button type="button" data-do="logOf" data-arg="${id}" aria-pressed="${ui.logOf === id}" style="--c:${color}">${name}</button>`;
     return { title: "Історія", sub: ui.logOf === "all" ? "Усі картки Сховища" : "Картка " + WALLETS[ui.logOf][0], back: true, body: main(
-      `<div class="lab-tabs" role="group" aria-label="Чия історія">${chip("all", "Усі", GOLD)}${WALLET_IDS.map((id) => chip(id, WALLETS[id][0], WALLETS[id][1])).join("")}</div>`,
+      `<div class="lab-tabs ${walletIds().length > 5 ? "many" : ""}" role="group" aria-label="Чия історія">${chip("all", "Усі", GOLD)}${walletIds().map((id) => chip(id, WALLETS[id][0], WALLETS[id][1])).join("")}</div>`,
       days.map((day) => `<div class="lab-ops"><h3>${dayName(day, now)}</h3>${rows.filter((item) => item.day === day).map((item) => opRow(item)).join("")}</div>`).join("")
         || noRows(bank)) };
   }
@@ -969,7 +991,8 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
         `<button type="button" class="lab-auto" role="switch" aria-checked="${state.autoPay}" data-do="autoPay"${wait ? " disabled" : ""}><span><b>Автооплата зі Сховища</b><small>${hint}</small></span><b class="lab-switch"><i></i></b></button>`) };
     }
   };
-  const kindOf = (id) => (id.startsWith("soon") ? "soon" : MACHINES.includes(id) ? "machine" : SERVERS.includes(id) ? "server" : id);
+  PANELS.studio = (c) => c.studio.panel();
+  const kindOf = (id) => (id.startsWith("soon") ? "soon" : isStudio(id) ? "studio" : MACHINES.includes(id) ? "machine" : SERVERS.includes(id) ? "server" : id);
 
   // The whole panel of the chosen thing.
   function panel(c) {
@@ -977,8 +1000,8 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
     const make = PANELS[kindOf(id)];
     const view = { title: THINGS[id][0], sub: "", ...(make ? make(c) : { body: "" }) };
     const back = view.back ? `<button type="button" data-do="back" aria-label="Назад">${icon("back")}</button>` : "";
-    return `<div class="lab-head">${back}<div><h2>${view.title}</h2><p>${view.sub}</p></div><button type="button" data-do="shut" aria-label="Закрити">${icon("close")}</button></div>`
-      + `<div class="lab-body" data-key="${id}-${c.ui.tab}-${c.ui.step || ""}${c.ui.result ? "-result" : ""}${c.ui.paid ? "-paid" : ""}">${view.tabs ? tabsOf(c.ui, view.tabs) : ""}${view.body}</div>${view.foot ? `<div class="lab-foot">${view.foot}</div>` : ""}`;
+    return `<div class="lab-head">${back}<div><h2>${view.title}</h2><p>${view.sub}</p></div>${view.tool || ""}<button type="button" data-do="shut" aria-label="Закрити">${icon("close")}</button></div>${view.top || ""}`
+      + `<div class="lab-body" data-key="${view.key || ""}${id}-${c.ui.tab}-${c.ui.step || ""}${c.ui.result ? "-result" : ""}${c.ui.paid ? "-paid" : ""}">${view.tabs ? tabsOf(c.ui, view.tabs) : ""}${view.body}</div>${view.foot ? `<div class="lab-foot">${view.foot}</div>` : ""}`;
   }
 
   // ---- The night outside ----
@@ -1063,6 +1086,7 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
     let swipe = null, asked = 0, gaveUp = null; // the finger on the cards of the vault; the last search for a recipient; a transfer left to the server
     let night = null; // the scene outside; null inside the laboratory
     let hurry = null; // ends the look at the building on the entry (the player touched the screen)
+    let studio = null; // the design floor (lab-studio.js); null while the server does not send it
     let city = null; // what moves outside on a wide screen: { canvas, stop() }
     let wait = false; // a request is on the way
     let tries = null; // the last attempts this device kept before the server did
@@ -1073,7 +1097,7 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
     let drag = null, rider = null, scrub = null, lastView = null, signsTimer = null, moved = false, toastTimer = null, ticker = null, watcher = null, timers = [], skipped = false, leaving = null;
 
     // A card that already stands on a server (put there on another device) is no longer in the storage.
-    const context = () => ({ lab, ui, cards: cards && cards.filter((card) => !lab.field[card.id]), wait, now: host.serverNow(), player: host.player(), accounts: host.accounts(), bank, tries: triesOf });
+    const context = () => ({ lab, ui, cards: cards && cards.filter((card) => !lab.field[card.id]), wait, now: host.serverNow(), player: host.player(), accounts: host.accounts(), bank, tries: triesOf, studio });
     // What is open. Between two panels only the filter, the sliders, the parts on the table and the card of the vault are kept.
     const freshUi = ({ filter = "all", sliders = {}, table = {}, currency = "uah" } = {}) => ({ floor: 4, ride: null, sel: null, tab: "", step: null, result: null, pick: null, slot: null, view: null, hand: null, bill: null, paid: null, currency, to: "", who: null, sent: null, logOf: "all", amount: "", typed: false, all: false, tried: null, filter, sliders, table });
 
@@ -1140,20 +1164,25 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
       el.night.hidden = !night;
       cityLife();
       if (!lab) return;
+      if (studio) { Object.assign(THINGS, window.CrypLabStudio.things(studio.design().order)); ownWallets(); }
       const c = context();
       patch(el.art, art(c));
+      patch(el.studio, studio ? studio.world() : "");
       patch(el.plates, plates(c));
       el.plates.classList.toggle("off", Boolean(ui.sel));
       el.floors.forEach((node, floor) => {
         node.classList.toggle("on", (ui.ride ?? ui.floor) === floor);
+        if (floor === 2) node.classList.toggle("dim", !studio);
         node.setAttribute("aria-pressed", String(ui.floor === floor));
       });
       el.cabinButton.setAttribute("aria-label", `Ліфт, зараз: ${FLOORS[ui.floor]}. Тягни вгору або вниз`);
       patch(el.icon, bookIcon(c));
       patch(el.made, made ? madeScreen(made) : "");
-      patch(el.low, ui.sel || isWide() || flat() ? "" : minimap(c)); // a wide screen shows the floor whole; a phone on its side has no room
+      const tools = studio && !ui.sel && ui.floor === 2 && ui.ride === null ? studio.low() : "";
+      patch(el.low, tools + (ui.sel || isWide() || flat() || (studio && studio.arranging()) ? "" : minimap(c))); // a wide screen shows the floor whole; a phone on its side has no room
       patch(el.alerts, ui.sel ? "" : alerts(c, note));
       el.panel.hidden = !ui.sel;
+      el.panel.classList.toggle("studio", Boolean(ui.sel) && isStudio(ui.sel));
       if (ui.sel) {
         el.panel.style.setProperty("--c", THINGS[ui.sel][3]);
         el.panel.setAttribute("aria-label", THINGS[ui.sel][0]);
@@ -1162,6 +1191,45 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
         if (opened && !calm()) el.panel.animate([{ transform: flat() ? "translateX(100%)" : "translateY(100%)" }, { transform: "none" }], { duration: 320, easing: "cubic-bezier(.3,.7,.2,1)" });
       }
       place(animated);
+    }
+
+    // ---- The design floor ----
+    function dropWallets() { Object.keys(WALLETS).filter(isOwn).forEach((id) => { delete WALLETS[id]; }); }
+    function ownWallets() {
+      dropWallets();
+      studio.issued().forEach(({ id, tick, colour }) => { WALLETS["own:" + id] = [tick, colour]; });
+      if (!WALLETS[ui.currency]) ui = { ...ui, currency: "uah" };
+      if (ui.logOf !== "all" && !WALLETS[ui.logOf]) ui = { ...ui, logOf: "all" };
+    }
+    function openStudio(design) {
+      if (!design || !window.CrypLabStudio) return;
+      if (studio) { studio.adopt(design); return; }
+      studio = painted = window.CrypLabStudio.create({
+        panel: el.panel, view: el.view, world: el.studio, open: () => (ui && ui.sel && isStudio(ui.sel) ? ui.sel : null), near: () => Boolean(el && ui && !night && (ui.floor === 2 || ui.sel || ui.ride !== null)), calm,
+        // Every card of the player: those in the storage first, they can be painted.
+        cards: () => {
+          const best = (a, b) => b.rating - a.rating || b.madeAt - a.madeAt, repair = inRepair(lab);
+          return (cards || []).filter((card) => !lab.field[card.id]).sort(best).map((card) => ({ ...card, server: null, repair: card.id === repair })).concat(placed(lab).map(({ card, server }) => ({ ...card, server })).sort(best));
+        },
+        money: () => host.player().cash, busy: () => wait, nick: () => host.player().playerName || "CRYP", trial: Boolean(host.preview), toast, render: () => render(), goto: (id) => go(id), shut: () => shut(),
+        buy: async (group, id) => { const data = await send("designBuy", { group, id }); return data && data.lab.design && data.lab.design.own; },
+        // Goes in the background: the player keeps on painting. Returns whether the server has taken it.
+        save: async (type, payload) => {
+          const from = host, mine = session;
+          try {
+            const { result } = await from.request(type, payload);
+            if (mine === session && result && result.card && cards) cards = cards.map((card) => (card.id === result.card.id ? result.card : card));
+            return true;
+          } catch (error) { if (mine === session) toast(error.message); return false; }
+        },
+        take: async (id) => {
+          const spot = placed(lab).find((item) => item.card.id === id);
+          if (spot && (await send("remove", { server: spot.server, slot: spot.slot }))) { if (cards) cards = cards.concat(spot.card); render(); }
+        },
+        look: (x) => { camera.x = x - size().width / 2; render(true); }, pan: (dx) => { camera.x += dx; place(false); },
+        toWorld: (x) => { const { width, height } = size(), { k, ox } = frameOf(width, height, cabinAt(ui.floor)); return (x - el.view.getBoundingClientRect().left - ox) / k + (isWide() ? 0 : camera.x); }
+      });
+      studio.adopt(design);
     }
 
     // The storage and the switchboard keep the height of their tallest tab (parts shown whole), so switching tabs or filters
@@ -1213,11 +1281,13 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
         el.signs.style.transition = ease === "none" ? "opacity .3s" : ease + ", opacity .3s";
       }
       if (ui.sel) {
-        const [, x, floor] = THINGS[ui.sel], k = (wide ? 1.35 : level ? 1.25 : 1.55) * fit;
-        const y = WORLD.tops[floor] + (floor === 5 ? 150 : 140);
+        // The menu of the design is tall, so its machine is not enlarged and stands in what is left above the menu.
+        const menu = isStudio(ui.sel), above = height - el.panel.offsetHeight;
+        const [, x, floor] = THINGS[ui.sel], k = (menu ? (wide ? 1.15 : 1) : wide ? 1.35 : level ? 1.25 : 1.55) * fit;
+        const y = WORLD.tops[floor] + (floor === 5 ? 150 : menu ? 116 : 140);
         // A phone on its side: the panel stands at the right, the thing is shown in the middle of what is left.
         const middle = level ? (width - el.panel.offsetWidth) / 2 : width / 2;
-        let tx = middle - (x ?? camera.x + width / 2 / fit) * k, ty = (wide ? height * 0.3 : level ? height / 2 : 238) - y * k;
+        let tx = middle - (x ?? camera.x + width / 2 / fit) * k, ty = (level ? height / 2 : menu ? Math.max(154, (above + (wide ? 0 : 64)) / 2) : wide ? height * 0.3 : 238) - y * k;
         // On a wide screen the zoomed building still covers the whole window: nothing beyond its walls is shown.
         if (wide) { tx = Math.min(0, Math.max(width - FULL_WIDTH * k, tx)); ty = Math.min(0, Math.max(height - WORLD.height * k, ty)); }
         el.world.style.transform = `translate(${tx}px,${ty}px) scale(${k})`;
@@ -1280,6 +1350,7 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
         const data = await host.request(type, payload);
         if (mine !== session) return null;
         lab = data.lab;
+        openStudio(lab.design);
         return data;
       } catch (error) {
         if (mine === session) toast(error.message);
@@ -1374,26 +1445,26 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
     function onSwipeDown(event) {
       const track = event.isPrimary && event.target.closest(".lab-bank .track");
       moved = false;
-      if (track) swipe = { id: event.pointerId, x: event.clientX, dx: 0, track, base: -WALLET_IDS.indexOf(ui.currency) * CARD_STEP };
+      if (track) swipe = { id: event.pointerId, x: event.clientX, dx: 0, track, base: -walletIds().indexOf(ui.currency) * CARD_STEP };
     }
     function onSwipeMove(event) {
       if (!swipe || event.pointerId !== swipe.id) return;
       swipe.dx = event.clientX - swipe.x;
       if (!moved && Math.abs(swipe.dx) < 7) return;
       if (!moved) { moved = true; swipe.track.setPointerCapture(event.pointerId); }
-      const edge = swipe.base + swipe.dx > 0 || swipe.base + swipe.dx < -(WALLET_IDS.length - 1) * CARD_STEP;
+      const edge = swipe.base + swipe.dx > 0 || swipe.base + swipe.dx < -(walletIds().length - 1) * CARD_STEP;
       swipe.track.style.transition = "none";
       swipe.track.style.transform = `translateX(${swipe.base + swipe.dx * (edge ? 0.3 : 1)}px)`;
     }
     function onSwipeUp(event) {
       if (!swipe || event.pointerId !== swipe.id) return;
-      const { dx, track } = swipe, from = WALLET_IDS.indexOf(ui.currency);
+      const { dx, track } = swipe, from = walletIds().indexOf(ui.currency);
       swipe = null;
       if (!moved) return;
-      const to = Math.max(0, Math.min(WALLET_IDS.length - 1, from + (event.type !== "pointerup" || Math.abs(dx) < CARD_STEP / 5 ? 0 : dx < 0 ? 1 : -1)));
+      const to = Math.max(0, Math.min(walletIds().length - 1, from + (event.type !== "pointerup" || Math.abs(dx) < CARD_STEP / 5 ? 0 : dx < 0 ? 1 : -1)));
       track.style.transition = "";
       track.style.transform = `translateX(${-to * CARD_STEP}px)`;
-      if (to !== from) turnTo(WALLET_IDS[to]);
+      if (to !== from) turnTo(walletIds()[to]);
       setTimeout(() => { moved = false; }, 0);
     }
 
@@ -1402,6 +1473,7 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
       const opened = !ui.sel;
       ui = { ...freshUi(ui), floor: THINGS[id][2], sel: id, tab: id === "store" ? "raw" : id === "multi" ? "repair" : id === "meter" ? "bill" : "make", ...more };
       if (id === "vault" && bank && bank.pending) ui.step = "wait";
+      if (studio && isStudio(id)) studio.enter(id.slice(2));
       render(true, opened);
       needCards();
       if (id === "vault") openVault();
@@ -1410,7 +1482,7 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
     // its height is that of its tallest tab, so the cards must be known before they are looked at.
     async function needCards() {
       const { sel, step } = ui;
-      if (cards || wait || !(sel === "store" || step === "choose" || sel === "multi" || ui.hand)) return;
+      if (cards || wait || !(sel === "store" || step === "choose" || sel === "multi" || ui.hand || (sel && isStudio(sel)))) return;
       const data = await send("cards");
       if (data) { cards = data.result.cards; render(); }
     }
@@ -1418,6 +1490,7 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
       if (!ui.sel) return;
       const x = THINGS[ui.sel][1];
       if (x !== null) camera.x = x - size().width / 2;
+      if (studio && isStudio(ui.sel)) studio.flush();
       ui = { ...freshUi(ui), floor: ui.floor };
       render(true);
     }
@@ -1442,6 +1515,7 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
 
     const ACTS = {
       exit: () => leave(),
+      studio: (arg) => studio.act(arg),
       shop: () => leave(host.toShop),
       open: (id) => { if (ui.sel) shut(); else go(id); },
       shut,
@@ -1469,7 +1543,7 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
       noted: () => { note = false; render(); },
       buyMulti: () => act("buyMulti"),
       fix,
-      repair: async (id) => { if (await send("repair", { cardId: id })) shut(); else askCards(); },
+      repair: async (id) => { if (studio) await studio.flush(); if (await send("repair", { cardId: id })) shut(); else askCards(); },
       scrap: (value) => set({ step: "melt", view: value }),
       melt: () => { const [part, q] = ui.view.split(":"); start("melt", { part, q: Number(q) }); },
       stored: () => go("store", { tab: "cards" }),
@@ -1556,6 +1630,7 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
     }
     async function install(slot, cardId) {
       const server = SERVERS.indexOf(ui.sel);
+      if (studio) await studio.flush(); // the card goes to the server with its last paint
       if (!(await send("install", { server, slot, cardId }))) return askCards();
       if (cards) cards = cards.filter((card) => card.id !== cardId);
       set({ step: null, slot: null, hand: null });
@@ -1618,6 +1693,7 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
     }
 
     function onInput(event) {
+      if (event.target.dataset.studio) { studio.input(event.target); return; }
       if (event.target.dataset.number) {
         const field = event.target, to = digitsOf(field.value);
         // The spaces are put in while the caret is at the end; in the middle of the number they would throw it about.
@@ -1717,7 +1793,7 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
       if (book && ["ArrowLeft", "ArrowRight"].includes(event.key)) book.turn(event.key === "ArrowLeft" ? -1 : 1);
       if (event.key === "Escape") {
         event.preventDefault();
-        if (book) book.close(); else if (made) ACTS.madeStore(); else if (ui && ui.sel) shut(); else if (!night || night.step !== "light") leave();
+        if (book) book.close(); else if (made) ACTS.madeStore(); else if (studio && studio.arranging()) { studio.stopArranging(); render(); } else if (ui && ui.sel) shut(); else if (!night || night.step !== "light") leave();
       } else if (el && event.target === el.cabinButton && ["ArrowUp", "ArrowDown"].includes(event.key)) {
         event.preventDefault();
         ui = { ...ui, floor: Math.max(0, Math.min(5, ui.floor + (event.key === "ArrowUp" ? -1 : 1))) };
@@ -1741,7 +1817,7 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
       node.setAttribute("role", "dialog");
       node.setAttribute("aria-modal", "true");
       node.setAttribute("aria-label", "Лабораторія");
-      node.innerHTML = `<div class="lab-col"><div class="lab-night" hidden></div><div class="lab away" hidden><div class="lab-view"><div class="lab-world"><div class="lab-art"></div><div class="lab-plates"></div>`
+      node.innerHTML = `<div class="lab-col"><div class="lab-night" hidden></div><div class="lab away" hidden><div class="lab-view"><div class="lab-world"><div class="lab-art"></div><div class="lab-studio-place"></div><div class="lab-plates"></div>`
         + `<nav class="lab-shaft" aria-label="Ліфт"><img src="${ART}lift-shaft.png" alt="" draggable="false">${FLOORS.map((name, floor) => `<button type="button" class="${floor < 3 ? "dim" : ""}" data-do="floor" data-arg="${floor}" aria-label="Викликати ліфт: ${name.slice(4)}" style="top:${WORLD.tops[floor]}px"><span>${name[0]}</span></button>`).join("")}`
         + `<div class="lab-cabin"><i></i><button type="button"><img src="${ART}lift-cabin.png" alt="" draggable="false"></button></div></nav></div>`
         + `<div class="lab-signs">${FLOORS.map((name, floor) => `<span style="top:${WORLD.tops[floor] - 20}px">${name}</span>`).join("")}</div></div>`
@@ -1749,7 +1825,7 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
         + `<i class="lab-safe left" aria-hidden="true"></i><i class="lab-safe right" aria-hidden="true"></i><div class="lab-alerts"></div><div class="lab-low"></div><section class="lab-panel" hidden></section></div><div class="lab-made-place"></div><div class="lab-book-place"></div><div class="lab-toast" role="status"></div></div><div class="lab-veil" aria-hidden="true"></div>`;
       const find = (selector) => node.querySelector(selector);
       el = {
-        root: node, col: find(".lab-col"), night: find(".lab-night"), lab: find(".lab"), view: find(".lab-view"), world: find(".lab-world"), art: find(".lab-art"),
+        root: node, col: find(".lab-col"), night: find(".lab-night"), lab: find(".lab"), view: find(".lab-view"), world: find(".lab-world"), art: find(".lab-art"), studio: find(".lab-studio-place"),
         plates: find(".lab-plates"), shaft: find(".lab-shaft"), head: find(".lab-roofbar"), safeLeft: find(".lab-safe.left"), safeRight: find(".lab-safe.right"), floors: [...node.querySelectorAll(".lab-shaft > button")], cabin: find(".lab-cabin"), cabinButton: find(".lab-cabin button"),
         signs: find(".lab-signs"), icon: find(".lab-icon-place"), alerts: find(".lab-alerts"), low: find(".lab-low"), panel: find(".lab-panel"), made: find(".lab-made-place"), book: find(".lab-book-place"), toast: find(".lab-toast"), veil: find(".lab-veil")
       };
@@ -1845,8 +1921,10 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
       cover(false);
       if (book) book.destroy();
       if (city) city.stop();
+      if (studio) studio.destroy();
+      dropWallets();
       el.root.remove();
-      el = host = lab = cards = ui = night = city = bank = swipe = null;
+      el = studio = painted = host = lab = cards = ui = night = city = bank = swipe = null;
     }
 
     // The button and the phone's own "back" do the same: the browser history has one entry for the laboratory.
@@ -1908,6 +1986,8 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
         const stored = isStoreEmpty(loaded, null) ? (await host.request("cards")).result.cards : null;
         if (mine !== session) return;
         const complete = await bringTries(loaded);
+        if (complete.design) await pictures(["design-room", "design-body", "design-light", "design-glow"]);
+        if (mine === session) openStudio(complete.design);
         if (mine === session) { lab = complete; cards = stored; note = placed(lab).some((item) => item.card.worn); }
       };
       const wide = !quick && isCity();

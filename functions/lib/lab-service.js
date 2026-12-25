@@ -5,6 +5,7 @@
  *  - labs/{uid}: the laboratory of a player (the shape is in lab-engine.js, normalizeLab). Holds secrets: the browser gets
  *    only publicLab(). Never log this document.
  *  - labs/{uid}/cards/{cardId}: the cards in the storage and in repair. A card on a server lives inside labs/{uid}.field.
+ *  - labs/{uid}/design/main: the design floor (lab-design.js): purchases, coins, templates. Read only by the actions that need it.
  *  - cardNumbers/{number} with bank: "lab": the four cards of the vault (3001 to 3004), in the same registry as the cards of
  *    the ordinary bank. They are given out by the first labAction of a laboratory that has none; transfers find the player by them.
  *  - labConfig/access: { open, testers: [uid], hidden: [uid] }, made by the owner in the Firebase console. Without it nobody
@@ -21,6 +22,7 @@ const bitcMarket = require("./bitc-market.js");
 const bitcStore = require("./bitc-store.js");
 const rules = require("./lab-rules.js");
 const lab = require("./lab-engine.js");
+const designs = require("./lab-design.js");
 const { errorCode } = require("./errors.js");
 
 const ACCESS_CACHE_MS = 60000;
@@ -33,6 +35,7 @@ function createService(db, FieldValue) {
   const playerRef = (uid) => db.collection("players").doc(uid);
   const labRef = (uid) => db.collection("labs").doc(uid);
   const cardsRef = (uid) => labRef(uid).collection("cards");
+  const designRef = (uid) => labRef(uid).collection("design").doc("main");
   const numberRef = (number) => db.collection("cardNumbers").doc(number);
   const bitc = () => bitcStore.storeFor(db, FieldValue);
   let accessCache = null;
@@ -167,8 +170,10 @@ function createService(db, FieldValue) {
       const cardId = lab.neededCardId(settled, request);
       const card = cardId ? await transaction.get(cardsRef(uid).doc(cardId)) : null;
       const cards = request.type === "cards" ? await transaction.get(cardsRef(uid)) : null;
+      const drawn = lab.needsDesign(request.type) ? await transaction.get(designRef(uid)) : null;
+      const design = drawn && designs.normalizeDesign(drawn.exists ? drawn.data() : null);
 
-      const done = lab.applyLabAction({ lab: settled, state }, request, {
+      const done = lab.applyLabAction({ lab: settled, state, design }, request, {
         nowMs,
         randomInt: (min, max) => crypto.randomInt(min, max),
         newId: () => crypto.randomBytes(9).toString("base64url"),
@@ -185,12 +190,13 @@ function createService(db, FieldValue) {
         if (market) bitc().write(transaction, market);
       }
       for (const [currency, number] of Object.entries(numbers || {})) transaction.set(numberRef(number), { uid, currency, bank: "lab", createdAt: FieldValue.serverTimestamp() });
+      if (done.design) transaction.set(designRef(uid), { ...done.design, updatedAt: FieldValue.serverTimestamp() });
       done.saved.forEach((item) => transaction.set(cardsRef(uid).doc(item.id), item));
       done.dropped.forEach((id) => transaction.delete(cardsRef(uid).doc(id)));
       if (money) transaction.set(playerRef(uid), { ...done.state, serverManaged: true, schema: 2, updatedAt: FieldValue.serverTimestamp() });
       else transaction.set(playerRef(uid), { seenAt: nowMs }, { merge: true });
       return {
-        lab: lab.publicLab(done.lab), ...(money ? { state: done.state } : {}), ...(result ? { result } : {}),
+        lab: { ...lab.publicLab(done.lab), ...(design ? { design: done.design || design } : {}) }, ...(money ? { state: done.state } : {}), ...(result ? { result } : {}),
         ...(market ? { bitcRate: { price: Number(bitcMarket.priceOf(market).toFixed(2)), at: nowMs } } : {})
       };
     });
@@ -208,6 +214,7 @@ function createService(db, FieldValue) {
       const rate = (hidden.has(uid) ? 0 : farmRate) + (stored ? stored.dRate : 0);
       const market = rate > 0 ? await bitc().read((ref) => transaction.get(ref), Date.now(), secret) : null;
       if (stored) transaction.delete(labRef(uid));
+      transaction.delete(designRef(uid));
       if (stored && stored.numbers) Object.values(stored.numbers).forEach((number) => transaction.delete(numberRef(number)));
       if (market) {
         market.rate = Math.max(0, market.rate - rate);
