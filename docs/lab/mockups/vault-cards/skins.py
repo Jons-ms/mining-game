@@ -1,4 +1,4 @@
-# Skins for the cards of the players' own coins (stage 4, not in the game yet): the same size and rules as the pictures in cards.py.
+# Skins for the cards of the players' own coins (chosen on the design floor): the same size and rules as the pictures in cards.py.
 #   python3 docs/lab/mockups/vault-cards/skins.py some-folder
 import math, random, sys
 from PIL import Image, ImageDraw
@@ -189,8 +189,137 @@ def castle(px, d, c, rnd):
         for y in range(h, H): px[x, y] = (206, 218, 252) if y < h + 2 else mix((130, 146, 220), (54, 60, 140), (y - h) / 16)
     for _ in range(60): x, y = rnd.randrange(3, W - 3), rnd.randrange(6, 94); px[x, y] = (255, 255, 255)
 
+def synth(px, d, c, rnd):                    # the sun over a neon grid
+    ramp(px, 0, 0, W, 62, [(16, 6, 52), (74, 16, 108), (206, 40, 142), (255, 140, 92)]); stars(px, rnd, 46, 30, (255, 220, 255))
+    halo(px, 112, 40, 24, 58, (255, 120, 150), .5)
+    def sun(x, y):
+        k = (y - 16) / 48
+        if y > 34 and (y - 34) % 6 < 1 + (y - 34) // 8: return None
+        return mix((255, 240, 130), (255, 60, 150), dith(x, y, k * 8) / 8)
+    disc(px, 112, 40, 24, sun)
+    for x in range(W):                      # far mountains, lit from behind
+        h = int(61 - max(0, 13 - abs(x - 58) * .5 + 2 * math.sin(x * .9)) - max(0, 9 - abs(x - 86) * .55 + 1.5 * math.sin(x * 1.3)) - max(0, 12 - abs(x - 152) * .5 + 2 * math.sin(x * .8)))
+        for y in range(h, 62): px[x, y] = (46, 14, 86)
+        if h < 61: px[x, h] = (255, 110, 200)
+    for y in range(62, H):                  # the grid
+        t = (y - 62) / (H - 62)
+        for x in range(W):
+            u = (x - 112) / (3 + t * 34); near = abs(u - round(u)) * (3 + t * 34)
+            px[x, y] = (255, 92, 214) if near < .55 + t * .4 else mix((52, 12, 96), (20, 6, 52), t)
+    for i in range(1, 9):
+        y = int(62 + 36 * (i / 8.4) ** 2.1); d.line([0, y, W, y], fill=mix((255, 150, 230), (190, 60, 200), i / 9))
+    d.line([0, 62, W, 62], fill=(255, 214, 240))
+    for bx, top, lean in ((144, 26, -3), (153, 38, 2)):   # palms
+        for y in range(top, 72):
+            x = int(bx + lean * math.sin((72 - y) / 46 * 1.6)); d.line([x, y, x + 1, y], fill=(22, 6, 46))
+        tx = int(bx + lean * math.sin((72 - top) / 46 * 1.6))
+        for a in range(7):
+            ang = -2.95 + a * .47
+            for q in range(13):
+                x = tx + q * math.cos(ang); y = top + q * math.sin(ang) * .62 + (q / 6.2) ** 2.1
+                for e in range(2 if q < 10 else 1):
+                    if 0 <= x < W and 0 <= y + e < H: px[int(x), int(y + e)] = (22, 6, 46)
+
+def aurora(px, d, c, rnd):                   # the northern lights over a lake
+    ramp(px, 0, 0, W, 66, [(6, 10, 38), (10, 26, 70), (22, 58, 104)]); stars(px, rnd, 70, 50, (220, 236, 255))
+    for k, (y0, amp, wave, top, low) in enumerate(((44, 8, 21, (150, 90, 255), (60, 230, 200)), (34, 7, 15, (90, 120, 255), (90, 255, 170)), (50, 5, 28, (255, 110, 210), (120, 255, 190)))):
+        for x in range(W):
+            foot = y0 + amp * math.sin(x / wave + k * 1.9) + 3 * math.sin(x / 6 + k); tall = 17 + 8 * math.sin(x / 9 + k * 2.4) + 3 * math.sin(x * 1.1)
+            for i in range(int(tall) + 3):
+                y = int(foot - i)
+                if not 1 < y < 64: continue
+                t = i / (tall + 3); v = (1 - t) ** 1.3 * .82 * (.72 + .28 * math.sin(x * .8 + k * 2)); v = dith(x, y, v * 7) / 7
+                px[x, y] = mix(px[x, y], mix(low, top, t), v)
+    for x in range(W):                      # hills
+        h = int(60 - 5 * math.sin(x / 26 + 1) - 2 * math.sin(x / 7))
+        for y in range(h, 67): px[x, y] = (12, 30, 62) if y > h else (90, 170, 190)
+    def pine(x, base, h):
+        for i in range(h):
+            half = (i % 5) * .55 + i / h * 4.4
+            for X in range(int(x - half), int(x + half) + 1):
+                if 0 <= X < W: px[X, base - h + i] = (44, 92, 104) if X < x - half + 1.3 else (8, 20, 44)
+        d.line([x, base, x, base + 1], fill=(8, 20, 44))
+    for x, base, h in ((8, 68, 15), (18, 67, 11), (31, 68, 17), (43, 67, 10), (72, 67, 12), (82, 68, 16), (91, 67, 10), (134, 68, 15), (143, 67, 20), (153, 68, 26)): pine(x, base, h)
+    d.rectangle([106, 57, 121, 67], fill=(66, 38, 52)); d.polygon([(103, 57), (113, 48), (124, 57)], fill=(226, 238, 255)); d.line([104, 57, 123, 57], fill=(150, 176, 222)); d.rectangle([117, 47, 119, 52], fill=(66, 38, 52))
+    for x in (108, 115): d.rectangle([x, 60, x + 3, 63], fill=(255, 210, 100)); d.point([x, 60], fill=(255, 246, 200))
+    for i in range(9): x = 118 + int(2 * math.sin(i / 1.6)) + i // 3; d.line([x, 45 - i * 2, x + 1, 45 - i * 2], fill=mix((200, 214, 240), (40, 90, 130), i / 9))
+    for y in range(68, H):                  # the lake
+        for x in range(W):
+            s = px[max(0, min(W - 1, x + int(1.5 * math.sin(y * 1.4 + x / 30)))), max(0, 67 - int((y - 68) * 1.7))]; px[x, y] = mix(s, (8, 18, 54), .34 + (y - 68) / 80)
+        if y % 5 == 0:
+            for _ in range(5): x = rnd.randrange(4, W - 16); d.line([x, y, x + rnd.randrange(3, 10), y], fill=(110, 190, 200))
+    d.line([0, 68, W, 68], fill=(150, 214, 226))
+
+def jelly(px, d, c, rnd):                    # jellyfish in the deep
+    ramp(px, 0, 0, W, H, [(20, 70, 140), (14, 38, 110), (12, 18, 70), (8, 8, 40)])
+    for x in range(W):                      # light from above
+        for y in range(0, 74):
+            u = (x - y * .42) % 34
+            if u < 9 and (x + y) % 2 == 0: px[x, y] = mix(px[x, y], (120, 220, 255), .3 * (1 - y / 74))
+    def one(cx, cy, r, light, main, deep, seed):
+        halo(px, cx, cy, r * .5, r * 2.5, main, .5)
+        for n in range(-3, 4):              # the arms
+            x0 = cx + n * r * .27
+            for i in range(int(r * (2.5 - abs(n) * .2))):
+                y = int(cy + r * .3 + i); x = int(x0 + (1.1 + i * .06) * math.sin(i / (3.1 + r / 9) + n * .8 + seed))
+                if 0 <= x < W and y < H - 1:
+                    px[x, y] = mix(light if n % 2 else main, px[x, y], i / (r * 2.7))
+                    if n in (-1, 0, 1) and i < r * 1.5 and x + 1 < W: px[x + 1, y] = mix(main, px[x + 1, y], .2 + i / (r * 2.7))
+        for y in range(int(cy - r), int(cy + r * .36) + 1):
+            for x in range(int(cx - r), int(cx + r) + 1):
+                q = math.hypot((x - cx) / r, (y - cy) / (r * .96) if y < cy else (y - cy) / (r * .42))
+                if q > 1 or not (0 <= x < W and 0 <= y < H): continue
+                u = ((x - cx) * .5 + (y - cy) * .9) / r
+                v = light if u < -.62 else mix(light, main, .55) if u < -.3 else main if u < .22 else deep
+                if y > cy + r * .12 and (x + seed * 3) % 5 < 2: v = light
+                px[x, y] = mix(px[x, y], v, .94 if q > .86 else .84)
+        for a, b in ((-.42, -.3), (0, -.46), (.38, -.22), (.06, -.05)):
+            x, y = int(cx + a * r), int(cy + b * r); d.rectangle([x, y, x + max(1, r // 8), y + max(1, r // 8)], fill=light)
+    one(74, 58, 7, (190, 250, 255), (60, 200, 240), (24, 96, 190), 1); one(146, 24, 9, (226, 206, 255), (150, 110, 255), (72, 48, 180), 2); one(112, 36, 19, (255, 220, 240), (255, 96, 190), (160, 40, 150), 0)
+    for _ in range(46): x, y = rnd.randrange(3, W - 3), rnd.randrange(4, 90); px[x, y] = (150, 230, 255); px[x, y - 1] = mix(px[x, y - 1], (220, 250, 255), .5)
+    for x in range(W):                      # the bottom
+        h = int(88 + 3 * math.sin(x / 13) + 1.6 * math.sin(x / 4))
+        for y in range(h, H): px[x, y] = (10, 10, 36)
+        px[x, h] = (44, 60, 130)
+    for x0, col, n in ((62, (255, 110, 160), 5), (92, (255, 170, 90), 6), (104, (120, 240, 200), 4)):
+        for k in range(n):
+            for i in range(9 - abs(k - n // 2) * 2):
+                x = x0 + k * 2 + int(math.sin(i / 2 + k)); d.point([x, 89 - i], fill=mix(col, (30, 14, 60), .25 if (k + i) % 3 else 0))
+
+def launch(px, d, c, rnd):                   # a rocket leaves the ground
+    ramp(px, 0, 0, W, 78, [(8, 10, 40), (26, 28, 88), (92, 52, 130), (232, 120, 96)]); stars(px, rnd, 60, 48, (226, 232, 255))
+    disc(px, 78, 20, 8, lambda x, y: (240, 236, 214) if (x - 78) + (y - 20) < 3 else (196, 190, 200)); disc(px, 75, 18, 2, lambda *_: (206, 200, 204)); disc(px, 81, 23, 1, lambda *_: (176, 170, 190))
+    halo(px, 118, 62, 6, 62, (255, 170, 80), .8)
+    for x in range(W):
+        h = int(78 - 2 * math.sin(x / 15))
+        for y in range(h, H): px[x, y] = (24, 14, 44)
+        px[x, h] = (200, 100, 90)
+    for y in range(22, 80):                 # the tower
+        for x in (138, 146): d.point([x, y], fill=(48, 34, 76)); d.point([x + 1, y], fill=(150, 84, 96))
+        k = (y - 22) % 8
+        d.point([139 + k, y], fill=(96, 56, 90)); d.point([146 - k, y], fill=(96, 56, 90))
+        if y % 8 == 6: d.line([138, y, 147, y], fill=(120, 70, 96))
+    d.rectangle([141, 18, 143, 22], fill=(48, 34, 76)); d.rectangle([141, 16, 143, 17], fill=(255, 72, 96)); d.line([127, 36, 138, 36], fill=(120, 70, 96))
+    for i in range(46):                     # the fire
+        w = 3 + i * .1 + 1.2 * math.sin(i * 1.7); y = 47 + i
+        for x in range(int(118 - w), int(118 + w) + 1):
+            q = abs(x - 118) / w
+            if y < 82: px[x, y] = (255, 255, 236) if q < .4 else (255, 224, 110) if q < .75 else (255, 146, 50)
+    puffs = [(118 + side * k * 6.2 + rnd.uniform(-2, 2), 79 + abs(k) * .5 + row * 5 + rnd.uniform(-2, 2), rnd.uniform(4.5, 7.5) - row * .3) for row in range(3) for side in (-1, 1) for k in range(8)]
+    for x, y, r in sorted(puffs, key=lambda q: q[1]):
+        lit = max(0, 1 - abs(x - 118) / 40); tones = [mix(a, b, lit) for a, b in (((226, 208, 240), (255, 246, 206)), ((160, 134, 196), (255, 190, 120)), ((94, 70, 138), (214, 104, 84)))]
+        disc(px, x, y, r, lambda X, Y, x=x, y=y, r=r, tones=tones: tones[0 if (X - x) * .45 + (Y - y) < -.38 * r else 1 if (X - x) * .45 + (Y - y) < .3 * r else 2])
+    for y in range(6, 47):                  # the rocket
+        w = 6 if y > 18 else 6 * math.sqrt(max(0, (y - 5) / 13))
+        for x in range(int(118 - w), int(118 + w) + 1):
+            u = (x - 118) / 6; px[x, y] = (255, 255, 255) if u < -.2 else (214, 218, 242) if u < .45 else (140, 142, 196)
+    for y in (20, 41): d.line([112, y, 124, y], fill=(255, 79, 110)); d.line([112, y + 1, 124, y + 1], fill=(190, 40, 84))
+    disc(px, 118, 27, 3, lambda x, y: (190, 246, 255) if x + y < 144 else (48, 160, 220)); d.point([(115, 25), (121, 25), (115, 29), (121, 29)], fill=(90, 92, 150))
+    d.polygon([(112, 34), (106, 45), (106, 49), (112, 46)], fill=(255, 79, 110)); d.polygon([(124, 34), (130, 45), (130, 49), (124, 46)], fill=(170, 34, 80)); d.rectangle([115, 47, 121, 48], fill=(70, 62, 110))
+
 SKINS = [("planet", "Планета", (139, 108, 255), scene_own), ("city", "Місто", (224, 92, 255), city), ("fire", "Вулкан", (255, 88, 66), fire), ("forest", "Ліс", (182, 240, 60), forest),
-         ("light", "Маяк", (255, 225, 77), light), ("sakura", "Сакура", (255, 158, 181), sakura), ("island", "Острів", (95, 240, 208), island), ("castle", "Замок", (201, 214, 255), castle)]
+         ("light", "Маяк", (255, 225, 77), light), ("sakura", "Сакура", (255, 158, 181), sakura), ("island", "Острів", (95, 240, 208), island), ("castle", "Замок", (201, 214, 255), castle),
+         ("synth", "Синтвейв", (255, 92, 214), synth), ("aurora", "Північ", (110, 240, 200), aurora), ("jelly", "Медузи", (255, 120, 200), jelly), ("launch", "Старт", (255, 170, 90), launch)]
 
 def draw(fn, c):
     im = Image.new("RGB", (W, H)); px = im.load(); d = ImageDraw.Draw(im); fn(px, d, c, random.Random(4))
@@ -203,7 +332,7 @@ def draw(fn, c):
     return im
 
 if __name__ == "__main__":
-    out = sys.argv[1]; sheet = Image.new("RGB", (330 * 4, 206 * 2), (10, 7, 34))
+    out = sys.argv[1]; sheet = Image.new("RGB", (330 * 4, 206 * 3), (10, 7, 34))
     for i, (key, _, c, fn) in enumerate(SKINS):
         im = draw(fn, c); im.save(f"{out}/s-{key}.png"); sheet.paste(im.resize((W * 2, H * 2), 0), (i % 4 * 330, i // 4 * 206))
     sheet.save(f"{out}/skins.png")

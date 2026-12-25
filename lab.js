@@ -202,7 +202,7 @@
     lab.servers.forEach((server, s) => {
       if (!server) return;
       const [x, y] = RACKS[s], [rackW, rackH] = RACK_TILE, [slotW, slotH] = SLOT_TILE;
-      const tile = (left, top, w, h, sheetX, sheetY, tone = "", style = "") => box(left, top, w, h, `background:url(${ART}server-${s + 1}.png) ${-sheetX * 2}px ${-sheetY * 2}px/2604px 728px${style}`, "", tone);
+      const tile = (left, top, w, h, sheetX, sheetY, tone = "", style = "") => box(left, top, w, h, `background:url(${ART}server-${s + 1}.png?v=2) ${-sheetX * 2}px ${-sheetY * 2}px/2604px 728px${style}`, "", tone);
       const kinds = server.slots.map((id, slot) => {
         const card = id && lab.field[id];
         return slot >= server.columns * N.SLOTS_PER_COLUMN ? "shut" : !card ? "" : card.worn ? "worn" : card.chip;
@@ -226,7 +226,7 @@
           // The fans turn; the cards breathe with light, every second one in its turn.
           inner += rack(1) + FRAMES.slice(1).map((tone, i) => layer(tone, rack(i + 2) + slots(shining, step(i + 1)))).join("")
             + layer("lab-glow", slots(shining.filter((_, i) => i % 2 === 0), step(4))) + layer("lab-glow late", slots(shining.filter((_, i) => i % 2), step(4)))
-            + own(0) + FRAMES.slice(1).map((tone, i) => layer(tone, own(i + 1))).join("");
+            + own(0) + layer("lab-f0", own(4)) + FRAMES.slice(1).map((tone, i) => layer(tone, own(i + 1))).join("");
           // The light of the server: along the shelves with working cards, behind the grille, around the neon tube.
           if (s === 0) inner += [0, 1, 2].filter((shelf) => shining.some((slot) => slot % 3 === shelf)).map((shelf) => light(4, [27, 52, 78][shelf], "lab-run1", `;animation-delay:${-shelf * 1.3}s`)).join("");
           else inner += s === 1 ? light(36, 7, "lab-run2") : light(3, 3, "lab-run3");
@@ -450,7 +450,7 @@
   function slotPicture(server, slot, card, turning) {
     const top = 9 + LOWER(server, slot), kind = SLOT_KINDS.indexOf(card.worn ? "worn" : card.chip);
     const own = (n) => { const face = painted && !card.worn && painted.slotFace(card.id, n); return face ? `<i style="background:url(${face}) -20px -18px/124px 90px"></i>` : ""; };
-    return `<i class="pic" aria-hidden="true">${FRAMES.slice(0, turning && !card.worn ? 4 : 1).map((tone, n) => `<i class="${tone}" style="background:url(${ART}server-${server + 1}.png) ${-((kind + n * 3) * SLOT_TILE[0] + 10) * 2}px ${-(RACK_TILE[1] + slot * SLOT_TILE[1] + top) * 2}px/2604px 728px">${own(n)}</i>`).join("")}</i>`;
+    return `<i class="pic" aria-hidden="true">${FRAMES.slice(0, turning && !card.worn ? 4 : 1).map((tone, n) => `<i class="${tone}" style="background:url(${ART}server-${server + 1}.png?v=2) ${-((kind + n * 3) * SLOT_TILE[0] + 10) * 2}px ${-(RACK_TILE[1] + slot * SLOT_TILE[1] + top) * 2}px/2604px 728px">${own(n)}</i>`).join("")}${turning && !card.worn ? `<i class="lab-f0">${own(4)}</i>` : ""}</i>`;
   }
 
   // One card with everything it can do; it stands on a server or lies in the storage.
@@ -616,9 +616,11 @@
   const mostOf = (currency, have) => Math.floor(have * Math.pow(10, digitsIn(currency)) + 1e-6) / Math.pow(10, digitsIn(currency));
 
   // One face of the vault: the card with its balance and number. Without a number (a server older than this file) it has dots.
-  const ownSkin = (currency) => { const id = currency.slice(4), { row, hue } = painted.issued().find((one) => one.id === id); return `<i class="skin" style="background-position:0 ${row / 7 * 100}%;filter:hue-rotate(${hue}deg)"></i><img class="coin" alt="" src="${painted.coinFace(id)}">`; };
-  const bankCard = (currency, vault, numbers, on) => `<button type="button" class="lab-bank-card" data-do="currency" data-arg="${currency}" aria-pressed="${on}" aria-label="Картка ${WALLETS[currency][0]}, ${walletMoney(currency, vault[currency])}" style="${isOwn(currency) ? "width:320px;height:196px" : cardArt(currency, 320)};--c:${WALLETS[currency][1]}">${isOwn(currency) ? ownSkin(currency) : ""}`
-    + `<span class="brand">СХОВИЩЕ</span><span class="code">${WALLETS[currency][0]}</span><span class="label">Баланс</span><b>${walletMoney(currency, vault[currency])}</b><span class="number">${numbers && numbers[currency] ? groups(numbers[currency]) : "•••• •••• •••• ••••"}</span></button>`;
+  const bankCard = (currency, vault, numbers, on) => {
+    const own = isOwn(currency) && painted.issued().find((one) => "own:" + one.id === currency);
+    return `<button type="button" class="lab-bank-card ${own ? own.tone : ""}" data-do="currency" data-arg="${currency}" aria-pressed="${on}" aria-label="Картка ${WALLETS[currency][0]}, ${walletMoney(currency, vault[currency])}" style="${own ? `width:320px;height:196px;--line:${own.line}` : cardArt(currency, 320)};--c:${WALLETS[currency][1]}">${own ? `${own.skin}<img class="coin" alt="" src="${painted.coinFace(own.id)}">` : ""}`
+    + `<span class="brand">СХОВИЩЕ</span><span class="code">${WALLETS[currency][0]}</span><span class="label">${own ? own.name : "Баланс"}</span><b>${walletMoney(currency, vault[currency])}</b><span class="number">${numbers && numbers[currency] ? groups(numbers[currency]) : "•••• •••• •••• ••••"}</span></button>`;
+  };
 
   // What has been mined or paid for the light today, the seconds since the last answer of the server included.
   function todayOf(lab, vault, now) {
@@ -1215,7 +1217,7 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
           const best = (a, b) => b.rating - a.rating || b.madeAt - a.madeAt, repair = inRepair(lab);
           return (cards || []).filter((card) => !lab.field[card.id]).sort(best).map((card) => ({ ...card, server: null, repair: card.id === repair })).concat(placed(lab).map(({ card, server }) => ({ ...card, server })).sort(best));
         },
-        money: () => host.player().cash, busy: () => wait, nick: () => host.player().playerName || "CRYP", trial: Boolean(host.preview), toast, render: () => render(), goto: (id) => go(id), shut: () => shut(),
+        loaded: () => Boolean(cards), money: () => host.player().cash, busy: () => wait, nick: () => host.player().playerName || "CRYP", trial: Boolean(host.preview), toast, render: () => render(), goto: (id) => go(id), shut: () => shut(),
         buy: async (group, id) => { const data = await send("designBuy", { group, id }); return data && data.lab.design && data.lab.design.own; },
         // Goes in the background: the player keeps on painting. Returns whether the server has taken it.
         save: async (type, payload) => {
@@ -1979,7 +1981,7 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
       image.onload = image.onerror = resolve;
       image.src = fileOf(name);
     })));
-    const buildingPictures = () => Promise.all([pictures(["building", "building-f1", "building-f2", "building-f3"], partOf), pictures(["lift-shaft", "lift-cabin", "sprites", "server-1", "server-2", "server-3", "card-fans"])]);
+    const buildingPictures = () => Promise.all([pictures(["building", "building-f1", "building-f2", "building-f3"], partOf), pictures(["lift-shaft", "lift-cabin", "sprites", "card-fans"]), pictures(["server-1", "server-2", "server-3"], partOf)]);
 
     // The usual visit: the lit building at night, then the flight into the lift. The server is asked meanwhile.
     async function enter() {

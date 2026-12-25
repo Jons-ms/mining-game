@@ -60,9 +60,10 @@
 .lab-art span, .lab-art i { position: absolute; display: block; }
 .lab-art i { left: 0; top: 0; width: 100%; height: 100%; }
 /* Pictures of 4 frames: the first is always there, the other three show one after another. */
-.lab-f1, .lab-f2, .lab-f3 { opacity: 0; animation: lab-frame .88s steps(1, end) infinite; }
+.lab-f0, .lab-f1, .lab-f2, .lab-f3 { opacity: 0; animation: lab-frame .88s steps(1, end) infinite; }
 .lab-f2 { animation-delay: .22s; }
 .lab-f3 { animation-delay: .44s; }
+.lab-f0 { animation-delay: -.22s; } /* the last quarter: while the still picture under the others is seen */
 @keyframes lab-frame { 0% { opacity: 1; } 25%, 100% { opacity: 0; } }
 /* Servers (`--d`: every server in its own time). Everything here is unseen until its animation shows it, so without animations it is not there. */
 .lab-glow { opacity: 0; animation: lab-glow 2.8s steps(1, end) var(--d) infinite; }
@@ -463,6 +464,11 @@
 .lab-bank .track { display: flex; gap: 12px; width: max-content; padding: 0 calc(50% - 160px); transition: transform .28s cubic-bezier(.3, .7, .2, 1); }
 .lab-root .lab-bank-card { position: relative; flex: none; overflow: hidden; color: #FFFFFF; image-rendering: pixelated; text-align: left; touch-action: pan-y; }
 .lab-bank-card > * { position: absolute; left: 26px; white-space: nowrap; }
+.ink-tone { --ink: var(--line); }
+.ink-ice { --ink: #C2F7FF; --shade: 2px 2px 0 #0D3F6E; }
+.ink-gold { --ink: #FFE08A; --shade: 2px 2px 0 #7A3D0B; }
+.ink-neon { --shade: 0 0 2px var(--line), 0 0 5px var(--line), 0 0 11px var(--line), 2px 2px 0 rgba(12, 8, 34, .8); }
+.lab-bank-card[class*="ink-"] :is(.brand, .label, b, .number) { color: var(--ink, #FFFFFF); text-shadow: var(--shade, 2px 2px 0 rgba(12, 8, 34, .85)); }
 .lab-bank-card .brand { left: 18px; top: 17px; font: 400 10px/12px "Press Start 2P", monospace; text-shadow: 2px 2px 0 rgba(12, 8, 34, .85); }
 .lab-bank-card .code { left: auto; right: 16px; top: 12px; padding: 2px 8px; background: #0C0822; color: var(--c); font-size: 18px; font-weight: 600; line-height: 19px; }
 .lab-bank-card .label { top: 57px; color: #D9D2F7; font-size: 17px; line-height: 18px; }
@@ -745,7 +751,22 @@
 .lab-studio .case .skin { width: 112px; height: 68px; }
 .lab-studio > b { position: absolute; top: 34px; width: 184px; height: 206px; opacity: 0; background: radial-gradient(closest-side, #FFFFFF, transparent); mix-blend-mode: plus-lighter; animation: lab-hit .7s steps(7); }
 @keyframes lab-hit { from { opacity: .95; } to { opacity: 0; } }
-.lab-root .skin { display: block; background: url(assets/lab/design-skins.png) 0 0/100% 800%; image-rendering: pixelated; }
+.lab-root .skin { display: block; background: url(assets/lab/design-skins.png?v=2) 0 0/100% 1200%; image-rendering: pixelated; position: relative; overflow: hidden; }
+/* What shines over the picture of a bank card. */
+.lab-root .gleam { position: absolute; inset: 0; display: block; overflow: hidden; }
+.gleam::before, .gleam::after { position: absolute; }
+.gleam.sheen::before { content: ""; top: -10%; left: 0; width: 34px; height: 120%; background: rgba(255, 255, 255, .22); box-shadow: 44px 0 0 -9px rgba(255, 255, 255, .18); transform: translateX(110px) skewX(-24deg); animation: lab-sheen 5s steps(30, end) infinite; }
+@keyframes lab-sheen { 0% { transform: translateX(-120px) skewX(-24deg); } 34%, 100% { transform: translateX(420px) skewX(-24deg); } }
+.gleam.foil::before { content: ""; inset: 0 -78px 0 0; opacity: .5; background: repeating-linear-gradient(115deg, #FF4FA8 0 14px, #FBBF24 14px 28px, #4ADE80 28px 42px, #3FE0FF 42px 56px, #8B6CFF 56px 70px); mix-blend-mode: overlay; animation: lab-foil 5s steps(38, end) infinite; }
+.gleam.foil::after { content: ""; inset: 0 -78px 0 0; opacity: .16; background: repeating-linear-gradient(115deg, #FF9CCB 0 14px, #FFF0A8 14px 28px, #B6F7CC 28px 42px, #C2F7FF 42px 56px, #C4B1FF 56px 70px); animation: lab-foil 5s steps(38, end) infinite; }
+@keyframes lab-foil { to { transform: translateX(-77.2px); } }
+.gleam.stars::before { content: ""; left: 18%; top: 12%; width: 2px; height: 2px; background: #FFFFFF; box-shadow: 46px 14px #BDEBFF, 92px 4px #FFFFFF, 20px 40px #FFE9A0, 128px 30px #FFFFFF, 74px 58px #FFC2E2, 160px 12px #BDEBFF, 180px 52px #FFFFFF, 6px 74px #BDEBFF, 110px 84px #FFFFFF; animation: lab-twinkle 1.8s steps(4, end) infinite alternate; }
+@keyframes lab-twinkle { from { opacity: 1; } to { opacity: .15; } }
+.gleam.stars::after { content: ""; left: 20%; top: 6%; width: 38px; height: 2px; background: linear-gradient(90deg, transparent, #FFFFFF); transform: rotate(27deg) translateX(30px); animation: lab-fall 3.4s steps(22, end) infinite; }
+@keyframes lab-fall { 0% { opacity: 1; transform: rotate(27deg) translateX(-60px); } 26% { opacity: 1; } 32%, 100% { opacity: 0; transform: rotate(27deg) translateX(260px); } }
+.gleam.scan { background: repeating-linear-gradient(0deg, rgba(12, 8, 34, .3) 0 2px, transparent 2px 4px); }
+.gleam.scan::after { content: ""; left: 0; right: 0; top: 0; height: 22%; background: linear-gradient(0deg, rgba(180, 255, 240, .3), transparent); transform: translateY(120%); animation: lab-scan 3.6s steps(36, end) infinite; }
+@keyframes lab-scan { from { transform: translateY(-100%); } to { transform: translateY(460%); } }
 .lab-root canvas[data-canvas] { display: block; image-rendering: pixelated; }
 /* Moving the machines: a frame around each one. */
 .lab-place { position: absolute; top: 624px; width: 184px; height: 230px; cursor: grab; touch-action: none; }
@@ -775,6 +796,8 @@
 .lab-rooms button[aria-pressed="true"], .lab-pieces button[aria-pressed="true"] { background: var(--c); box-shadow: none; color: #0C0822; }
 .lab-stage { flex: none; position: relative; display: flex; align-items: center; justify-content: center; height: 186px; overflow: hidden; background: #120D33; box-shadow: inset 0 0 0 2px #2A2068; }
 .lab-stage.coin { height: 192px; }
+.lab-stage.bank { height: 200px; background: none; box-shadow: none; }
+@media (max-width: 351px) { .lab-stage.bank .lab-bank-card { transform: scale(.88); } }
 .lab-stage > canvas { flex: none; touch-action: none; }
 .lab-stage.card > canvas { width: 351px; height: 198px; }
 .lab-stage.card > .move { cursor: move; }
@@ -795,9 +818,13 @@
 .lab-stage .forms button[aria-pressed="true"] { background: #FBBF24; box-shadow: none; color: #0C0822; }
 .lab-panel.studio button:disabled svg { stroke: #5D4FA8; }
 .lab-steps { flex: none; display: grid; grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; gap: 6px; }
-.lab-steps button, .lab-root .lab-quiet { display: flex; align-items: center; justify-content: center; gap: 6px; height: 42px; background: #1A1442; box-shadow: inset 0 0 0 2px #4B3A9A; font-size: 18px; font-weight: 600; }
+.lab-steps button, .lab-root .lab-quiet { flex: none; display: flex; align-items: center; justify-content: center; gap: 6px; height: 42px; background: #1A1442; box-shadow: inset 0 0 0 2px #4B3A9A; font-size: 18px; font-weight: 600; }
 .lab-steps button:disabled, .lab-root .lab-quiet:disabled { color: #5D4FA8; }
 .lab-pieces { flex: none; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; }
+.lab-pieces.even { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.lab-pieces.five { grid-template-columns: 1.2fr 1.2fr 1fr 1fr 1fr .72fr; }
+.lab-pieces.five button { font-size: 17px; }
+.lab-pieces .undo { display: flex; align-items: center; justify-content: center; }
 .lab-pieces.three { grid-template-columns: 1fr 1fr 1.5fr; }
 .lab-pieces button { height: 38px; background: #1A1442; box-shadow: inset 0 0 0 2px #4B3A9A; color: #D9D2F7; font-size: 18px; font-weight: 600; }
 .lab-tiles { flex: none; }
@@ -812,9 +839,12 @@
 /* The showcase: video cards three in a row, bank cards two, both at their own size. */
 .lab-tiles.cards button { width: calc((100% - 12px) / 3); }
 .lab-tiles.cards img { width: 101px; max-width: 100%; height: auto; }
+.lab-tiles.glows button { width: calc((100% - 12px) / 3); }
+.lab-tiles.glows img { width: 105px; max-width: 100%; height: 62px; object-fit: cover; }
 .lab-tiles.banks button { width: calc((100% - 6px) / 2); padding-top: 8px; }
 .lab-tiles .bank { position: relative; display: block; width: 100%; max-width: 160px; aspect-ratio: 160 / 98; }
 .lab-tiles .bank .skin { width: 100%; height: 100%; }
+.lab-tiles .bank b { font-style: normal; position: absolute; left: 9px; top: 36px; color: var(--ink, #FFFFFF); font-size: 24px; font-weight: 600; line-height: 24px; text-shadow: var(--shade, 2px 2px 0 rgba(12, 8, 34, .85)); }
 .lab-tiles .bank img { position: absolute; right: 5px; bottom: 5px; width: 32px; height: 32px; }
 .lab-root .lab-tiles .new { justify-content: center; background: transparent; box-shadow: none; border: 2px dashed #8FF0FF; color: #A5F3FC; }
 .lab-tiles .new b { font-size: 36px; font-weight: 500; line-height: 34px; }
@@ -848,15 +878,8 @@
 .lab-trial p { flex: 1; min-width: 0; color: #C9C0EE; font-size: 18px; line-height: 19px; }
 .lab-trial p b { display: block; color: #FFFFFF; font-size: 21px; font-weight: 600; line-height: 22px; }
 .lab-root .lab-trial .lab-btn { width: auto; padding: 0 16px; }
-.lab-skin { position: relative; width: 294px; height: 180px; overflow: hidden; }
-.lab-skin > * { position: absolute; left: 16px; white-space: nowrap; }
-.lab-skin .skin, .lab-bank-card .skin { inset: 0; width: 100%; height: 100%; }
-.lab-skin .brand { top: 16px; font: 400 10px/12px "Press Start 2P", monospace; }
-.lab-skin .code { left: auto; right: 12px; top: 12px; padding: 1px 8px; background: rgba(12, 8, 34, .85); font-weight: 600; }
-.lab-skin .label { top: 54px; font-size: 17px; }
-.lab-skin b { top: 74px; font-size: 30px; font-weight: 600; line-height: 32px; text-shadow: 2px 2px 0 #0C0822; }
-.lab-skin .number { bottom: 16px; font-size: 20px; text-shadow: 2px 2px 0 #0C0822; }
-.lab-skin canvas, .lab-bank-card .coin { left: auto; right: 6px; bottom: 6px; width: 64px; height: 64px; image-rendering: pixelated; }
+.lab-bank-card .skin { inset: 0; width: 100%; height: 100%; }
+.lab-bank-card .coin { left: auto; right: 6px; bottom: 6px; width: 64px; height: 64px; image-rendering: pixelated; }
 .lab-root.flat .lab-panel.studio { height: auto; overflow-y: auto; }
 .lab-root.flat .lab-panel.studio .lab-body { flex: none; overflow: visible; }
 

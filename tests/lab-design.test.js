@@ -22,7 +22,22 @@ test('every template and its price are the server\'s', () => {
   assert.deepEqual(lists, server.PRICES);
   assert.equal(lists.form.holo, 100000);
   const paid = Object.values(server.PRICES).flatMap((list) => Object.values(list)).filter(Boolean);
-  assert.deepEqual([paid.length, paid.reduce((sum, price) => sum + price, 0)], [58, 2070000], 'the prices the owner has approved');
+  assert.deepEqual([paid.length, paid.reduce((sum, price) => sum + price, 0)], [94, 3905000], 'docs/lab/RULES.md names these two numbers');
+  for (const id of ['star', 'heart', 'bolt', 'skull', 'flame', 'cat']) assert.equal(lists.sticker[id], 0, id);
+});
+
+test('every picture of a sticker is a whole one, in known colours', () => {
+  for (const [id, [, , ...pictures]] of Object.entries(paint.LISTS.sticker)) for (const picture of pictures) {
+    const rows = picture.split('|');
+    assert.ok(rows.length <= 20 && rows.every((row) => row.length === rows[0].length && row.length <= 25), id);
+    assert.deepEqual([...new Set(picture)].filter((ink) => !'.|'.includes(ink) && !paint.PAL[ink]), [], id);
+  }
+});
+
+test('a coin has the same fields in the browser and on the server', () => {
+  const text = read('lab-studio.js'), found = /const COIN = (\{.+\});/.exec(text)[1];
+  assert.deepEqual(new Function('return ' + found)(), server.COIN);
+  assert.match(read('lab.css'), new RegExp(`design-skins\\.png\\?v=\\d+\\) 0 0/100% ${Object.keys(paint.LISTS.scene).length}00%`), 'the plain picture is cut out of a sheet with one row for each');
 });
 
 test('the browser stops at the limits of the server', () => {
