@@ -63,6 +63,7 @@
   // Every server has its own look, server-1.png ... server-3.png (drawn by docs/lab/mockups/servers/servers.py): the first row is the rack
   // (at rest, then the 4 steps of its movement, then the light that runs over it), the others are the slots: SLOT_KINDS, then
   // the three coins in steps 1 to 3 and at their brightest, then the sparks of a worn card.
+  const LOWER = (server, slot) => [0, 7 - (slot % 3) * 2, 1][server]; // how much lower than on server 1 a card stands in the tile of its slot
   const RACK_TILE = [106, 94], SLOT_TILE = [62, 45], SLOT_KINDS = ["shut", "", "worn", "cryp", "blue", "bitc"];
   const SLOT_AT = [[5, 5, 25], [4, 12, 23], [4, 4, 25]]; // the first slot of every rack and the step down to the next
   const FRAMES = ["", "lab-f1", "lab-f2", "lab-f3"];
@@ -212,10 +213,10 @@
       const step = (n) => (slot) => SLOT_KINDS.indexOf(kinds[slot]) + n * 3;
       const all = kinds.map((_, slot) => slot), shining = all.filter((slot) => CHIP_IDS.includes(kinds[slot])), worn = all.filter((slot) => kinds[slot] === "worn");
       const layer = (tone, content) => (content ? `<i class="${tone}">${content}</i>` : "");
-      // The cards the player has painted, over the usual ones; the light of the shelf stays of the currency.
-      const own = (n) => (painted ? shining.map((slot) => { const face = painted.slotFace(server.slots[slot], s, n); return face ? box(1 + Math.floor(slot / 3) * 42, 2 + (slot % 3) * 25, slotW, slotH, `background:url(${face}) 0 0/100% 100%`) : ""; }).join("") : "");
+      // The cards the player has painted, over the usual ones and over their light, which would wash the colours out.
+      const own = (n) => (painted ? shining.map((slot) => { const face = painted.slotFace(server.slots[slot], n); return face ? box(1 + Math.floor(slot / 3) * 42, 2 + (slot % 3) * 25 + LOWER(s, slot), slotW, slotH, `background:url(${face}) 0 0/100% 100%`) : ""; }).join("") : "");
       // The shining cards come last: their light falls on the slots around them.
-      let inner = rack(0) + slots(all.filter((slot) => !shining.includes(slot)), step(0)) + slots(shining, step(0)) + own(0);
+      let inner = rack(0) + slots(all.filter((slot) => !shining.includes(slot)), step(0)) + slots(shining, step(0));
       // The cabinet (server 2) has a lamp for each slot at the top.
       if (s === 1) inner += worn.concat(shining).map((slot) => box(81 + (slot % 3) * 4, 12 + Math.floor(slot / 3) * 3, 3, 2, `background:${kinds[slot] === "worn" ? GOLD : COINS[kinds[slot]][1]}`, "", kinds[slot] === "worn" && debt <= 0 ? "lab-alarm" : "")).join("");
       // During a debt nothing works, so nothing moves.
@@ -223,15 +224,16 @@
         const light = (left, top, tone, style) => tile(left, top, 15, 15, 5 * rackW, 0, tone, style);
         if (shining.length) {
           // The fans turn; the cards breathe with light, every second one in its turn.
-          inner += rack(1) + FRAMES.slice(1).map((tone, i) => layer(tone, rack(i + 2) + slots(shining, step(i + 1)) + own(i + 1))).join("")
-            + layer("lab-glow", slots(shining.filter((_, i) => i % 2 === 0), step(4))) + layer("lab-glow late", slots(shining.filter((_, i) => i % 2), step(4)));
+          inner += rack(1) + FRAMES.slice(1).map((tone, i) => layer(tone, rack(i + 2) + slots(shining, step(i + 1)))).join("")
+            + layer("lab-glow", slots(shining.filter((_, i) => i % 2 === 0), step(4))) + layer("lab-glow late", slots(shining.filter((_, i) => i % 2), step(4)))
+            + own(0) + FRAMES.slice(1).map((tone, i) => layer(tone, own(i + 1))).join("");
           // The light of the server: along the shelves with working cards, behind the grille, around the neon tube.
           if (s === 0) inner += [0, 1, 2].filter((shelf) => shining.some((slot) => slot % 3 === shelf)).map((shelf) => light(4, [27, 52, 78][shelf], "lab-run1", `;animation-delay:${-shelf * 1.3}s`)).join("");
           else inner += s === 1 ? light(36, 7, "lab-run2") : light(3, 3, "lab-run3");
         }
         // Sparks under the wrench of a worn card.
         inner += [1, 2, 3].map((n) => layer("lab-spark" + n, slots(worn, () => 17 + n))).join("");
-      }
+      } else inner += own(0);
       html += box(x - 8, y - 8, rackW, rackH, `--d:${-s * 1.1}s`, inner);
     });
     if (debt > 0) {
@@ -446,8 +448,8 @@
 
   // The card in its slot, cut out of the picture of its server (42 x 29 native pixels); its fans turn while it mines.
   function slotPicture(server, slot, card, turning) {
-    const top = [9, 14 - (slot % 3) * 2, 8][server], kind = SLOT_KINDS.indexOf(card.worn ? "worn" : card.chip);
-    const own = (n) => { const face = painted && !card.worn && painted.slotFace(card.id, server, n); return face ? `<i style="background:url(${face}) -20px ${-top * 2}px/124px 90px"></i>` : ""; };
+    const top = 9 + LOWER(server, slot), kind = SLOT_KINDS.indexOf(card.worn ? "worn" : card.chip);
+    const own = (n) => { const face = painted && !card.worn && painted.slotFace(card.id, n); return face ? `<i style="background:url(${face}) -20px -18px/124px 90px"></i>` : ""; };
     return `<i class="pic" aria-hidden="true">${FRAMES.slice(0, turning && !card.worn ? 4 : 1).map((tone, n) => `<i class="${tone}" style="background:url(${ART}server-${server + 1}.png) ${-((kind + n * 3) * SLOT_TILE[0] + 10) * 2}px ${-(RACK_TILE[1] + slot * SLOT_TILE[1] + top) * 2}px/2604px 728px">${own(n)}</i>`).join("")}</i>`;
   }
 

@@ -255,7 +255,12 @@ const lightAt = (id, x, t) => (LIGHTS[id][2] ? hex(LIGHTS[id][2]) : hsl(((x * 4 
 const power = (glow, x, t) => (glow === 'breath' ? .45 + .55 * (.5 + .5 * Math.sin(t * 2.2)) : glow === 'run' ? .25 + 1.1 * Math.exp(-(((x - (t * 70) % 160 + 30) / 14) ** 2)) : glow === 'storm' ? (Math.sin(t * 23) + Math.sin(t * 37) > 1.1 ? 1.4 : .35) : .85);
 
 // Where the card and its fans are in a slot of each server.
-const MINI = [{ x: 14, y: 11, w: 35, h: 16, fans: [[22, 19], [39, 19]], r: 6.4 }, { x: 13, y: 20, w: 36, h: 14, fans: [[18, 26], [30, 26], [42, 26]], r: 5.4 }, { x: 15, y: 14, w: 33, h: 14, fans: [[23, 21], [39, 21]], r: 5.6 }];
+// The stickers of a card in a server: drawn anew, because half of their pixels would be lost.
+const TINY = {
+  star: '...y...|...y...|yyywyyy|.yywyy.|..yyy..|.yy.yy.|.y...y.', heart: '.rr.rr.|rwrrrrr|rrrrrrr|rrrrrrr|.rrrrr.|..rrr..|...r...', bolt: '...cc|..cc.|.cc..|ccccc|..cc.|.cc..|.c...',
+  skull: '.wwwww.|wwwwwww|wkkwkkw|wkkwkkw|wwwkwww|.wwwww.|.wkwkw.', flame: '..o....|..oo.o.|.ooooo.|ooyyooo|ooywyoo|ooyyyoo|.ooooo.', cat: 'v.....v|vv...vv|vvvvvvv|vgvvvgv|vvvrvvv|vvkvkvv|.vvvvv.',
+  rocket: '...w...|..www..|..wcw..|..www..|.rwwwr.|rrwwwrr|...o...|...y...', crown: 'y..y..y|yy.y.yy|yyyyyyy|yryyyry|eeeeeee', gem: '.ccccc.|cwwcccb|ccccccb|.ccccb.|..ccb..|...b...'
+};
 
 class Painter {
   constructor(data, nick = () => 'CRYP') { this.data = data; this.nick = nick; this.reset(); this.imgs = {}; }
@@ -349,25 +354,69 @@ class Painter {
     look.stickers.forEach((item) => { if (item.side === side) this.sticker(S, this.rowsOf(item.id), item.x + X, item.y + Y); });
     return S;
   }
-  // The card in a slot of server `s` (0-2), 62 x 45 pixels like the tiles of server-1.png: only the card, the light of the shelf
-  // keeps the colour of the currency. `n`: a step of the fans.
-  mini(look, s, n) {
-    const S = new Sheet(62, 45), { x: X, y: Y, w, h, fans, r: R } = MINI[s];
-    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-      const c = this.tile(look, 9 + x / (w - 1) * 89, 6 + y / (h - 1) * 38), rim = x === w - 1 || y === h - 1;
-      S.put(X + x, Y + y, rim ? mix(c, DARK, .6) : y === 0 ? mix(c, WHITE, .55) : c);
+  // The card in a slot of a server, 62 x 45 pixels like the tiles of server-1.png. The same in every server, to the measure of the
+  // usual card (docs/lab/mockups/servers/servers.py, card()): 38 x 19 at (12, 11). The light of the shelf stays of the currency.
+  // `n`: a step of the fans, 0 to 3; the first one also has the light around the card.
+  mini(look, n = 0) {
+    const S = new Sheet(62, 45), put = (x, y, c, a) => S.put(12 + x, 11 + y, c, a), W = 36, H = 17, both = (x) => mix(lightAt(look.c1, x * 2.6, 0), lightAt(look.c2, x * 2.6, 0), Math.max(0, Math.min(1, (x - 10) / 18)));
+    const shine = (x) => (look.glow === 'run' ? (Math.floor(x / 9) === n ? 1 : .3) : look.glow === 'storm' ? (n === 2 ? 1 : .4) : .9);
+    if (!n) for (let y = -5; y < 22; y++) for (let x = -5; x < 43; x++) { const d = Math.hypot(Math.max(1 - x, x - 37, 0), Math.max(-y, y - 16, 0)); if (d > 0 && d < 5) put(x, y, both(x), (1 - d / 5) ** 1.6 * .75); }
+    for (let x = 8; x < 30; x++) for (let y = 17; y < 19; y++) put(x, y, x % 2 ? DARK : [255, 215, 82]);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const c = this.weave(look, x, y);
+      put(x + 2, y, y === 0 || y === H - 1 || x === W - 1 ? mix(c, DARK, .75) : y === 1 ? mix(c, WHITE, .62) : y === H - 2 ? mix(mix(c, DARK, .4), both(x), shine(x)) : x === 0 || x === W - 2 ? mix(c, DARK, .3) : c);
     }
-    fans.forEach(([cx, cy], i) => { for (let y = -7; y < 8; y++) for (let x = -7; x < 8; x++) {
-      const px = Math.floor(cx) + x, py = cy + y, dx = px - cx, dy = y, r = Math.hypot(dx, dy); if (r > R + 1) continue;
-      const glow = lightAt(i * 2 < fans.length - 1 ? look.c1 : look.c2, px * 2, 0), a = Math.atan2(dy, dx) / (2 * Math.PI) + 1;
-      S.put(px, py, r > R ? DARK : r > R - 1.1 ? glow : r < 1 ? WHITE : frac((a + r * .03 + n / 16) * 4) < .48 ? mix(glow, WHITE, .72) : [32, 23, 80]);
-    } });
-    // A sticker is a few pixels here: every second one of it.
+    for (const [cx, id] of [[10, 'c1'], [29, 'c2']]) for (let y = -6; y < 7; y++) for (let x = -6; x < 7; x++) {
+      const r = Math.hypot(x, y), glow = lightAt(look[id], (cx + x) * 2.6, 0), a = Math.atan2(y, x) / (2 * Math.PI) + 1;
+      if (r > 6.5) continue;
+      const on = look.fan === 'cross' ? frac((a + n / 16) * 4) < .42 : look.fan === 'star' ? r < 1.4 + 3.4 * Math.abs(frac((a + n / 20) * 5) - .5) * 2 : look.fan === 'vortex' ? frac((a + r * .09 + n / 12) * 3) < .46 : frac((a + r * .045 + n / 16) * 4) < .44;
+      put(cx + x, 8 + y, r > 5.4 ? DARK : r > 4.4 ? glow : r < 1.2 ? WHITE : on ? mix(glow, WHITE, .7) : [32, 23, 80]);
+    }
+    this.miniText(look, put);
     look.stickers.filter((item) => item.side === 'front').forEach((item) => {
-      const rows = this.rowsOf(item.id), cx = X + (item.x - 9) / 89 * w, cy = Y + (item.y - 4) / 42 * h, W = Math.ceil(rows[0].length / 2), H = Math.ceil(rows.length / 2);
-      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const v = rows[y * 2][x * 2]; if (v && v !== '.') S.put(Math.round(cx - W / 2 + x), Math.round(cy - H / 2 + y), hex(PAL[v])); }
+      const rows = this.tiny(item.id), h = rows.length, w = rows[0].length, x0 = Math.round(2 + (item.x - 9) / 90 * W - w / 2), y0 = Math.round((item.y - 4) / 43 * H - h / 2), at = (x, y) => rows[y] && rows[y][x] && rows[y][x] !== '.';
+      for (let y = -1; y <= h; y++) for (let x = -1; x <= w; x++) if (at(x, y)) put(x0 + x, y0 + y, hex(PAL[rows[y][x]])); else if (at(x - 1, y) || at(x + 1, y) || at(x, y - 1) || at(x, y + 1)) put(x0 + x, y0 + y, DARK);
     });
+    for (let y = 0; y < 19; y++) for (let x = 0; x < 2; x++) put(x, y, !x && ((y > 3 && y < 7) || (y > 8 && y < 12)) ? DARK : [225, 219, 255]);
     return S;
+  }
+  // The paint and the pattern of that card: fewer and larger pieces than on the big one.
+  weave(look, x, y) {
+    let c = this.paintOf(look);
+    if (look.paint === 'gold' || look.paint === 'chrome') c = mix(c, WHITE, y < 6 ? .32 : y < 8 ? .12 : 0);
+    if (look.paint === 'sun') c = mix(hex('#FFC24D'), hex('#D4327E'), Math.min(1, y / 15));
+    const p = look.pattern, s = x + Math.floor(y / 2), n = p === 'camo' ? noise(Math.floor(x / 2) * 5.2, Math.floor(y / 2) * 5.2) : 0;
+    if (p === 'stripe' && ((s > 4 && s < 8) || s === 9 || (s > 33 && s < 37))) return mix(c, WHITE, .75);
+    if (p === 'wave' && (y + [0, 0, 1, 1, 1, 0, 0, -1, -1, -1][x % 10] + 10) % 5 < 2) return mix(c, WHITE, .32);
+    if (p === 'camo') return n > .75 ? mix(c, WHITE, .34) : n < -.75 ? mix(c, DARK, .5) : c;
+    if (p === 'carbon') return mix(c, DARK, (x + y) % 2 ? .52 : .24);
+    if (p === 'stars') return (x * 7 + y * 11) % 23 === 0 ? WHITE : mix(c, [20, 10, 60], .7);
+    return c;
+  }
+  // A sticker of at most 7 pixels: its own small drawing, or the player's one made smaller.
+  tiny(id) {
+    if (TINY[id]) return TINY[id].split('|');
+    const rows = this.rowsOf(id), h0 = rows.length, w0 = rows[0].length, k = Math.min(1, 7 / Math.max(h0, w0)), w = Math.max(1, Math.round(w0 * k)), h = Math.max(1, Math.round(h0 * k));
+    return Array.from({ length: h }, (_, y) => Array.from({ length: w }, (__, x) => {
+      const inks = {}; let full = 0;
+      for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) { const ink = rows[Math.floor((y + (j + .5) / 4) / h * h0)][Math.floor((x + (i + .5) / 4) / w * w0)]; if (ink !== '.') { full += 1; inks[ink] = (inks[ink] || 0) + 1; } }
+      return full >= 6 ? Object.keys(inks).sort((a, b) => inks[b] - inks[a])[0] : '.';
+    }).join(''));
+  }
+  // The inscriptions on the face, in small letters; a large word that fits keeps its own ones. A long line of the smallest size
+  // could not be read here and would only hide the card.
+  miniText(look, put) {
+    look.texts.filter((one) => one.side === 'front' && one.v.trim() && (one.size !== 's' || one.v.trim().length < 5)).forEach((one) => {
+      const sign = [...one.v.trim()], own = one.size === 'l' ? trim(lettersOf(one.v)) : null, most = one.turn % 2 ? 13 : 33;
+      let rows = own && own[0].length <= most ? own : small(sign.join(''));
+      while (rows[0].length > most && sign.length > 1) { sign.pop(); rows = small(sign.join('')); }
+      for (let n = one.turn || 0; n; n--) rows = rows[0].map((_, x) => rows.map((row) => row[x]).reverse());
+      const h = rows.length, w = rows[0].length, inside = (v, low, high) => Math.max(low, Math.min(high, Math.round(v))), at = (x, y) => rows[y] && rows[y][x] && rows[y][x] !== '.';
+      const x0 = inside(2 + (one.x - 9) / 90 * 36 - w / 2, 3, 37 - w), y0 = inside((one.y - 4) / 43 * 17 - h / 2, 2, 15 - h), cut = one.style === 'cut';
+      const ink = (x) => (cut ? [24, 15, 62] : one.style === 'gold' ? [255, 214, 110] : one.style === 'neon' ? mix(lightAt(one.color, x * 2.6, 0), WHITE, .6) : lightAt(one.color, x * 2.6, 0));
+      for (let y = -1; y <= h; y++) for (let x = -1; x <= w; x++) if (!at(x, y) && (at(x - 1, y) || at(x + 1, y) || at(x, y - 1) || at(x, y + 1))) put(x0 + x, y0 + y, cut ? [226, 219, 255] : DARK);
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (at(x, y)) put(x0 + x, y0 + y, ink(x0 + x));
+    });
   }
   coinSides(c) {
     const own = this.metalsOf(c), key = JSON.stringify([c.form, c.shape, c.metal, c.edge, own[c.metal], own[c.edge], c.rim, c.field, c.icon, c.finish, c.size, c.halo, c.back, c.tape, c.tick, c.blank]);

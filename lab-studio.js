@@ -677,10 +677,10 @@
       if (!mine) return null;
       return cached(n + JSON.stringify([{ ...LOOK, ...mine }, design.paints[mine.paint]]), () => cropped({ ...LOOK, ...mine }, n * 0.09));
     }
-    // The same card in its slot on server `n` (0-2).
-    function slotFace(id, n, step = 0) {
+    // The same card in its slot on a server. `step`: of the fans.
+    function slotFace(id, step = 0) {
       const mine = design && made(id);
-      return mine ? cached(`slot${n}${step}` + JSON.stringify([mine, design.paints[mine.paint]]), () => url(painter.mini({ ...LOOK, ...mine }, n, step))) : null;
+      return mine ? cached(`slot${step}` + JSON.stringify([mine, design.paints[mine.paint]]), () => url(painter.mini({ ...LOOK, ...mine }, step))) : null;
     }
     const coinOf = (id) => design.coins.find((one) => one.id === id) || design.coins[0];
     const coinFace = (id, stand = false) => { const one = coinOf(id); return cached("coin" + stand + JSON.stringify([one, design.metals, design.drawings[one.icon]]), () => url(painter.coinSheet({ ...one, fx: "none" }, 1, 0, stand))); };

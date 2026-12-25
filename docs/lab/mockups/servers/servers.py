@@ -109,26 +109,28 @@ def lock(g, cx, cy, c, hole):
 
 # ---- Every rack: state = what stands in the 6 slots (None: only the rack), f = the step, on = something works ----
 
-def frame_card(g, x, y, kind, f):
-    m, l, _, _ = COIN[kind]
+def card(g, x, y, kind, f):
+    """The card in every server, 38 x 19: a card looks the same wherever it stands. lab-paint.js, mini() draws a painted one to
+    the same measure over it: the bracket, the body of 36 x 17 with two fans, the contacts."""
     on = kind != 'worn'
-    body, top, low, edge = ('#2B2A4E', '#5A5C94', '#1B1A38', '#0A0824') if on else ('#3A384C', '#5F5C74', '#2A2838', '#0E0C1E')
-    g.r(x + 2, y, 35, 16, edge)
-    g.r(x + 2, y + 1, 34, 14, body)
-    g.r(x + 2, y + 1, 34, 1, top)
-    g.r(x + 2, y + 14, 34, 1, low)
-    g.r(x + 18, y + 3, 1, 10, m, lit=.6 * on)
-    g.r(x + 18, y + 3, 1, 2, l, lit=.6 * on)
-    for q in (2, 13):
-        g.p(x + 3, y + q, top)
-        g.p(x + 34, y + q, top)
-    for cx in (x + 10, x + 27):
-        fan(g, cx, y + 8, 13, m, mix('#8E9BD8', l, .35) if on else m, l if on else '#8C889F', turn=f / STEPS if on else .1, lit=.5 * on)
-    g.r(x, y, 2, 18, '#C9D6FF' if on else '#8E93AE')
-    g.r(x, y + 4, 1, 3, '#1B2560')
-    g.r(x, y + 9, 1, 3, '#1B2560')
-    for i in range(8):
-        g.r(x + 8 + i * 2, y + 16, 1, 2, '#FFD752' if on else '#8A8060')
+    m = COIN[kind][0]
+    body, top, low, dark = ('#6554C5', '#DBCAFF', '#9B78FF', '#2A1F66') if on else ('#5E5B72', '#8F8BA4', '#6E6A82', '#2C2A3A')
+    side = mix(body, '#140E39', .3)
+    for i in range(22):
+        g.r(x + 8 + i, y + 17, 1, 2, ('#FFD752' if on else '#8A8060') if i % 2 == 0 else '#140E39')
+    g.r(x + 2, y, 36, 17, dark)
+    g.r(x + 2, y + 1, 35, 15, side)
+    g.r(x + 3, y + 1, 33, 15, body)
+    g.r(x + 2, y + 1, 35, 1, top)
+    g.r(x + 3, y + 15, 34, 1, m if on else low, lit=.35 * on)
+    for cx in (x + 10, x + 29):
+        fan(g, cx, y + 8, 13, '#140E39', '#140E39', '#140E39', back='#140E39', lit=0)
+        fan(g, cx, y + 8, 11, m, mix(m, '#FFFFFF', .7) if on else '#8A869E', '#FFFFFF' if on else m, back='#201750' if on else '#2A2838', turn=f / STEPS if on else .15, lit=.5 * on, wide=.44)
+    g.r(x, y, 2, 19, '#E1DBFF' if on else '#9A96AC')
+    g.r(x, y + 4, 1, 3, '#140E39')
+    g.r(x, y + 9, 1, 3, '#140E39')
+    if not on:
+        wrench(g, x + 25, y + 7)
 
 
 def open_frame(state, f, on):
@@ -174,9 +176,8 @@ def open_frame(state, f, on):
                 g.p(x + 7 + i * 2, y + 18, '#0A3C38')
             plus(g, x + 19, y + 8)
             continue
-        frame_card(g, x, y, k, f)
+        card(g, x, y, k, f)
         if k == 'worn':
-            wrench(g, x + 27, y + 7)
             g.r(x + 29, shelf, 3, 1, '#FBBF24', lit=.7)
             continue
         g.r(x + 18, shelf, 14, 1, COIN[k][0], lit=.7)
@@ -186,7 +187,7 @@ def open_frame(state, f, on):
 
 
 def cabinet(state, f, on):
-    """Server 2: a closed cabinet, every card is a drawer with three fans. The lamps of the slots are lit by lab.js."""
+    """Server 2: a closed cabinet, every card stands in its own bay. The lamps of the slots are lit by lab.js."""
     g = Pic()
     line, s0, s1, s2, s3 = '#080A2C', '#151C55', '#23307E', '#3B50B4', '#6F8CF0'
     g.r(0, 0, W, H, line)
@@ -233,51 +234,24 @@ def cabinet(state, f, on):
             g.r(x + 9, y + 18, 24, 1, '#7A6A32')
             plus(g, x + 20, y + 10)
             continue
-        m, l, _, _ = COIN[k]
         hot = k != 'worn'
-        g.r(x + 1, y + 1, 40, 20, '#2E3F9E' if hot else '#35364F')
-        g.r(x + 1, y + 1, 40, 1, '#8FA8FF' if hot else '#5D5E78')
-        g.r(x + 1, y + 20, 40, 1, s0)
-        for p, q in ((x + 1, x + 1), (x + 39, x + 40)):
-            g.r(p, y + 2, 2, 18, '#4A62C8' if hot else '#4A4B66')
-            g.r(q, y + 6, 1, 10, line)
-            g.p(q, y + 3, '#C9D6FF')
-            g.p(q, y + 18, '#C9D6FF')
-        g.r(x + 3, y + 3, 36, 13, '#0A0828')
-        for i in range(3):
-            fan(g, x + 8 + i * 12, y + 9, 11, m, mix('#8E9BD8', l, .3) if hot else '#625F76', l if hot else '#6F6C84', turn=f / STEPS if hot else 0, lit=.45 * hot)
-        g.r(x + 3, y + 16, 36, 3, '#0E1240')
+        g.r(x + 1, y + 1, 40, 20, '#0A0828')
+        for p in (x + 1, x + 40):
+            g.r(p, y + 1, 1, 20, '#4A62C8' if hot else '#4A4B66')
+            g.p(p, y + 3, '#C9D6FF')
+            g.p(p, y + 18, '#C9D6FF')
+        card(g, x + 2, y + 1, k, f)
         if hot:
-            g.r(x + 18, y + 17, 18, 1, m, lit=.9)
+            g.r(x + 18, y + 20, 18, 1, COIN[k][0], lit=.9)
             for i in range(4):
-                g.p(x + 6 + i * 3, y + 17, ('#4ADE80', '#3FE0FF', '#4ADE80', '#1C3A5A')[(i + f) % 4], lit=.4)
+                g.p(x + 5 + i * 3, y + 20, ('#4ADE80', '#3FE0FF', '#4ADE80', '#1C3A5A')[(i + f) % 4], lit=.4)
         else:
-            g.r(x + 6, y + 17, 2, 1, '#FBBF24', lit=.7)
-            wrench(g, x + 28, y + 8)
+            g.r(x + 5, y + 20, 2, 1, '#FBBF24', lit=.7)
     g.r(3, 80, 84, 4, s0)
     for i in range(14):
         g.r(5 + i * 6, 81, 4, 1, line)
         g.r(5 + i * 6, 82, 4, 1, s2)
     return g
-
-
-def glass_card(g, x, y, kind, f):
-    m = COIN[kind][0]
-    on = kind != 'worn'
-    body, top, low, dark = ('#6554C5', '#DBCAFF', '#9B78FF', '#423196') if on else ('#5E5B72', '#8F8BA4', '#6E6A82', '#3E3B50')
-    g.r(x + 1, y, 35, 15, '#140E39')
-    g.r(x + 2, y, 33, 14, dark)
-    g.r(x + 2, y, 32, 13, body)
-    g.r(x + 3, y + 1, 31, 1, top)
-    g.r(x + 3, y + 12, 31, 1, low)
-    for cx in (x + 10, x + 26):
-        fan(g, cx, y + 7, 13, '#120D33', '#120D33', '#120D33', back='#120D33', lit=0)
-        fan(g, cx, y + 7, 11, m, '#DCD6FF' if on else '#8A869E', m, back='#201750' if on else '#2A2838', turn=f / STEPS if on else .15, lit=.55 * on, wide=.42)
-    g.r(x, y - 1, 2, 17, '#E1DBFF' if on else '#9A96AC')
-    g.r(x, y + 3, 1, 3, '#201750')
-    g.r(x, y + 8, 1, 3, '#201750')
-    for i in range(10):
-        g.r(x + 7 + i * 2, y + 15, 1, 2, '#FFD752' if on else '#8A8060')
 
 
 def glass(state, f, on):
@@ -320,9 +294,7 @@ def glass(state, f, on):
             for i in range(10):
                 g.p(x + 9 + i * 2, y + h - 1, '#8A7638')
         else:
-            glass_card(g, x + 2, y + 4, k, f)
-            if k == 'worn':
-                wrench(g, x + 28, y + 10)
+            card(g, x + 1, y + 2, k, f)
         for j in range(h):  # light on the glass
             for i in (30, 31, 32, 33, 36):
                 if i - j // 2 < w:
@@ -387,7 +359,7 @@ SPARKS = (  # x, y from the head of the wrench, colour
     ((-3, -3, '#FFF6C8'), (0, -5, '#FBBF24'), (3, -3, '#FFF6C8'), (-5, 0, '#FBBF24'), (-2, 1, '#FFFFFF')),
     ((-6, -4, '#FBBF24'), (-1, -7, '#FF8A3D'), (5, -3, '#FBBF24'), (-7, 2, '#FF8A3D'), (-3, 4, '#FBBF24')),
 )
-HEADS = {'open_frame': (36, 13, 25), 'cabinet': (35, 20, 23), 'glass': (36, 15, 25)}  # the head of the wrench in slot 1, the step down
+HEADS = {'open_frame': (34, 13, 25), 'cabinet': (34, 20, 23), 'glass': (34, 14, 25)}  # the head of the wrench in slot 1, the step down
 
 
 def light_tile(glow, power):
