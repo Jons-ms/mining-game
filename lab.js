@@ -1081,6 +1081,7 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
     let session = 0; // grows with every open and close, so an old answer never touches a new visit
     let lab = null; // the last public laboratory of the server
     let cards = null; // the cards of the storage; null: not asked yet
+    let looked = false; // asked for once already, because one of them stands in the showcase
     let ui = null;
     let bank = null; // the vault as a bank: { items, contacts, pending }; items is null when the history could not be read
     let swipe = null, asked = 0, gaveUp = null; // the finger on the cards of the vault; the last search for a recipient; a transfer left to the server
@@ -1191,6 +1192,7 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
         if (opened && !calm()) el.panel.animate([{ transform: flat() ? "translateX(100%)" : "translateY(100%)" }, { transform: "none" }], { duration: 320, easing: "cubic-bezier(.3,.7,.2,1)" });
       }
       place(animated);
+      if (studio && ui.floor === 2 && ui.ride === null && !cards && !wait && !looked && studio.missing()) { looked = true; readCards(); }
     }
 
     // ---- The design floor ----
@@ -1483,6 +1485,9 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
     async function needCards() {
       const { sel, step } = ui;
       if (cards || wait || !(sel === "store" || step === "choose" || sel === "multi" || ui.hand || (sel && isStudio(sel)))) return;
+      readCards();
+    }
+    async function readCards() {
       const data = await send("cards");
       if (data) { cards = data.result.cards; render(); }
     }
@@ -1861,6 +1866,7 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
       session += 1;
       host = next;
       lab = cards = night = tries = made = book = bank = swipe = gaveUp = null;
+      looked = false;
       wait = skipped = false;
       leaving = null;
       ui = freshUi();

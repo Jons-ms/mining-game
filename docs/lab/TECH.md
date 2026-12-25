@@ -68,10 +68,10 @@ Card = { id, chip, parts: [q mem, cool, power, board, firm], limitMs, workedMs, 
   schema: 1,
   own: { "paint:gold": true },          // bought templates, "list:id"
   order: ["view", ..., "show"],          // the machines from left to right
-  exhibit: { kind: "card" | "coin" | "bank" | "coins", card, coin },
+  exhibit: { kind: "card" | "coin" | "bank", card, coin }, // "coins" is only in documents of 2026-12-25; the browser reads it as "coin"
   coins: [{ id: "c1", name, tick, tape, form, shape, metal, edge, ..., mix: [hue, light], issued? }], // up to 20
   paints: { own1: "#5ad85a" }, metals: { metal1: [5 colours] }, drawings: { my1: ["r..", ".r."] },
-  looks: [look]                         // own templates of a card
+  looks: [look]                         // «Мої вигляди»: looks kept for other cards
 }
 ```
 
@@ -208,7 +208,7 @@ Card = { id, chip, parts: [q mem, cool, power, board, firm], limitMs, workedMs, 
 - Кнопка блокується, поки дія виконується. Подвійне натискання не купує двічі.
 - Останні спроби — з сервера (`lab.tries`). Старий список пристрою (`localStorage`, ключ з `uid`) переїжджає на сервер один раз, під час входу (`bringTries`).
 - Дизайн зберігається у фоні: поки гравець малює, не частіше ніж раз на 30 с, а також коли він закриває меню, виходить, ховає гру, ставить карту на сервер або віддає в ремонт (`designSave`, потім `designCard` для кожної зміненої карти). Ці дві дії не блокують інших. Незбережене через збій лишається в браузері й іде з наступною зміною.
-- Ціна дизайну у Firestore: вхід у лабораторію +1 читання; `designSave` і `designBuy` — 3 читання й 3 записи; `designCard` — 4 читання й 3 записи. Без змін запитів немає: heartbeat документ дизайну не читає, слухачів немає.
+- Ціна дизайну у Firestore: вхід у лабораторію +1 читання; якщо у вітрині карта зі складу, перший приїзд на поверх читає список складу (раз за вхід); `designSave` і `designBuy` — 3 читання й 3 записи; `designCard` — 4 читання й 3 записи. Без змін запитів немає: heartbeat документ дизайну не читає, слухачів немає.
 - Вкладка прихована → heartbeat зупиняється, як зараз; для лабораторії це «гравець вийшов».
 
 ## 9. Розгортання (робить власник)
