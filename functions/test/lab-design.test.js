@@ -78,6 +78,28 @@ test("own colours, drawings, templates and the order are checked too", () => {
   refuses(() => D.saveDesign(design, null), /не збережено/);
 });
 
+test("the letter, the words on the reverse and the bank card of a coin", () => {
+  const design = fresh({ own: { "frame:neon": true, "gleam:foil": true } }), [coin] = design.coins;
+  const next = D.saveDesign(design, sent(design, { coins: [{ ...coin, sign: "ЮЯ", motto: "МОЯ ПЕРША МОНЕТА!!", back: "words", frame: "neon", ink: "tone", gleam: "foil", sky: "s1" }] })).coins[0];
+  assert.deepEqual([next.sign, next.motto, next.back, next.frame, next.ink, next.gleam], ["Ю", "МОЯ ПЕРША МОНЕТА", "words", "neon", "tone", "foil"]);
+  for (const over of [{ frame: "lux" }, { ink: "gold" }, { gleam: "scan" }, { sky: "noir" }, { scene: "synth" }]) refuses(() => D.saveDesign(design, sent(design, { coins: [{ ...coin, ...over }] })), /не куплено/);
+  for (const over of [{ frame: "x" }, { ink: null }, { sign: 5 }, { motto: null }]) refuses(() => D.saveDesign(design, sent(design, { coins: [{ ...coin, ...over }] })), /не збережено/);
+  // A page opened before these came knows nothing about them.
+  const { sign, motto, frame, ink, gleam, ...old } = coin;
+  assert.deepEqual(D.saveDesign(design, sent(design, { coins: [old] })).coins[0], coin);
+});
+
+test("what is deleted leaves the lists but not the issued coins", () => {
+  const made = { metals: { metal1: Array(5).fill("#ffffff"), metal2: Array(5).fill("#000000") }, drawings: { my1: ["rr", ".k"], my2: ["g"] }, paints: { own1: "#112233" } };
+  const base = fresh(made), issued = { ...base.coins[0], id: "c2", tick: "ONE", metal: "metal1", edge: "metal1", icon: "my1", issued: true }, design = fresh({ ...made, coins: [base.coins[0], issued] });
+  const hidden = D.saveDesign(design, sent(design, { gone: ["my2", "own1", "my2", "my9", 7] }));
+  assert.deepEqual([hidden.gone, hidden.drawings.my2, hidden.paints.own1], [["my2", "own1"], ["g"], "#112233"], "only what there is, and it stays for the things made of it");
+  const thrown = D.saveDesign(design, sent(design, { metals: {}, drawings: { my1: ["k"] }, paints: {}, gone: [] }));
+  assert.deepEqual([thrown.metals, thrown.drawings, thrown.paints, thrown.gone], [{ metal1: made.metals.metal1 }, { my1: made.drawings.my1 }, {}, ["metal1"]], "an issued coin keeps its colours and its drawing");
+  refuses(() => D.saveDesign(design, sent(design, { gone: "my1" })), /не збережено/);
+  assert.deepEqual(D.saveDesign(design, { ...sent(design), gone: undefined }).gone, []);
+});
+
 test("Firestore takes it: no list lies directly in a list", () => {
   const design = fresh({ metals: { metal1: Array(5).fill("#ffffff") }, drawings: { my1: ["rr", ".k"] }, looks: [{ ...LOOK, stickers: [{ id: "star", x: 1, y: 1, side: "front" }] }] });
   const walk = (value, inList) => {

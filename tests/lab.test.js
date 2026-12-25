@@ -92,7 +92,7 @@ test('every server has its own look; only cards that mine turn', () => {
   const value = (change = () => {}) => publicLab((stored) => { stored.servers[1] = { columns: 2, slots: Array(6).fill(null) }; stored.servers[2] = { columns: 1, slots: Array(6).fill(null) }; change(stored); }, field);
   // The pictures of the slots on a sheet: [server, kind, step], the rack itself (the first 94 rows) left out. Step 4: the light of a card.
   const kinds = ['shut', '', 'worn', 'cryp', 'blue', 'bitc'];
-  const slots = (html) => [...html.matchAll(/server-(\d)\.png\) (-?\d+)px (-?\d+)px/g)].filter((found) => -found[3] >= 188)
+  const slots = (html) => [...html.matchAll(/server-(\d)\.png\?v=\d+\) (-?\d+)px (-?\d+)px/g)].filter((found) => -found[3] >= 188)
     .map(([, server, x]) => { const column = -x / 124; return column > 17 ? [Number(server), 'sparks', column - 17] : [Number(server), kinds[column < 6 ? column : 3 + column % 3], column < 6 ? 0 : column / 3 - 1 | 0]; });
   const still = (list, server) => list.filter((item) => item[0] === server && item[2] === 0).map((item) => item[1]);
   const shown = slots(lab.art(context(value())));
@@ -122,7 +122,7 @@ test('the panel of a server shows every card as it stands in the rack; the fans 
       if (server) stored.servers[0].slots.fill(null);
       change(stored);
     }, [card('a', { chip: 'blue' }), card('w', { worn: true })]), { sel: 's' + (server + 1) }));
-    return [...html.matchAll(/server-(\d)\.png\) -(\d+)px -(\d+)px/g)].map(([, sheet, x, y]) => [Number(sheet), Math.floor(x / 124), Math.floor((y - 188) / 90)]);
+    return [...html.matchAll(/server-(\d)\.png\?v=\d+\) -(\d+)px -(\d+)px/g)].map(([, sheet, x, y]) => [Number(sheet), Math.floor(x / 124), Math.floor((y - 188) / 90)]);
   };
   // [sheet, column, slot]: Blue at rest and in its 3 steps, the worn card stands still.
   for (const server of [0, 1, 2]) assert.deepEqual(view(server), [[4, 1], [7, 1], [10, 1], [13, 1], [2, 4]].map((place) => [server + 1, ...place]));

@@ -69,9 +69,10 @@ Card = { id, chip, parts: [q mem, cool, power, board, firm], limitMs, workedMs, 
   own: { "paint:gold": true },          // bought templates, "list:id"
   order: ["view", ..., "show"],          // the machines from left to right
   exhibit: { kind: "card" | "coin" | "bank", card, coin }, // "coins" is only in documents of 2026-12-25; the browser reads it as "coin"
-  coins: [{ id: "c1", name, tick, tape, form, shape, metal, edge, ..., mix: [hue, light], issued? }], // up to 20
+  coins: [{ id: "c1", name, tick, tape, form, shape, metal, edge, ..., mix: [hue, light], sign, motto, scene, sky, frame, ink, gleam, issued? }], // up to 20
   paints: { own1: "#5ad85a" }, metals: { metal1: [5 colours] }, drawings: { my1: ["r..", ".r."] },
-  looks: [look]                         // «Мої вигляди»: looks kept for other cards
+  looks: [look],                        // «Мої вигляди»: looks kept for other cards
+  gone: ["my1", "own2"]                 // deleted by the player, kept while a card or a coin is still made of them
 }
 ```
 

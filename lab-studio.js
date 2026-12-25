@@ -6,12 +6,12 @@
    *  - world(): the lit floor with its machines, in the order the player has chosen;
    *  - panel(room): the menu of the design, one for all machines; every tab moves the camera to its machine;
    *  - the canvases of the menu and of the showcase are painted in a loop of their own (paint()).
-   * What the player has made is `design`: { own, order, exhibit, coins, paints, metals, drawings, looks }. `coins` are the
+   * What the player has made is `design`: { own, order, exhibit, coins, paints, metals, drawings, looks, gone }. `coins` are the
    * designs of coins: as many as the player likes, also several for one coin; an issued one ({ issued: true }) never changes. The look
    * of a card is in the card (`look`) and changes only while the card lies in the storage. A change is shown at once and sent to
    * the server a moment later (save()); only a purchase waits for the server. The server's rules: functions/lib/lab-design.js.
    */
-  const { Painter, Sheet, PAL, INKS, LISTS, FAMILY, WORD, PARTS, FORMS, SCENES, SKIES, METALS, LOOK, spot, money } = root.CrypLabPaint;
+  const { Painter, Sheet, PAL, INKS, LISTS, FAMILY, WORD, PARTS, FORMS, SCENES, METALS, LOOK, spot, money, mix, loadSkins } = root.CrypLabPaint;
 
   const HOME = ["view", "print", "press", "grave", "plot", "neon", "paint", "show"]; // from left to right; the lift is on the right
   const ROW = ["paint", "neon", "plot", "grave", "press", "print", "show", "view"]; // the rows of design-body.png and its light
@@ -28,12 +28,15 @@
     show: ["Вітрина", "#FFE3A8", "#8A6A2A", "Вітрина", "M5 4h14v11H5zM3 20h18M8 15v5M16 15v5"],
     view: ["Куточок", "#6E8BFF", "#2F3F9A", "", ""]
   };
-  const COIN = { name: "Моя монета", tick: "MYC", tape: "", form: "metal", shape: "round", metal: "gold", edge: "gold", rim: "studs", field: "shine", icon: "crypto", finish: "relief", size: "l", fx: "shine", halo: "cyan", back: "one", scene: "planet", sky: "s0", mix: [200, 52] };
+  const COIN = { name: "Моя монета", tick: "MYC", tape: "", form: "metal", shape: "round", metal: "gold", edge: "gold", rim: "studs", field: "shine", icon: "crypto", finish: "relief", size: "l", fx: "shine", halo: "cyan", back: "one", scene: "planet", sky: "s0", mix: [200, 52], sign: "", motto: "", frame: "thin", ink: "white", gleam: "none" };
   const TALL = ["shape", "metal", "edge", "fx", "back", "size"]; // tiles with a whole coin
   const TEXTS_MAX = 8, STICKERS_MAX = 8, COINS_MAX = 20, MADE_MAX = 30, DRAWINGS_MAX = 40, LOOKS_MAX = 20, UNDO_MAX = 40;
   // One save costs 3-4 reads and 3 writes of Firestore, so while the player draws there is at most one in this time.
   // Closing the menu, leaving and hiding the game save at once.
   const SAVE_EVERY_MS = 30000;
+  const SHEETS = [["scene", "Картина"], ["sky", "Кольори"], ["frame", "Рамка"], ["ink", "Напис"], ["gleam", "Ефект"]]; // the parts of a bank card
+  const LIGHTS = [["glow", "Сяйво"], ["fan", "Вентилятори"], ["colour", "Кольори"]]; // the parts of the neon workshop
+  const SKIN_ROWS = Object.keys(SCENES).length;
   const KINDS = { card: "Відеокарти", coin: "Монети", bank: "Банківські картки" }; // what can stand in the showcase
   const TAKEN = ["CRYP", "BLUE", "BITC"]; // short names of the game's own coins
   const UNDO = "M9 5L4 10l5 5M4 10h10a5 5 0 010 10h-4";
@@ -60,13 +63,13 @@
     const painter = new Painter(() => design, host.nick);
     const faces = new Map(); // the painted cards as pictures
 
-    const fresh = () => ({ side: "front", trial: null, word: 0, part: "shape", reverse: false, draw: null, ink: "r", card: null, coin: null, shelf: false, ask: false, wipe: false, arrange: false, drag: null, hit: null });
+    const fresh = () => ({ side: "front", trial: null, word: 0, part: "shape", sheet: "scene", light: "glow", reverse: false, draw: null, ink: "r", card: null, coin: null, shelf: false, ask: false, wipe: false, arrange: false, drag: null, hit: null });
     s = fresh();
 
     // ---- What the player has ----
     const edits = new Map(); // looks that are not on the server yet: { card id: look, null for a card without paint }
     function adopt(next) {
-      const full = { own: {}, order: HOME, exhibit: { kind: "card", card: null, coin: null }, paints: {}, metals: {}, drawings: {}, looks: [], ...next };
+      const full = { own: {}, order: HOME, exhibit: { kind: "card", card: null, coin: null }, paints: {}, metals: {}, drawings: {}, looks: [], gone: [], ...next };
       full.exhibit = { ...full.exhibit, kind: KINDS[full.exhibit.kind] ? full.exhibit.kind : "coin" }; // "coins", all of them at once, was there on the first day
       full.coins = (next.coins && next.coins.length ? next.coins : [{}]).map((one, i) => ({ ...COIN, id: "c" + (i + 1), ...one }));
       design = design && (dirty || saving) ? { ...design, own: full.own } : full; // the last changes are still on their way to the server
@@ -101,6 +104,19 @@
     }
     // Before a card leaves the storage or the player leaves the laboratory.
     const flush = async () => { if (saving) await saving; if (dirty || edits.size) await save(); };
+
+    // What the player deletes goes out of the lists at once (`gone`), but stays where it is already used: on a card in a server, on an
+    // issued coin. It is thrown away when nothing needs it any more.
+    const mine = (list) => Object.keys(list).filter((id) => !design.gone.includes(id));
+    const nextId = (name, list) => name + (Math.max(0, ...Object.keys(list).map((id) => Number(id.slice(name.length)))) + 1);
+    function tidy() {
+      if (!design.gone.length || !host.loaded()) return;
+      const used = JSON.stringify([host.cards().map((card) => made(card.id)), design.coins, design.looks, past]), free = design.gone.filter((id) => !used.includes(`"${id}"`));
+      if (!free.length) return;
+      const without = (list) => Object.fromEntries(Object.entries(list).filter(([id]) => !free.includes(id)));
+      design = { ...design, paints: without(design.paints), metals: without(design.metals), drawings: without(design.drawings), gone: design.gone.filter((id) => !free.includes(id)) };
+      dirty = true;
+    }
 
     const names = { cryp: "CRYP", blue: "Blue", bitc: "Bitc" };
     // The cards that can be painted come first. { id, chip, rating, look, server: 0-2 or null, repair }
@@ -187,9 +203,9 @@
     // ---- The small pictures of the menu ----
     let drawnFor = null;
     function drawTiles() {
-      const room = open(), key = JSON.stringify([coinNow().tick, design.looks, design.paints, Object.keys(design.drawings)]);
+      const room = open(), letter = coinNow().sign || coinNow().tick, key = JSON.stringify([letter, design.looks, design.paints, Object.keys(design.drawings)]);
       if (!room) return;
-      if (key !== drawnFor) { painter.tiles(coinNow().tick, design.looks); drawnFor = key; }
+      if (key !== drawnFor) { painter.tiles(letter, design.looks); drawnFor = key; }
       if (room === "press") painter.coinTiles(s.part, coin());
       host.render();
     }
@@ -221,33 +237,48 @@
 
     // ---- The menu ----
     function group(name, title, more = []) {
-      const room = open(), now = coin(), painted = look(), t = s.trial, word = painted.texts[s.word], family = FAMILY[name] || name;
+      const now = coin(), painted = look(), t = s.trial, word = painted.texts[s.word], family = FAMILY[name] || name;
       const chosen = WORD[name] ? word && word[WORD[name]] : name in now ? now[name] : painted[name];
       const items = [...more.map(([id, label]) => [id, label, 0, true]), ...Object.entries(LISTS[name]).map(([id, item]) => [id, item[0], item[1], false])];
+      const tone = name === "sticker" || name === "icon" ? "shelf" : name === "glow" ? "shelf glows" : "";
       return tiles(title, items.map(([id, label, price, own]) => {
         const bought = price && isMine(name, id);
-        return { label, img: painter.imgs[family + ":" + id], tall: TALL.includes(name), on: name === "sticker" ? Boolean(t && t.group === name && t.id === id) : chosen === id, arg: ["pick", name + "," + id],
-          note: own ? "моє" : bought ? "куплено" : price ? money(price) : "безплатно", tone: own || bought ? "get" : price ? "gold" : "" };
-      }), room);
+        return { label, img: painter.imgs[family + ":" + id], tall: TALL.includes(name) || family === "sticker", on: name === "sticker" ? Boolean(t && t.group === name && t.id === id) : chosen === id, arg: [own && s.wipe ? "drop" : "pick", name + "," + id],
+          note: own ? (s.wipe ? "видалити" : "моє") : bought ? "куплено" : price ? money(price) : "безплатно", tone: own && s.wipe ? "bad" : own || bought ? "get" : price ? "gold" : "" };
+      }), tone, family === "sticker" ? `<button type="button" class="new" ${act("draw", name)}><b>+</b><span>Своя</span></button>` : "") + (more.length ? button(s.wipe ? "Готово" : "Видалити свої", "wipe", "", "lab-quiet") : "");
     }
-    const tiles = (title, items) => `<div class="lab-tiles"><h3>${title}</h3><div>${items.map((item) => `<button type="button" ${act(...item.arg)} aria-pressed="${item.on}"><img src="${item.img || "data:,"}" alt="" class="${item.tall ? "tall" : ""}"><span>${item.label}</span><small class="${item.tone || ""}">${item.note || ""}</small></button>`).join("")}</div></div>`;
+    const tiles = (title, items, tone = "", first = "") => `<div class="lab-tiles ${tone}"><h3>${title}</h3><div>${first}${items.map((item) => `<button type="button" ${act(...item.arg)} aria-pressed="${item.on}"><img src="${item.img || "data:,"}" alt="" class="${item.tall ? "tall" : ""}"><span>${item.label}</span><small class="${item.tone || ""}">${item.note || ""}</small></button>`).join("")}</div></div>`;
     const field = (label, name, value, max, tone = "") => `<label class="lab-field ${tone}">${label}<input type="text" autocomplete="off" data-studio="${name}" value="${plain(value)}" maxlength="${max}"></label>`;
     const slider = (label, name, value, min, max) => `<label class="lab-mix">${label}<input type="range" class="${name}" data-studio="${name}" min="${min}" max="${max}" value="${value}"></label>`;
     const note = (value, tone = "") => `<p class="lab-text ${tone}">${value}</p>`;
 
     const percent = (card) => `${card.rating.toLocaleString("uk-UA", { maximumFractionDigits: 1 })} %`;
-    const skin = (one) => `<i class="skin" style="background-position:0 ${SCENES[one.scene][2] / 7 * 100}%;filter:hue-rotate(${SKIES[one.sky][2]}deg)"></i>`;
+    // The picture of a bank card with its colours, its frame and its effect. Until the pictures have come it is plain.
+    function skin(one) {
+      const face = cached("skin" + [one.scene, one.sky, one.frame], () => { const sheet = painter.skin(one); return sheet ? url(sheet) : ""; });
+      return `<i class="skin" style="${face ? `background:url(${face}) 0 0/100% 100%` : `background-position:0 ${SCENES[one.scene][2] / (SKIN_ROWS - 1) * 100}%`}">${one.gleam === "none" ? "" : `<i class="gleam ${one.gleam}"></i>`}</i>`;
+    }
+    // The colour of its letters: a class, and the colour of the picture for the two that follow it.
+    const inkOf = (one) => ({ tone: "ink-" + one.ink, line: cached("line" + [one.scene, one.sky], () => `rgb(${mix(painter.lineOf(one), [255, 255, 255], .5).map(Math.round)})`) });
     // The bank card of the player's coin, as in the vault.
-    function bankCard(money12, number, width = 294) {
-      const now = coin();
-      return `${skin(now)}<span class="brand">СХОВИЩЕ</span><span class="code">${plain(now.tick)}</span><span class="label">${plain(now.name)}</span><b>${money12} ${plain(now.tick)}</b><span class="number">${number}</span><canvas data-canvas="coin" width="64" height="64"></canvas>`;
+    function bankCard() {
+      const now = coin(), { tone, line } = inkOf(now);
+      return `<div class="lab-bank-card ${tone}" style="width:320px;height:196px;--c:${line};--line:${line}">${skin(now)}<span class="brand">СХОВИЩЕ</span><span class="code">${plain(now.tick)}</span><span class="label">${plain(now.name)}</span><b>12 500 ${plain(now.tick)}</b><span class="number">3005 •••• •••• ••••</span><canvas class="coin" data-canvas="coin" width="64" height="64"></canvas></div>`;
+    }
+    // One part of the bank card: every choice is shown on the player's own card.
+    function sheet(name) {
+      const now = coin(), base = coinNow();
+      return `<div class="lab-tiles shelf banks"><div>${Object.entries(LISTS[name]).map(([id, [label, price]]) => {
+        const one = { ...base, [name]: id }, { tone, line } = inkOf(one), bought = price && isMine(name, id);
+        return `<button type="button" ${act("pick", name + "," + id)} aria-pressed="${now[name] === id}"><i class="bank ${tone}" style="--line:${line}">${skin(one)}${name === "ink" ? "<b>12 500</b>" : ""}<img alt="" src="${coinSmall(one)}"></i><span>${label}</span><small class="${bought ? "get" : price ? "gold" : ""}">${bought ? "куплено" : price ? money(price) : "безплатно"}</small></button>`;
+      }).join("")}</div></div>`;
     }
 
     function preview(room) {
       const kind = room === "press" ? "coin" : room === "print" ? "bank" : room === "show" ? design.exhibit.kind : "card";
       const back = button(icon(UNDO), "undo", "", "undo", !past.length);
       if (kind === "card") return [`<canvas data-canvas="card" class="${room === "plot" || room === "grave" ? "move" : ""}" width="117" height="66"></canvas>`, kind];
-      if (kind === "bank") return [`<div class="lab-skin">${bankCard("12 500", "3005 •••• •••• ••••")}</div>`, kind];
+      if (kind === "bank") return [bankCard(), kind];
       const mine = design.coins.length, place = design.coins.indexOf(coinNow()) + 1;
       const form = ([id, [name, price]]) => `<button type="button" ${act("form", id)} aria-pressed="${coin().form === id}">${name}${isMine("form", id) ? "" : `<small>${money(price)}</small>`}</button>`;
       const tools = room !== "press" ? "" : `<button type="button" class="coins" ${act("shelf")} aria-pressed="${s.shelf}">Монети<small>${place} з ${mine}</small></button>`
@@ -295,16 +326,16 @@
     function panel() {
       const room = open(), painted = look(), now = coin(), card = cardNow(), part = s.part, t = s.trial;
       const [scene, kind] = preview(room);
-      const mine = (list, name) => Object.keys(list).map((id, i) => [id, `${name} ${i + 1}`]);
+      const own = (list, name) => mine(list).map((id, i) => [id, `${name} ${i + 1}`]);
       const parts = [];
       let hint = "";
       const fixed = ["paint", "neon", "plot", "grave"].includes(room) && isFixed(card);
       if (fixed) parts.push(fixedNote(card), room === "paint" ? kept(true) : "");
-      else if (room === "paint") parts.push(group("paint", "Колір корпусу", mine(design.paints, "Мій")), group("pattern", "Візерунок"));
-      if (room === "neon" && !fixed) parts.push(group("glow", "Сяйво"), group("fan", "Вентилятори"), group("c1", "Лівий колір"), group("c2", "Правий колір"));
+      else if (room === "paint") parts.push(group("paint", "Колір корпусу", own(design.paints, "Мій")), group("pattern", "Візерунок"));
+      if (room === "neon" && !fixed) parts.push(...(s.light === "glow" ? [group("glow", "Сяйво навколо карти")] : s.light === "fan" ? [group("fan", "Вентилятори")] : [group("c1", "Лівий колір"), group("c2", "Правий колір")]));
       if (room === "plot" && !fixed) {
-        parts.push(group("sticker", "Вибери наліпку", mine(design.drawings, "Моя")), button("Намалювати свою наліпку", "draw", "sticker", "lab-btn"));
-        if (lookOf(card.id).stickers.length) parts.push(button("Зняти останню наліпку", "unstick", "", "lab-btn sec"));
+        if (lookOf(card.id).stickers.length) parts.push(button("Зняти останню наліпку", "unstick", "", "lab-quiet"));
+        parts.push(group("sticker", "Вибери наліпку", own(design.drawings, "Моя")));
         hint = "Тягни наліпку по карті, щоб поставити її де хочеш. На звороті найбільше місця.";
       }
       if (room === "grave" && !fixed) {
@@ -321,40 +352,44 @@
       else if ((room === "press" || room === "print") && locked()) parts.push(lockedNote());
       else if (room === "press") {
         if (part === "shape") parts.push(group("shape", "Форма монети"));
-        if (part === "metal") parts.push(group("metal", "Середина", mine(design.metals, "Мій")), group("edge", "Край", mine(design.metals, "Мій")));
+        if (part === "metal") parts.push(group("metal", "Середина", own(design.metals, "Мій")), group("edge", "Край", own(design.metals, "Мій")));
         if (part === "rim") { parts.push(group("rim", "Обідок")); if (now.rim === "gems") parts.push(group("halo", "Колір камінців")); }
         if (part === "field") parts.push(group("field", "Тло під значком"));
         if (part === "icon") {
-          parts.push(group("icon", "Значок", mine(design.drawings, "Мій")), button("Намалювати свій значок", "draw", "icon", "lab-btn"), group("finish", "Колір значка"), group("size", "Розмір"));
+          parts.push(["letter", "crypto"].includes(now.icon) ? field("Своя літера, цифра або знак", "sign", now.sign, 2, "big") : "", group("icon", "Значок", own(design.drawings, "Мій")), group("finish", "Колір значка"), group("size", "Розмір"));
           if (now.finish === "enamel" && ["letter", "crypto"].includes(now.icon)) parts.push(group("halo", "Колір літери"));
         }
         if (part === "words") parts.push(`<div class="lab-names">${field("Назва", "name", now.name, 14)}${field("Коротко", "tick", now.tick, 5, "big")}</div>`, field("Слово на стрічці", "tape", now.tape, 8, "big"));
         if (part === "fx") { parts.push(group("fx", "Ефект")); if (["halo", "orbit"].includes(now.fx)) parts.push(group("halo", "Колір ефекту")); }
-        if (part === "back") parts.push(group("back", "Що на реверсі"));
-        hint = part === "words" ? "Літера значка береться з короткої назви. Якщо слово прибрати, стрічка зникне." : "Крути монету пальцем.";
+        if (part === "back") parts.push(now.back === "words" ? field("Текст на реверсі", "motto", now.motto, 16, "big") : "", group("back", "Що на реверсі"));
+        hint = part === "words" ? "Якщо слово прибрати, стрічка зникне." : part === "icon" && ["letter", "crypto"].includes(now.icon) ? "Без своєї літери на монеті стоїть перша з короткої назви." : part === "back" && now.back === "words" ? "До 16 знаків. Слова самі стають у рядки." : "Крути монету пальцем.";
       }
       const tools = room === "press" && !s.shelf && !locked();
       if ((room === "paint" && !fixed) || (tools && part === "metal")) {
         const [h, l] = (room === "press" ? now.mix : painted.mix) || [280, 52];
         parts.push(`<div class="lab-own"><h3>Змішати свій колір</h3>${slider("Відтінок", "hue", h, 0, 359)}${slider("Яскравість", "shine", l, 15, 85)}${button("Зберегти цей колір", "keepColour", "", "lab-btn")}</div>`);
       }
-      if (room === "print" && !locked()) { parts.push(group("scene", "Картина"), group("sky", "Кольори")); hint = "Так виглядатиме картка твоєї монети у Сховищі."; }
+      if (room === "print" && !locked()) { parts.push(sheet(s.sheet), `<div class="lab-pair even">${button("Навмання", "luckCard", "", "lab-quiet")}${button("Інша монета", "nextCoin", "", "lab-quiet", design.coins.length < 2)}</div>`); hint = "Так виглядатиме картка твоєї монети у Сховищі."; }
       if (room === "paint" && !fixed) parts.push(kept(false));
       if (room === "show") parts.push(showcase(kind));
 
       const tabs = `<div class="lab-rooms" role="group" aria-label="Що оформлюємо">${TABS.map((id) => `<button type="button" ${act("room", id)} aria-pressed="${id === room}">${icon(ROOMS[id][4])}${ROOMS[id][3]}</button>`).join("")}</div>`;
-      const steps = room === "show" ? "" : [kind === "coin" ? "" : button(icon(UNDO) + "Скасувати", "undo", "", "", !past.length), kind === "card" ? button(s.side === "front" ? "На зворот" : "На лице", "flip") + (cards().length > 1 ? button("Інша карта", "next") : "") : "",
+      const steps = room === "show" || (room === "print" && !locked()) ? "" : [kind === "coin" ? "" : button(icon(UNDO) + "Скасувати", "undo", "", "", !past.length), kind === "card" ? button(s.side === "front" ? "На зворот" : "На лице", "flip") + (cards().length > 1 ? button("Інша карта", "next") : "") : "",
         s.shelf ? button("До інструментів", "shelf") : kind === "bank" && design.coins.length > 1 ? button("Інша монета", "nextCoin") : ""].join("");
       const row = steps && `<div class="lab-steps">${steps}</div>`;
-      const pieces = tools ? `<div class="lab-pieces" role="group" aria-label="Інструменти монети">${PARTS.map(([id, name]) => `<button type="button" ${act("part", id)} aria-pressed="${id === part}">${name}</button>`).join("")}</div>`
-        : room === "show" ? `<div class="lab-pieces three" role="group" aria-label="Що стоїть у вітрині">${Object.entries(KINDS).map(([id, name]) => `<button type="button" ${act("exhibit", id)} aria-pressed="${id === kind}">${name}</button>`).join("")}</div>` : "";
+      // The parts of one thing: a row of buttons under its picture.
+      const partsRow = (label, tone, name, list, chosen, more = "") => `<div class="lab-pieces ${tone}" role="group" aria-label="${label}">${list.map(([id, text]) => `<button type="button" ${act(name, id)} aria-pressed="${id === chosen}">${text}</button>`).join("")}${more}</div>`;
+      const pieces = tools ? partsRow("Інструменти монети", "", "part", PARTS, part)
+        : room === "print" && !locked() ? partsRow("Частини картки", "five", "sheet", SHEETS, s.sheet, button(icon(UNDO), "undo", "", "undo", !past.length).replace('class="undo"', 'class="undo" aria-label="Крок назад"'))
+          : room === "neon" && !fixed ? partsRow("Що світиться", "even", "light", LIGHTS, s.light)
+            : room === "show" ? partsRow("Що стоїть у вітрині", "three", "exhibit", Object.entries(KINDS), kind) : "";
       const item = t && LISTS[t.group][t.id], poor = item && item[1] > host.money(), sketch = s.draw && drawing();
       const where = card.repair ? "у ремонті" : card.server === null ? "на складі" : `на сервері ${card.server + 1}`;
       return {
         title: ROOMS[room][0],
         sub: kind !== "card" ? `${plain(now.name) || "Без назви"} · ${plain(now.tick)}` : card.rating === null ? "Зразок: карт ще немає" : `${names[card.chip]} ${percent(card)} · ${where}`,
         tool: `<button type="button" class="lab-shift" ${act("arrange")} aria-label="Переставити станки">${icon("M4 8h15m-4-4l4 4-4 4M20 16H5m4-4l-4 4 4 4")}<span>Переставити</span></button>`,
-        key: room + (room === "show" ? "-" + kind : "") + (fixed ? "-fixed" : "") + (tools ? "-" + part : "") + (s.shelf ? "-shelf" : "") + (s.draw ? "-draw" : ""),
+        key: room + (room === "show" ? "-" + kind : room === "print" ? "-" + s.sheet : room === "neon" ? "-" + s.light : "") + (fixed ? "-fixed" : "") + (tools ? "-" + part : "") + (s.shelf ? "-shelf" : "") + (s.draw ? "-draw" : ""),
         top: tabs + (sketch ? sketch.top : (scene ? `<div class="lab-stage ${kind}">${scene}</div>` : "") + row + pieces),
         body: sketch ? sketch.body : parts.join("") + (hint ? note(hint) : ""),
         foot: s.ask ? `<div class="lab-trial"><p><b>Випустити ${plain(now.tick)}?</b>Назву, вигляд і картку потім не змінити</p>${button("Ні", "ask", "", "lab-btn sec")}${button("Випустити", "issue", "", "lab-btn gold")}</div>` : item && !s.draw ? `<div class="lab-trial"><p><b>${item[0]}</b>${poor ? "Бракує ₴" : "Приміряєш. Купується раз і назавжди"}</p>${button(money(item[1]), "buy", "", "lab-btn gold", poor || host.busy())}</div>` : ""
@@ -366,7 +401,9 @@
     // ---- What the buttons do ----
     const ACTS = {
       room: (id) => { host.goto("d_" + id); },
-      part: (part) => { s = { ...s, part, trial: null }; face(part === "back"); host.render(); tilesSoon(0); },
+      light: (light) => { s = { ...s, light, trial: null }; host.render(); },
+      sheet: (sheet) => { s = { ...s, sheet, trial: null }; host.render(); },
+      part: (part) => { s = { ...s, part, trial: null, wipe: false }; face(part === "back"); host.render(); tilesSoon(0); },
       pick: (value) => { const [name, id] = value.split(","); pick(name, id); },
       form: (id) => { if (coinNow().form !== id) pick("form", id); else { s = { ...s, trial: null }; host.render(); } },
       shelf: () => { s = { ...s, shelf: !s.shelf, trial: null, ask: false }; host.render(); if (!s.shelf) tilesSoon(0); },
@@ -411,6 +448,23 @@
         setCoin(out);
         flash();
       },
+      luckCard: () => {
+        const any = (name) => { const ids = Object.keys(LISTS[name]).filter((id) => isMine(name, id)); return ids[Math.floor(Math.random() * ids.length)]; };
+        keep();
+        s = { ...s, trial: null };
+        setCoin(Object.fromEntries(SHEETS.map(([name]) => [name, any(name)])));
+        flash();
+      },
+      // An own sticker, icon or colour goes out of the lists.
+      drop: (value) => {
+        const [, id] = value.split(",");
+        design = { ...design, gone: [...design.gone, id] };
+        tidy();
+        if (design.gone.includes(id)) host.toast("Видалено зі списку. Там, де вже стоїть, лишиться.");
+        if (![design.paints, design.metals, design.drawings].some((list) => mine(list).length)) s = { ...s, wipe: false };
+        changed();
+        tilesSoon(0);
+      },
       word: (i) => { s = { ...s, word: Number(i), side: lookOf(cardNow().id).texts[i].side, trial: null }; host.render(); },
       addText: () => {
         const n = lookOf(cardNow().id).texts.length;
@@ -423,14 +477,15 @@
       dropText: () => { const i = s.word; keep(); s = { ...s, word: 0, trial: null }; change((old) => ({ texts: old.texts.filter((_, n) => n !== i) })); },
       unstick: () => { keep(); change((old) => ({ stickers: old.stickers.slice(0, -1) })); },
       keepColour: () => {
+        tidy();
         if (Object.keys(open() === "press" ? design.metals : design.paints).length >= MADE_MAX) { host.toast(`Більше ${MADE_MAX} своїх кольорів не поміститься.`); return; }
         if (open() === "press") {
-          const id = "metal" + (Object.keys(design.metals).length + 1);
+          const id = nextId("metal", design.metals);
           design = { ...design, metals: { ...design.metals, [id]: painter.metalsOf(coinNow()).mix.map(toHex) } };
           painter.done = {};
           setCoin({ metal: id, edge: id });
         } else {
-          const id = "own" + (Object.keys(design.paints).length + 1);
+          const id = nextId("own", design.paints);
           design = { ...design, paints: { ...design.paints, [id]: toHex(painter.paintOf({ ...lookOf(cardNow().id), paint: "mix" })) } };
           dirty = true;
           change({ paint: id });
@@ -460,7 +515,7 @@
         changed();
         tilesSoon(0);
       },
-      draw: (kind) => { if (Object.keys(design.drawings).length >= DRAWINGS_MAX) { host.toast(`Більше ${DRAWINGS_MAX} своїх малюнків не поміститься.`); return; } s = { ...s, trial: null, draw: { group: kind, dots: Array(256).fill(".") } }; host.render(); drawPad(); },
+      draw: (kind) => { tidy(); if (Object.keys(design.drawings).length >= DRAWINGS_MAX) { host.toast(`Більше ${DRAWINGS_MAX} своїх малюнків не поміститься.`); return; } s = { ...s, trial: null, wipe: false, draw: { group: kind, dots: Array(256).fill(".") } }; host.render(); drawPad(); },
       ink: (ink) => { s = { ...s, ink }; host.render(); },
       drawBack: () => { s = { ...s, draw: null }; host.render(); },
       drawClear: () => { s.draw.dots.fill("."); drawPad(); },
@@ -477,6 +532,8 @@
       if (name === "word") { keep("word" + s.word); setText({ v: value }); }
       if (name === "name") { keep(name); setCoin({ name: value }); }
       if (name === "tick" || name === "tape") { keep(name); setCoin({ [name]: value.toUpperCase() }); if (name === "tick") tilesSoon(400); }
+      if (name === "sign") { keep(name); const sign = [...value.trim().toUpperCase()].pop() || ""; node.value = sign; setCoin({ sign }); tilesSoon(200); }
+      if (name === "motto") { keep(name); setCoin({ motto: value.toUpperCase() }); tilesSoon(400); }
       if (name === "hue" || name === "shine") {
         const coins = open() === "press", [h, l] = (coins ? coinNow().mix : lookOf(cardNow().id).mix) || [280, 52], mix = name === "hue" ? [Number(value), l] : [h, Number(value)];
         keep("mix");
@@ -641,7 +698,7 @@
       while (!full(rows[end])) end -= 1;
       while (empty(left)) left += 1;
       while (empty(right)) right -= 1;
-      const id = "my" + (Object.keys(design.drawings).length + 1);
+      const id = nextId("my", design.drawings);
       dirty = true;
       design = { ...design, drawings: { ...design.drawings, [id]: rows.slice(top, end + 1).map((row) => row.slice(left, right + 1)) } };
       settle(draw.group, id);
@@ -652,7 +709,7 @@
     // ---- For the rest of the laboratory ----
     const url = (sheet) => { const node = document.createElement("canvas"); sheet.show(node); return node.toDataURL(); };
     function cached(key, make) {
-      if (!faces.has(key)) { if (faces.size > 160) faces.delete(faces.keys().next().value); faces.set(key, make()); }
+      if (!faces.has(key)) { if (faces.size > 400) faces.delete(faces.keys().next().value); faces.set(key, make()); }
       return faces.get(key);
     }
     // For the showcase: any card as it stands there, and a coin of half the size (four pixels become one).
@@ -677,15 +734,16 @@
       if (!mine) return null;
       return cached(n + JSON.stringify([{ ...LOOK, ...mine }, design.paints[mine.paint]]), () => cropped({ ...LOOK, ...mine }, n * 0.09));
     }
-    // The same card in its slot on server `n` (0-2).
-    function slotFace(id, n, step = 0) {
+    // The same card in its slot on a server. `step`: of the fans; 4 only when the light around the card moves.
+    function slotFace(id, step = 0) {
       const mine = design && made(id);
-      return mine ? cached(`slot${n}${step}` + JSON.stringify([mine, design.paints[mine.paint]]), () => url(painter.mini({ ...LOOK, ...mine }, n, step))) : null;
+      return mine && (step < 4 || painter.moves(mine)) ? cached(`slot${step}` + JSON.stringify([mine, design.paints[mine.paint]]), () => url(painter.mini({ ...LOOK, ...mine }, step))) : null;
     }
     const coinOf = (id) => design.coins.find((one) => one.id === id) || design.coins[0];
     const coinFace = (id, stand = false) => { const one = coinOf(id); return cached("coin" + stand + JSON.stringify([one, design.metals, design.drawings[one.icon]]), () => url(painter.coinSheet({ ...one, fx: "none" }, 1, 0, stand))); };
     // For the vault: the issued coins, each with its colour and the picture of its card.
-    const issued = () => design.coins.filter((one) => one.issued).map((one) => { const tone = METALS[one.edge]; return { id: one.id, tick: plain(one.tick), colour: tone && tone[2] ? tone[2][1] : "#FDE68A", row: SCENES[one.scene][2], hue: SKIES[one.sky][2] }; });
+    const issued = () => design.coins.filter((one) => one.issued).map((one) => { const tone = METALS[one.edge]; return { id: one.id, name: plain(one.name), tick: plain(one.tick), colour: tone && tone[2] ? tone[2][1] : "#FDE68A", skin: skin(one), ...inkOf(one) }; });
+    loadSkins("assets/lab/design-skins.png?v=2").then(() => { if (gone) return; faces.clear(); if (design) host.render(); });
 
     host.panel.addEventListener("pointerdown", onDown);
     host.panel.addEventListener("pointermove", onMove);
