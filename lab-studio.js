@@ -34,6 +34,7 @@
   // One save costs 3-4 reads and 3 writes of Firestore, so while the player draws there is at most one in this time.
   // Closing the menu, leaving and hiding the game save at once.
   const SAVE_EVERY_MS = 30000;
+  const KINDS = { card: "Відеокарти", coin: "Монети", bank: "Банківські картки" }; // what can stand in the showcase
   const TAKEN = ["CRYP", "BLUE", "BITC"]; // short names of the game's own coins
   const UNDO = "M9 5L4 10l5 5M4 10h10a5 5 0 010 10h-4";
 
@@ -59,13 +60,14 @@
     const painter = new Painter(() => design, host.nick);
     const faces = new Map(); // the painted cards as pictures
 
-    const fresh = () => ({ side: "front", trial: null, word: 0, part: "shape", reverse: false, draw: null, ink: "r", card: null, coin: null, shelf: false, ask: false, arrange: false, drag: null, hit: null });
+    const fresh = () => ({ side: "front", trial: null, word: 0, part: "shape", reverse: false, draw: null, ink: "r", card: null, coin: null, shelf: false, ask: false, wipe: false, arrange: false, drag: null, hit: null });
     s = fresh();
 
     // ---- What the player has ----
     const edits = new Map(); // looks that are not on the server yet: { card id: look, null for a card without paint }
     function adopt(next) {
       const full = { own: {}, order: HOME, exhibit: { kind: "card", card: null, coin: null }, paints: {}, metals: {}, drawings: {}, looks: [], ...next };
+      full.exhibit = { ...full.exhibit, kind: KINDS[full.exhibit.kind] ? full.exhibit.kind : "coin" }; // "coins", all of them at once, was there on the first day
       full.coins = (next.coins && next.coins.length ? next.coins : [{}]).map((one, i) => ({ ...COIN, id: "c" + (i + 1), ...one }));
       design = design && (dirty || saving) ? { ...design, own: full.own } : full; // the last changes are still on their way to the server
     }
@@ -103,7 +105,8 @@
     const names = { cryp: "CRYP", blue: "Blue", bitc: "Bitc" };
     // The cards that can be painted come first. { id, chip, rating, look, server: 0-2 or null, repair }
     const cards = () => { const all = host.cards(); return all.length ? all : [{ id: "sample", chip: "cryp", rating: null, server: null }]; };
-    const cardNow = () => cards().find((card) => card.id === s.card) || cards()[0];
+    // In the showcase the menu shows what stands there; the machines keep the thing the player works on.
+    const cardNow = () => cards().find((card) => card.id === (open() === "show" ? design.exhibit.card : s.card)) || cards()[0];
     const isFixed = (card) => card.server !== null || Boolean(card.repair);
     const made = (id) => { if (edits.has(id)) return edits.get(id); const card = host.cards().find((item) => item.id === id); return (card && card.look) || null; };
     const lookOf = (id) => ({ ...LOOK, ...made(id) });
@@ -135,7 +138,7 @@
       changed(false);
     }
     // The design of a coin that is open now. An issued coin stays as it is for ever.
-    const coinNow = () => design.coins.find((one) => one.id === s.coin) || design.coins[0];
+    const coinNow = () => (open() === "show" ? inCase() : design.coins.find((one) => one.id === s.coin) || design.coins[0]);
     const locked = () => Boolean(coinNow().issued);
     const inCase = () => design.coins.find((one) => one.id === design.exhibit.coin) || design.coins[0];
     const setCoin = (patch) => {
@@ -188,12 +191,6 @@
       if (!room) return;
       if (key !== drawnFor) { painter.tiles(coinNow().tick, design.looks); drawnFor = key; }
       if (room === "press") painter.coinTiles(s.part, coin());
-      if (room === "show") {
-        painter.imgs["coin:now"] = painter.coinThumb({ fx: "none", stand: true }, 0, coinNow());
-        const four = new Sheet(64, 64), seen = design.coins.slice(0, 4);
-        seen.forEach((one, i) => smallCoin(one).forEach(([x, y, colour, a]) => four.put((seen.length > 1 ? (i % 2) * 32 : 16) + x, (seen.length > 2 ? Math.floor(i / 2) * 32 : 16) + y, colour, a)));
-        painter.imgs["coins:all"] = url(four);
-      }
       host.render();
     }
     function tilesSoon(ms = 40) { clearTimeout(tileTimer); tileTimer = setTimeout(() => { if (!gone && design) drawTiles(); }, ms); }
@@ -202,8 +199,8 @@
     const at = (id) => (s.drag && s.drag.id === id ? s.drag.left : design.order.indexOf(id) * STEP);
     function world() {
       const layer = (tone, dx) => ROW.map((id, n) => `<i class="${tone}" style="left:${at(id) + dx}px;background-position-y:${-n * 272}px"></i>`).join("");
-      const { kind } = design.exhibit, { sky, scene } = inCase(), hue = SKIES[sky][2], row = SCENES[scene][2];
-      const [w, h] = kind === "coin" ? [64, 64] : [117, 66], thing = kind === "bank" ? `<i class="skin" style="background-position:0 ${row / 7 * 100}%;filter:hue-rotate(${hue}deg)"></i>` : `<canvas data-canvas="exhibit" data-key="${kind}" width="${w}" height="${h}"></canvas>`;
+      const { kind } = design.exhibit;
+      const [w, h] = kind === "coin" ? [64, 64] : [117, 66], thing = kind === "bank" ? skin(inCase()) : `<canvas data-canvas="exhibit" data-key="${kind}" width="${w}" height="${h}"></canvas>`;
       return `<div class="lab-studio"><div class="room"></div>${layer("light", -184)}${layer("body", -20)}<div class="case" style="left:${at("show") + 24}px">${thing}</div>${layer("glow", -20)}`
         + `${s.hit ? `<b data-key="hit${hits}" style="left:${at(s.hit)}px"></b>` : ""}</div>`;
     }
@@ -238,15 +235,16 @@
     const slider = (label, name, value, min, max) => `<label class="lab-mix">${label}<input type="range" class="${name}" data-studio="${name}" min="${min}" max="${max}" value="${value}"></label>`;
     const note = (value, tone = "") => `<p class="lab-text ${tone}">${value}</p>`;
 
+    const percent = (card) => `${card.rating.toLocaleString("uk-UA", { maximumFractionDigits: 1 })} %`;
+    const skin = (one) => `<i class="skin" style="background-position:0 ${SCENES[one.scene][2] / 7 * 100}%;filter:hue-rotate(${SKIES[one.sky][2]}deg)"></i>`;
     // The bank card of the player's coin, as in the vault.
     function bankCard(money12, number, width = 294) {
-      const now = coin(), hue = SKIES[now.sky][2];
-      return `<i class="skin" style="background-position:0 ${SCENES[now.scene][2] / 7 * 100}%;filter:hue-rotate(${hue}deg)"></i><span class="brand">СХОВИЩЕ</span><span class="code">${plain(now.tick)}</span><span class="label">${plain(now.name)}</span><b>${money12} ${plain(now.tick)}</b><span class="number">${number}</span><canvas data-canvas="coin" width="64" height="64"></canvas>`;
+      const now = coin();
+      return `${skin(now)}<span class="brand">СХОВИЩЕ</span><span class="code">${plain(now.tick)}</span><span class="label">${plain(now.name)}</span><b>${money12} ${plain(now.tick)}</b><span class="number">${number}</span><canvas data-canvas="coin" width="64" height="64"></canvas>`;
     }
 
     function preview(room) {
       const kind = room === "press" ? "coin" : room === "print" ? "bank" : room === "show" ? design.exhibit.kind : "card";
-      if (kind === "coins") return ["", kind];
       const back = button(icon(UNDO), "undo", "", "undo", !past.length);
       if (kind === "card") return [`<canvas data-canvas="card" class="${room === "plot" || room === "grave" ? "move" : ""}" width="117" height="66"></canvas>`, kind];
       if (kind === "bank") return [`<div class="lab-skin">${bankCard("12 500", "3005 •••• •••• ••••")}</div>`, kind];
@@ -254,16 +252,31 @@
       const form = ([id, [name, price]]) => `<button type="button" ${act("form", id)} aria-pressed="${coin().form === id}">${name}${isMine("form", id) ? "" : `<small>${money(price)}</small>`}</button>`;
       const tools = room !== "press" ? "" : `<button type="button" class="coins" ${act("shelf")} aria-pressed="${s.shelf}">Монети<small>${place} з ${mine}</small></button>`
         + (locked() ? `<b class="lock">Випущена</b>` : button("Навмання", "luck", "", "luck") + `<div class="forms" role="group" aria-label="З чого монета">${Object.entries(FORMS).map(form).join("")}</div>`);
-      return [`<canvas data-canvas="coin" class="turn" width="64" height="64"></canvas>${tools}${button(s.reverse ? "Лице" : "Реверс", "turn", "", "side")}${back.replace('class="undo"', 'class="undo" aria-label="Крок назад"')}`, kind];
+      return [`<canvas data-canvas="coin" class="turn" width="64" height="64"></canvas>${tools}${button(s.reverse ? "Лице" : "Реверс", "turn", "", "side")}${room === "show" ? "" : back.replace('class="undo"', 'class="undo" aria-label="Крок назад"')}`, kind];
     }
 
     function drawing() {
       const icons = open() === "press";
       return { top: `<div class="lab-draw"><canvas data-canvas="pad" width="272" height="272"></canvas><div>${INKS.map(([id, label]) => `<button type="button" ${act("ink", id)} aria-label="${label}" aria-pressed="${s.ink === id}" style="background:${id === "." ? "#221A55" : PAL[id]}">${id === "." ? "гумка" : ""}</button>`).join("")}</div></div>`,
-        body: note(icons ? "Малюй пальцем. Значок з’явиться на монеті й на картці." : "Малюй пальцем. Готова наліпка лишиться у твоїх шаблонах.") + `<div class="lab-three">${button("Назад", "drawBack", "", "lab-btn sec")}${button("Стерти", "drawClear", "", "lab-btn sec")}${button("Зберегти", "drawSave", "", "lab-btn ok")}</div>` };
+        body: note(icons ? "Малюй пальцем. Значок з’явиться на монеті й на картці." : "Малюй пальцем. Готова наліпка лишиться серед твоїх.") + `<div class="lab-three">${button("Назад", "drawBack", "", "lab-btn sec")}${button("Стерти", "drawClear", "", "lab-btn sec")}${button("Зберегти", "drawSave", "", "lab-btn ok")}</div>` };
     }
 
     const coinTile = (one, name, on) => `<button type="button" ${act(name, one.id)} aria-pressed="${on}"><img class="tall" alt="" src="${coinFace(one.id, true)}"><span>${plain(one.name) || "Без назви"}</span><small class="${one.issued ? "get" : ""}">${one.issued ? "випущена" : "чернетка"}</small></button>`;
+    // Everything the player can put in the showcase, one kind at a time.
+    function showcase(kind) {
+      const now = kind === "card" ? cardNow() : inCase(), tile = (id, picture, name, small, tone = "") => `<button type="button" ${act("stand", id)} aria-pressed="${id === now.id}">${picture}<span>${name}</span><small class="${tone}">${small}</small></button>`;
+      if (kind === "card" && now.id === "sample") return note("Карт ще немає. Першу збирають у Майстерні, на Столі збирання, і тоді її можна буде поставити сюди.");
+      const list = kind === "card" ? cards().map((card) => tile(card.id, `<img alt="" src="${cardThumb(card.id)}">`, `${names[card.chip]} ${percent(card)}`, card.repair ? "у ремонті" : card.server === null ? "на складі" : `сервер ${card.server + 1}`))
+        : kind === "coin" ? design.coins.map((one) => coinTile(one, "stand", one === now))
+          : design.coins.map((one) => tile(one.id, `<i class="bank">${skin(one)}<img alt="" src="${coinSmall(one)}"></i>`, plain(one.name) || "Без назви", plain(one.tick)));
+      return `<div class="lab-tiles shelf ${kind}s"><div>${list.join("")}</div></div>` + note("Натисни, щоб поставити у вітрину.");
+    }
+    // The whole look of a card, kept to be put on another one.
+    function kept(fixed) {
+      const { looks } = design, list = looks.map((one, i) => ({ label: "Вигляд " + (i + 1), img: painter.imgs["look:" + i], on: false, note: s.wipe ? "видалити" : "поставити", tone: s.wipe ? "bad" : "get", arg: ["useLook", i] }));
+      return (looks.length && !fixed ? tiles("Мої вигляди", list) : "<h3>Мої вигляди</h3>") + note("Вигляд — це все оформлення карти: колір, світло, наліпки й написи. Збережи його тут і став на інші карти.")
+        + (looks.length && !fixed ? `<div class="lab-pair even">${button("Зберегти вигляд", "keepLook", "", "lab-quiet")}${button(s.wipe ? "Готово" : "Видалити зайві", "wipe", "", "lab-quiet")}</div>` : button("Зберегти вигляд цієї карти", "keepLook", "", "lab-btn"));
+    }
     // All the coins of the player: drafts and issued ones.
     function shelf() {
       const now = coinNow(), full = design.coins.length >= COINS_MAX;
@@ -286,7 +299,7 @@
       const parts = [];
       let hint = "";
       const fixed = ["paint", "neon", "plot", "grave"].includes(room) && isFixed(card);
-      if (fixed) parts.push(fixedNote(card));
+      if (fixed) parts.push(fixedNote(card), room === "paint" ? kept(true) : "");
       else if (room === "paint") parts.push(group("paint", "Колір корпусу", mine(design.paints, "Мій")), group("pattern", "Візерунок"));
       if (room === "neon" && !fixed) parts.push(group("glow", "Сяйво"), group("fan", "Вентилятори"), group("c1", "Лівий колір"), group("c2", "Правий колір"));
       if (room === "plot" && !fixed) {
@@ -323,30 +336,25 @@
       const tools = room === "press" && !s.shelf && !locked();
       if ((room === "paint" && !fixed) || (tools && part === "metal")) {
         const [h, l] = (room === "press" ? now.mix : painted.mix) || [280, 52];
-        parts.push(`<div class="lab-own"><h3>Змішати свій колір</h3>${slider("Відтінок", "hue", h, 0, 359)}${slider("Яскравість", "shine", l, 15, 85)}${button("Зберегти як свій шаблон", "keepColour", "", "lab-btn")}</div>`);
+        parts.push(`<div class="lab-own"><h3>Змішати свій колір</h3>${slider("Відтінок", "hue", h, 0, 359)}${slider("Яскравість", "shine", l, 15, 85)}${button("Зберегти цей колір", "keepColour", "", "lab-btn")}</div>`);
       }
       if (room === "print" && !locked()) { parts.push(group("scene", "Картина"), group("sky", "Кольори")); hint = "Так виглядатиме картка твоєї монети у Сховищі."; }
-      if (room === "show") {
-        const { exhibit } = design, here = (id) => exhibit.kind === id && (id === "card" ? exhibit.card === card.id : inCase().id === now.id);
-        parts.push(tiles("Що стоїть у вітрині", [["card", "Ця карта", "fan:" + painted.fan], ["coin", "Ця монета", "coin:now"], ["bank", "Її картка", "scene:" + now.scene], ["coins", "Усі монети", "coins:all"]].map(([id, label, img]) => ({ label, img: painter.imgs[img], tall: id === "coin" || id === "coins", on: id === "coins" ? kind === id : here(id), arg: ["exhibit", id] }))));
-        if (kind === "coins") parts.push(`<div class="lab-tiles shelf"><h3>Усі монети: ${design.coins.length}</h3><div>${design.coins.map((one) => coinTile(one, "showCoin", false)).join("")}</div></div>`, note("Натисни на монету, щоб поставити у вітрину лише її. Нову монету й копії роблять у Монетному пресі."));
-        if (kind === "card" && design.looks.length && !isFixed(card)) parts.push(tiles("Мої шаблони карт", design.looks.map((one, i) => ({ label: "Вигляд " + (i + 1), img: painter.imgs["look:" + i], on: false, note: "поставити", tone: "get", arg: ["useLook", i] }))));
-        if (kind === "card") parts.push(button("Зберегти вигляд карти як шаблон", "keepLook", "", "lab-btn gold"));
-        if (kind === "card") hint = isFixed(card) ? "Збережений вигляд можна поставити на карту, яка лежить на складі." : "Збережений вигляд можна одним натисканням поставити на будь-яку іншу карту зі складу.";
-      }
+      if (room === "paint" && !fixed) parts.push(kept(false));
+      if (room === "show") parts.push(showcase(kind));
 
       const tabs = `<div class="lab-rooms" role="group" aria-label="Що оформлюємо">${TABS.map((id) => `<button type="button" ${act("room", id)} aria-pressed="${id === room}">${icon(ROOMS[id][4])}${ROOMS[id][3]}</button>`).join("")}</div>`;
-      const steps = [kind === "coin" || kind === "coins" ? "" : button(icon(UNDO) + "Скасувати", "undo", "", "", !past.length), kind === "card" ? button(s.side === "front" ? "На зворот" : "На лице", "flip") + (cards().length > 1 ? button("Інша карта", "next") : "") : "",
-        s.shelf ? button("До інструментів", "shelf") : (kind === "coin" || kind === "bank") && room !== "press" && design.coins.length > 1 ? button("Інша монета", "nextCoin") : ""].join("");
+      const steps = room === "show" ? "" : [kind === "coin" ? "" : button(icon(UNDO) + "Скасувати", "undo", "", "", !past.length), kind === "card" ? button(s.side === "front" ? "На зворот" : "На лице", "flip") + (cards().length > 1 ? button("Інша карта", "next") : "") : "",
+        s.shelf ? button("До інструментів", "shelf") : kind === "bank" && design.coins.length > 1 ? button("Інша монета", "nextCoin") : ""].join("");
       const row = steps && `<div class="lab-steps">${steps}</div>`;
-      const pieces = tools ? `<div class="lab-pieces" role="group" aria-label="Інструменти монети">${PARTS.map(([id, name]) => `<button type="button" ${act("part", id)} aria-pressed="${id === part}">${name}</button>`).join("")}</div>` : "";
+      const pieces = tools ? `<div class="lab-pieces" role="group" aria-label="Інструменти монети">${PARTS.map(([id, name]) => `<button type="button" ${act("part", id)} aria-pressed="${id === part}">${name}</button>`).join("")}</div>`
+        : room === "show" ? `<div class="lab-pieces three" role="group" aria-label="Що стоїть у вітрині">${Object.entries(KINDS).map(([id, name]) => `<button type="button" ${act("exhibit", id)} aria-pressed="${id === kind}">${name}</button>`).join("")}</div>` : "";
       const item = t && LISTS[t.group][t.id], poor = item && item[1] > host.money(), sketch = s.draw && drawing();
       const where = card.repair ? "у ремонті" : card.server === null ? "на складі" : `на сервері ${card.server + 1}`;
       return {
         title: ROOMS[room][0],
-        sub: kind === "coins" ? "Моя колекція" : kind !== "card" ? `${plain(now.name) || "Без назви"} · ${plain(now.tick)}` : card.rating === null ? "Зразок: карт ще немає" : `${names[card.chip]} ${card.rating.toLocaleString("uk-UA", { maximumFractionDigits: 1 })} % · ${where}`,
+        sub: kind !== "card" ? `${plain(now.name) || "Без назви"} · ${plain(now.tick)}` : card.rating === null ? "Зразок: карт ще немає" : `${names[card.chip]} ${percent(card)} · ${where}`,
         tool: `<button type="button" class="lab-shift" ${act("arrange")} aria-label="Переставити станки">${icon("M4 8h15m-4-4l4 4-4 4M20 16H5m4-4l-4 4 4 4")}<span>Переставити</span></button>`,
-        key: room + (kind === "coins" ? "-all" : "") + (fixed ? "-fixed" : "") + (tools ? "-" + part : "") + (s.shelf ? "-shelf" : "") + (s.draw ? "-draw" : ""),
+        key: room + (room === "show" ? "-" + kind : "") + (fixed ? "-fixed" : "") + (tools ? "-" + part : "") + (s.shelf ? "-shelf" : "") + (s.draw ? "-draw" : ""),
         top: tabs + (sketch ? sketch.top : (scene ? `<div class="lab-stage ${kind}">${scene}</div>` : "") + row + pieces),
         body: sketch ? sketch.body : parts.join("") + (hint ? note(hint) : ""),
         foot: s.ask ? `<div class="lab-trial"><p><b>Випустити ${plain(now.tick)}?</b>Назву, вигляд і картку потім не змінити</p>${button("Ні", "ask", "", "lab-btn sec")}${button("Випустити", "issue", "", "lab-btn gold")}</div>` : item && !s.draw ? `<div class="lab-trial"><p><b>${item[0]}</b>${poor ? "Бракує ₴" : "Приміряєш. Купується раз і назавжди"}</p>${button(money(item[1]), "buy", "", "lab-btn gold", poor || host.busy())}</div>` : ""
@@ -430,11 +438,28 @@
         tilesSoon(0);
         flash();
       },
-      exhibit: (kind) => { design = { ...design, exhibit: { ...design.exhibit, kind, ...(kind === "card" ? { card: cardNow().id === "sample" ? null : cardNow().id } : kind === "coins" ? {} : { coin: coinNow().id }) } }; changed(); tilesSoon(0); flash(); },
-      showCoin: (id) => { s = { ...s, coin: id }; ACTS.exhibit("coin"); },
+      exhibit: (kind) => { if (kind !== design.exhibit.kind) stand({ kind }); },
+      // The card or the coin of the showcase is then the one the machines open with.
+      stand: (id) => { const what = design.exhibit.kind === "card" ? "card" : "coin"; if (id === (what === "card" ? cardNow() : inCase()).id) return; s = { ...s, [what]: id, word: 0 }; tag = null; stand({ [what]: id }); },
       takeCard: () => host.take(cardNow().id),
-      keepLook: () => { if (design.looks.length >= LOOKS_MAX) { host.toast(`Більше ${LOOKS_MAX} шаблонів не поміститься.`); return; } design = { ...design, looks: [...design.looks, lookOf(cardNow().id)] }; changed(); tilesSoon(0); },
-      useLook: (i) => { keep(); change({ ...design.looks[i] }); flash(); },
+      keepLook: () => {
+        const now = lookOf(cardNow().id), i = design.looks.findIndex((one) => sign(one) === sign(now));
+        if (i >= 0) { host.toast(`Такий вигляд уже збережено: Вигляд ${i + 1}.`); return; }
+        if (design.looks.length >= LOOKS_MAX) { host.toast(`Більше ${LOOKS_MAX} виглядів не поміститься.`); return; }
+        design = { ...design, looks: [...design.looks, now] };
+        s = { ...s, wipe: false };
+        host.toast(`Збережено: Вигляд ${design.looks.length}.`);
+        changed();
+        tilesSoon(0);
+      },
+      wipe: () => { s = { ...s, wipe: !s.wipe }; host.render(); },
+      useLook: (i) => {
+        if (!s.wipe) { keep(); change({ ...design.looks[i] }); flash(); return; }
+        design = { ...design, looks: design.looks.filter((_, n) => n !== Number(i)) };
+        if (!design.looks.length) s = { ...s, wipe: false };
+        changed();
+        tilesSoon(0);
+      },
       draw: (kind) => { if (Object.keys(design.drawings).length >= DRAWINGS_MAX) { host.toast(`Більше ${DRAWINGS_MAX} своїх малюнків не поміститься.`); return; } s = { ...s, trial: null, draw: { group: kind, dots: Array(256).fill(".") } }; host.render(); drawPad(); },
       ink: (ink) => { s = { ...s, ink }; host.render(); },
       drawBack: () => { s = { ...s, draw: null }; host.render(); },
@@ -460,6 +485,14 @@
         if (coins) setCoin({ metal: "mix", edge: "mix", mix }); else change({ paint: "mix", mix });
       }
     }
+    function stand(what) {
+      design = { ...design, exhibit: { ...design.exhibit, ...what } };
+      face(false);
+      flash();
+      changed();
+    }
+    // The same look has the same sign, however its fields are ordered.
+    const sign = (value) => JSON.stringify(value, (_, one) => (one && typeof one === "object" && !Array.isArray(one) ? Object.fromEntries(Object.entries(one).sort()) : one));
     const freshId = () => { let n = design.coins.length + 1; while (design.coins.some((one) => one.id === "c" + n)) n += 1; return "c" + n; };
     function openCoin(id) { tag = null; s = { ...s, coin: id, trial: null, ask: false }; host.render(); tilesSoon(0); }
     function addCoin(like, edit = false) {
@@ -475,7 +508,7 @@
     }
     // A room has been opened: from the floor or from another tab.
     function enter(room) {
-      s = { ...s, trial: null, draw: null, arrange: false, drag: null, hit: null, shelf: false, ask: false, word: 0, coin: room === "show" && design.exhibit.kind !== "card" ? inCase().id : s.coin, side: room === "grave" ? "back" : "front", card: room === "show" && design.exhibit.card ? design.exhibit.card : s.card };
+      s = { ...s, trial: null, draw: null, arrange: false, drag: null, hit: null, shelf: false, ask: false, wipe: false, word: 0, side: room === "grave" ? "back" : "front" };
       face(room === "press" && s.part === "back");
       tilesSoon(0);
     }
@@ -489,31 +522,10 @@
 
     // ---- The canvases ----
     const canvas = (name) => (name === "exhibit" ? host.world : host.panel).querySelector(`canvas[data-canvas="${name}"]`);
-    // Half of a coin's size for the case with all of them: four pixels become one.
-    function smallCoin(one) {
-      return cached("small" + JSON.stringify([one, design.metals, design.drawings[one.icon]]), () => {
-        const { d } = painter.coinSheet({ ...one, fx: "none" }, 1, 0, false), out = [];
-        for (let y = 0; y < 32; y++) for (let x = 0; x < 32; x++) {
-          const sum = [0, 0, 0, 0];
-          for (const i of [0, 1, 64, 65]) { const k = ((y * 2) * 64 + x * 2 + i) * 4, a = d[k + 3]; sum[0] += d[k] * a; sum[1] += d[k + 1] * a; sum[2] += d[k + 2] * a; sum[3] += a; }
-          if (sum[3]) out.push([x, y, [sum[0] / sum[3], sum[1] / sum[3], sum[2] / sum[3]], sum[3] / 1020]);
-        }
-        return out;
-      });
-    }
-    // Six coins at a time, two shelves; more of them change every 4 seconds.
-    function collection(t) {
-      const sheet = new Sheet(117, 66), pages = Math.ceil(design.coins.length / 6), first = (Math.floor(t / 4) % pages) * 6, seen = design.coins.slice(first, first + 6), rows = seen.length > 3 ? 2 : 1;
-      seen.forEach((one, i) => {
-        const row = Math.floor(i / 3), inRow = Math.min(3, seen.length - row * 3), left = Math.round((117 - inRow * 38 + 6) / 2) + (i % 3) * 38, top = rows === 2 ? row * 33 : 17;
-        smallCoin(one).forEach(([x, y, colour, a]) => sheet.put(left + x, top + y, colour, a));
-      });
-      return sheet;
-    }
     function paint(t) {
       const room = open(), spin = Math.max(0, t % 6 - 4.4) / 1.6 * 2 * Math.PI, calm = host.calm();
       const shown = canvas("exhibit"), { kind, card } = design.exhibit;
-      if (shown && host.near()) (kind === "coins" ? collection(t) : kind === "coin" ? painter.coinSheet(inCase().id === coinNow().id && room ? coin() : inCase(), t, calm ? 0 : spin) : painter.card(card === cardNow().id && room ? look() : lookOf(card || cardNow().id), "front", t)).show(shown);
+      if (shown && host.near()) (kind === "coin" ? painter.coinSheet(inCase().id === coinNow().id && room ? coin() : inCase(), t, calm ? 0 : spin) : painter.card(room && room !== "show" && card === cardNow().id ? look() : lookOf((cards().find((one) => one.id === card) || cards()[0]).id), "front", t)).show(shown);
       if (!room) return;
       const onCard = canvas("card"), onCoin = canvas("coin");
       if (onCard) painter.card(look(), s.side, t, room === "grave" && !s.trial ? s.word : -1).show(onCard);
@@ -643,15 +655,27 @@
       if (!faces.has(key)) { if (faces.size > 160) faces.delete(faces.keys().next().value); faces.set(key, make()); }
       return faces.get(key);
     }
+    // For the showcase: any card as it stands there, and a coin of half the size (four pixels become one).
+    const cropped = (look, t) => {
+      const big = painter.card(look, "front", t), small = new Sheet(101, 54);
+      for (let y = 0; y < 54; y++) for (let x = 0; x < 101; x++) { const i = ((y + 5) * 117 + x + 8) * 4; if (big.d[i + 3]) small.put(x, y, big.d.slice(i, i + 3), big.d[i + 3] / 255); }
+      return url(small);
+    };
+    const cardThumb = (id) => { const look = lookOf(id); return cached("0" + JSON.stringify([look, design.paints[look.paint]]), () => cropped(look, 0)); };
+    const coinSmall = (one) => cached("small" + JSON.stringify([one, design.metals, design.drawings[one.icon]]), () => {
+      const { d } = painter.coinSheet({ ...one, fx: "none" }, 1, 0, false), small = new Sheet(32, 32);
+      for (let y = 0; y < 32; y++) for (let x = 0; x < 32; x++) {
+        const sum = [0, 0, 0, 0];
+        for (const i of [0, 1, 64, 65]) { const k = ((y * 2) * 64 + x * 2 + i) * 4, a = d[k + 3]; sum[0] += d[k] * a; sum[1] += d[k + 1] * a; sum[2] += d[k + 2] * a; sum[3] += a; }
+        if (sum[3]) small.put(x, y, [sum[0] / sum[3], sum[1] / sum[3], sum[2] / sum[3]], sum[3] / 1020);
+      }
+      return url(small);
+    });
     // The painted card for a list or a panel, 101 x 54 pixels like the usual picture; null while it is not painted. `n`: a step of the fans.
     function cardFace(id, n = 0) {
       const mine = design && made(id);
       if (!mine) return null;
-      return cached(n + JSON.stringify([mine, design.paints[mine.paint]]), () => {
-        const big = painter.card({ ...LOOK, ...mine }, "front", n * 0.09), small = new Sheet(101, 54);
-        for (let y = 0; y < 54; y++) for (let x = 0; x < 101; x++) { const i = ((y + 5) * 117 + x + 8) * 4; if (big.d[i + 3]) small.put(x, y, big.d.slice(i, i + 3), big.d[i + 3] / 255); }
-        return url(small);
-      });
+      return cached(n + JSON.stringify([{ ...LOOK, ...mine }, design.paints[mine.paint]]), () => cropped({ ...LOOK, ...mine }, n * 0.09));
     }
     // The same card in its slot on server `n` (0-2).
     function slotFace(id, n, step = 0) {
@@ -679,6 +703,8 @@
     document.addEventListener("visibilitychange", onHide);
 
     return {
+      // The card in the showcase lies in the storage, and the list of the storage has not been read yet.
+      missing: () => design.exhibit.kind === "card" && Boolean(design.exhibit.card) && !host.cards().some((card) => card.id === design.exhibit.card),
       adopt, world, places, low, panel, input, enter, cardFace, slotFace, coinFace, issued,
       act: (arg) => { const cut = arg.indexOf(":"); const run = ACTS[arg.slice(0, cut)]; if (run) run(arg.slice(cut + 1)); },
       design: () => design, arranging: () => s.arrange, stopArranging: () => { s = { ...s, arrange: false, drag: null }; },
