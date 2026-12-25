@@ -12,6 +12,8 @@
 | `functions/index.js` | одна нова функція `labAction` і зміни з розділу 7 |
 | `functions/test/lab-*.test.js` | тести |
 | `lab.js`, `lab-book.js`, `lab.css` | лабораторія у браузері. Завантажуються лише під час входу в неї |
+| `functions/lib/lab-design.js` | поверх «Дизайн»: ціни шаблонів і перевірка всього, що надсилає браузер. Без Firebase |
+| `lab-studio.js`, `lab-paint.js` | поверх «Дизайн» у браузері: меню і малювання. Список шаблонів звіряє `tests/lab-design.test.js` |
 | `lab-numbers.js` | копія чисел для браузера; тест звіряє її з `lab-rules.js` (як `electricity.js` і `tests/electricity.test.js`) |
 | `tests/lab-*.test.js` | клієнтські тести |
 
@@ -58,6 +60,24 @@ Card = { id, chip, parts: [q mem, cool, power, board, firm], limitMs, workedMs, 
 ```
 
 Під час встановлення карта переходить із підколекції в `field`, під час зняття — назад, в одній транзакції. Список карт складу браузер просить лише тоді, коли відкрито склад, сервер або мультистанок.
+
+### `labs/{uid}/design/main` — поверх «Дизайн»
+
+```js
+{
+  schema: 1,
+  own: { "paint:gold": true },          // bought templates, "list:id"
+  order: ["view", ..., "show"],          // the machines from left to right
+  exhibit: { kind: "card" | "coin" | "bank" | "coins", card, coin },
+  coins: [{ id: "c1", name, tick, tape, form, shape, metal, edge, ..., mix: [hue, light], issued? }], // up to 20
+  paints: { own1: "#5ad85a" }, metals: { metal1: [5 colours] }, drawings: { my1: ["r..", ".r."] },
+  looks: [look]                         // own templates of a card
+}
+```
+
+Таємниць тут немає, але браузер отримує документ лише через `labAction`. Його читають тільки `state`, `buy` і дії `design*`; у відповідях інших дій поля `lab.design` немає.
+
+Вигляд карти — поле `look` у самій карті (на складі, на сервері, в ремонті): `{ paint, pattern, fan, c1, c2, glow, mix?, stickers: [{ id, x, y, side }], texts: [{ v, style, size, color, x, y, side, turn }] }`. Свої кольори й малюнки (`own1`, `my1`) карта називає за ключем із документа дизайну: **Аукціон під час продажу має вписати їх у карту**, бо в нового власника їх немає.
 
 ### Картки Сховища й перекази
 
@@ -143,6 +163,9 @@ Card = { id, chip, parts: [q mem, cool, power, board, firm], limitMs, workedMs, 
 | `pay` | `{ amount }` або `{ all: true }` | ₴ зі Сховища, не більше за борг і рахунки. `result` — для надрукованого чека: `{ amount, parts: [{ hour, amount, debt }], owed, prepaid }` |
 | `prepay` | `{ amount }` | ₴ зі Сховища, мінімум 0,01, до 2 знаків. Спершу борг, потім рахунки, решта в `prepaid`. `result` — як у `pay` |
 | `autoPay` | `{ on }` | |
+| `designBuy` | `{ group, id }` | шаблон платний і ще не куплений, вистачає ₴ у звичайному банку |
+| `designSave` | `{ design }` | усе, крім покупок і виглядів карт. Кожне поле збирається наново; невідоме, некуплене чи поза межами — помилка. Монети з `issued` лишаються такими, як на сервері |
+| `designCard` | `{ cardId, look }` | карта лежить на складі (не на сервері й не в ремонті); `look: null` знімає фарбу. `result: { card }` |
 | `bookOpened` | | |
 | `bringTries` | `{ tries: { mem: [[q, час, a, b, c], ...] } }` | спроби, які пристрій зберігав до 24.12.2026, стають у кінець списку. Їх лише показують, тому не перевіряємо |
 
@@ -184,6 +207,7 @@ Card = { id, chip, parts: [q mem, cool, power, board, firm], limitMs, workedMs, 
 - Коли таймер станка дійшов до нуля, лише показати «Готово»; результат — після `take`.
 - Кнопка блокується, поки дія виконується. Подвійне натискання не купує двічі.
 - Останні спроби — з сервера (`lab.tries`). Старий список пристрою (`localStorage`, ключ з `uid`) переїжджає на сервер один раз, під час входу (`bringTries`).
+- Дизайн зберігається у фоні через 2,5 с після останньої зміни, а також перед встановленням карти на сервер, на виході й коли гра йде у фон (`designSave`, потім `designCard` для кожної зміненої карти). Ці дві дії не блокують інших.
 - Вкладка прихована → heartbeat зупиняється, як зараз; для лабораторії це «гравець вийшов».
 
 ## 9. Розгортання (робить власник)

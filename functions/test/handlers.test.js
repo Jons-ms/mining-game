@@ -960,7 +960,7 @@ test("money requests: every element bank-request.js uses is in index.html, and t
   const html = read("index.html");
   const ids = [...new Set([...read("bank-request.js").matchAll(/\$\("([A-Za-z]+)"\)/g)].map((match) => match[1]))];
   for (const id of ids) assert.ok(html.includes(`id="${id}"`), id);
-  assert.match(html, /<script src="bank-request\.js\?v=[^"]+" defer><\/script>\s*<script src="game\.js/);
+  assert.match(html, /<script src="bank-request\.js\?v=[^"]+" defer><\/script>\s*(<script src="login-lights\.js[^>]*><\/script>\s*)?<script src="game\.js/);
 });
 
 // ---- CRYP BANK deposits ----

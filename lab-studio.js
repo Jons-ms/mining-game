@@ -1,0 +1,687 @@
+(function (root) {
+  "use strict";
+  /*
+   * The studios: floor «Дизайн» of the laboratory (docs/lab/DESIGN.md). lab.js makes one with create() when the server sends
+   * `lab.design`; without it the floor stays dark, as before.
+   *  - world(): the lit floor with its machines, in the order the player has chosen;
+   *  - panel(room): the menu of the design, one for all machines; every tab moves the camera to its machine;
+   *  - the canvases of the menu and of the showcase are painted in a loop of their own (paint()).
+   * What the player has made is `design`: { own, order, exhibit, coins, paints, metals, drawings, looks }. `coins` are the
+   * designs of coins: as many as the player likes, also several for one coin; an issued one ({ issued: true }) never changes. The look
+   * of a card is in the card (`look`) and changes only while the card lies in the storage. A change is shown at once and sent to
+   * the server a moment later (save()); only a purchase waits for the server. The server's rules: functions/lib/lab-design.js.
+   */
+  const { Painter, Sheet, PAL, INKS, LISTS, FAMILY, WORD, PARTS, FORMS, SCENES, SKIES, METALS, LOOK, spot, money } = root.CrypLabPaint;
+
+  const HOME = ["view", "print", "press", "grave", "plot", "neon", "paint", "show"]; // from left to right; the lift is on the right
+  const ROW = ["paint", "neon", "plot", "grave", "press", "print", "show", "view"]; // the rows of design-body.png and its light
+  const TABS = ["paint", "neon", "plot", "grave", "press", "print", "show"];
+  const LEFT = 32, STEP = 184, FLOOR = 2;
+  // [name, colour, its shade, name of the tab, icon]
+  const ROOMS = {
+    paint: ["Фарбувальна камера", "#FF4FA8", "#B8237A", "Фарба", "M14 4l6 6-9 7-4-4zM7 13c-3 0-3 4-5 6 4 1 8 0 9-2"],
+    neon: ["Неонова майстерня", "#3FE0FF", "#1689B8", "Неон", "M13 3L6 13h5l-1 8 8-11h-5z"],
+    plot: ["Плотер", "#4ADE80", "#14604E", "Наліпки", "M4 4h16v10l-6 6H4zM14 20v-6h6"],
+    grave: ["Гравер", "#FF9B7D", "#A8432C", "Напис", "M5 8V5h14v3M12 5v14M9 19h6"],
+    press: ["Монетний прес", "#FBBF24", "#92400E", "Монета", "M12 3a9 9 0 100 18 9 9 0 000-18M12 8v8M9 10h4"],
+    print: ["Друкарня карток", "#A78BFA", "#4C3A9A", "Картка", "M3 6h18v12H3zM3 10h18M6 15h4"],
+    show: ["Вітрина", "#FFE3A8", "#8A6A2A", "Вітрина", "M5 4h14v11H5zM3 20h18M8 15v5M16 15v5"],
+    view: ["Куточок", "#6E8BFF", "#2F3F9A", "", ""]
+  };
+  const COIN = { name: "Моя монета", tick: "MYC", tape: "", form: "metal", shape: "round", metal: "gold", edge: "gold", rim: "studs", field: "shine", icon: "crypto", finish: "relief", size: "l", fx: "shine", halo: "cyan", back: "one", scene: "planet", sky: "s0", mix: [200, 52] };
+  const TALL = ["shape", "metal", "edge", "fx", "back", "size"]; // tiles with a whole coin
+  const TEXTS_MAX = 8, STICKERS_MAX = 8, COINS_MAX = 20, MADE_MAX = 30, DRAWINGS_MAX = 40, LOOKS_MAX = 20, UNDO_MAX = 40;
+  const SAVE_AFTER_MS = 2500;
+  const TAKEN = ["CRYP", "BLUE", "BITC"]; // short names of the game's own coins
+  const UNDO = "M9 5L4 10l5 5M4 10h10a5 5 0 010 10h-4";
+
+  // What the player types is never let into the page as HTML.
+  const plain = (value) => String(value).replace(/[&<>"']/g, (sign) => `&#${sign.charCodeAt(0)};`);
+  const icon = (path) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"></path></svg>`;
+  const act = (name, arg = "") => `data-do="studio" data-arg="${name}:${arg}"`;
+  const button = (label, name, arg = "", tone = "", off = false) => `<button type="button" class="${tone}" ${act(name, arg)}${off ? " disabled" : ""}>${label}</button>`;
+
+  // Where the machines stand: { room: [name, centre x, floor, colour, box of the button, shade] } for THINGS of lab.js.
+  const things = (order = HOME) => Object.fromEntries(order.filter((id) => id !== "view").map((id) => {
+    const x = LEFT + order.indexOf(id) * STEP;
+    return ["d_" + id, [ROOMS[id][0], x + STEP / 2, FLOOR, ROOMS[id][1], [x + 1, 640, STEP - 2, 204]]];
+  }));
+
+  function create(host) {
+    let design = null, saveTimer = null, saving = null, dirty = false, raf = 0, last = 0, hits = 0, tileTimer = null, gone = false;
+    let s = null; // what is open now: nothing of it is kept
+    let grab = null, place = null; // the finger on a canvas; the finger on a machine that is being moved
+    const past = [];
+    let tag = null;
+    const turn = { a: 0, to: 0, held: false };
+    const painter = new Painter(() => design, host.nick);
+    const faces = new Map(); // the painted cards as pictures
+
+    const fresh = () => ({ side: "front", trial: null, word: 0, part: "shape", reverse: false, draw: null, ink: "r", card: null, coin: null, shelf: false, ask: false, arrange: false, drag: null, hit: null });
+    s = fresh();
+
+    // ---- What the player has ----
+    const edits = new Map(); // looks that are not on the server yet: { card id: look, null for a card without paint }
+    function adopt(next) {
+      const full = { own: {}, order: HOME, exhibit: { kind: "card", card: null, coin: null }, paints: {}, metals: {}, drawings: {}, looks: [], ...next };
+      full.coins = (next.coins && next.coins.length ? next.coins : [{}]).map((one, i) => ({ ...COIN, id: "c" + (i + 1), ...one }));
+      design = design && (dirty || saving) ? { ...design, own: full.own } : full; // the last changes are still on their way to the server
+    }
+    function changed(what = true) {
+      if (what) dirty = true;
+      clearTimeout(saveTimer);
+      saveTimer = setTimeout(save, SAVE_AFTER_MS);
+      host.render();
+    }
+    // Everything that waits goes to the server: first the design (a look may use a colour made just now), then the looks.
+    function save() {
+      clearTimeout(saveTimer);
+      saveTimer = null;
+      if (!saving) saving = send().finally(() => { saving = null; if (!gone && (dirty || edits.size) && !saveTimer) saveTimer = setTimeout(save, SAVE_AFTER_MS); });
+      return saving;
+    }
+    async function send() {
+      const { own, ...sent } = design, looks = [...edits];
+      if (dirty) {
+        dirty = false;
+        if (!(await host.save("designSave", { design: sent }))) return;
+      }
+      for (const [id, look] of looks) {
+        const done = await host.save("designCard", { cardId: id, look });
+        // A card that cannot be painted any more (it has just been put on a server) keeps the look it has there.
+        if (edits.get(id) === look) edits.delete(id);
+        if (!done) break;
+      }
+    }
+    // Before a card leaves the storage or the player leaves the laboratory.
+    const flush = async () => { if (saving) await saving; if (dirty || edits.size) await save(); };
+
+    const names = { cryp: "CRYP", blue: "Blue", bitc: "Bitc" };
+    // The cards that can be painted come first. { id, chip, rating, look, server: 0-2 or null, repair }
+    const cards = () => { const all = host.cards(); return all.length ? all : [{ id: "sample", chip: "cryp", rating: null, server: null }]; };
+    const cardNow = () => cards().find((card) => card.id === s.card) || cards()[0];
+    const isFixed = (card) => card.server !== null || Boolean(card.repair);
+    const made = (id) => { if (edits.has(id)) return edits.get(id); const card = host.cards().find((item) => item.id === id); return (card && card.look) || null; };
+    const lookOf = (id) => ({ ...LOOK, ...made(id) });
+    const isMine = (group, id) => { const item = LISTS[group][id]; return !item || !item[1] || Boolean(design.own[(FAMILY[group] || group) + ":" + id]); };
+
+    // One step back for the cards and the coin. Steps with the same `name` in a row are one step.
+    function keep(name = null) {
+      if (name && name === tag) return;
+      tag = name;
+      const { id } = cardNow();
+      past.push({ id, look: made(id), coins: design.coins });
+      if (past.length > UNDO_MAX) past.shift();
+    }
+    function undo() {
+      const was = past.pop();
+      tag = null;
+      if (!was) return;
+      design = { ...design, coins: was.coins };
+      const card = host.cards().find((item) => item.id === was.id);
+      if (made(was.id) !== was.look && !(card && isFixed(card))) edits.set(was.id, was.look);
+      s = { ...s, trial: null, word: 0, ask: false };
+      changed();
+      tilesSoon(0);
+    }
+    function change(patch) {
+      const card = cardNow(), old = lookOf(card.id);
+      if (isFixed(card)) return;
+      edits.set(card.id, { ...old, ...(typeof patch === "function" ? patch(old) : patch) });
+      changed(false);
+    }
+    // The design of a coin that is open now. An issued coin stays as it is for ever.
+    const coinNow = () => design.coins.find((one) => one.id === s.coin) || design.coins[0];
+    const locked = () => Boolean(coinNow().issued);
+    const inCase = () => design.coins.find((one) => one.id === design.exhibit.coin) || design.coins[0];
+    const setCoin = (patch) => {
+      const { id, issued } = coinNow();
+      if (issued) return;
+      design = { ...design, coins: design.coins.map((one) => (one.id === id ? { ...one, ...patch } : one)) };
+      changed();
+    };
+    const setText = (patch) => change((look) => ({ texts: look.texts.map((one, i) => (i === s.word ? { ...one, ...patch } : one)) }));
+
+    // With the thing the player only tries on.
+    function look() {
+      const base = lookOf(cardNow().id), t = s.trial;
+      if (!t) return base;
+      if (t.group === "sticker") return { ...base, stickers: [...base.stickers, { id: t.id, ...spot(base, s.side) }] };
+      if (WORD[t.group]) return { ...base, texts: base.texts.map((one, i) => (i === s.word ? { ...one, [WORD[t.group]]: t.id } : one)) };
+      return t.group in base ? { ...base, [t.group]: t.id } : base;
+    }
+    const coin = () => (s.trial && s.trial.group in COIN ? { ...coinNow(), [s.trial.group]: s.trial.id } : coinNow());
+
+    function flash(room = open()) { hits += 1; s = { ...s, hit: room }; host.render(); }
+    const open = () => (host.open() || "").slice(2) || null;
+
+    function settle(group, id) {
+      keep();
+      if (WORD[group]) setText({ [WORD[group]]: id });
+      else if (group === "sticker") change((old) => ({ stickers: [...old.stickers.slice(1 - STICKERS_MAX), { id, ...spot(old, s.side) }] }));
+      else if (group in COIN) { setCoin({ [group]: id }); tilesSoon(); }
+      else change({ [group]: id });
+      flash();
+    }
+    function pick(group, id) {
+      if (group in COIN ? locked() : isFixed(cardNow())) return;
+      if (WORD[group]) { const one = lookOf(cardNow().id).texts[s.word]; if (!one) return; s = { ...s, side: one.side }; }
+      if (isMine(group, id)) { s = { ...s, trial: null }; settle(group, id); } else { s = { ...s, trial: { group, id } }; host.render(); }
+    }
+    async function buy() {
+      const { group, id } = s.trial;
+      const own = await host.buy(FAMILY[group] || group, id);
+      if (!own || !design) return;
+      design = { ...design, own };
+      s = { ...s, trial: null };
+      settle(group, id);
+    }
+
+    // ---- The small pictures of the menu ----
+    let drawnFor = null;
+    function drawTiles() {
+      const room = open(), key = JSON.stringify([coinNow().tick, design.looks, design.paints, Object.keys(design.drawings)]);
+      if (!room) return;
+      if (key !== drawnFor) { painter.tiles(coinNow().tick, design.looks); drawnFor = key; }
+      if (room === "press") painter.coinTiles(s.part, coin());
+      if (room === "show") {
+        painter.imgs["coin:now"] = painter.coinThumb({ fx: "none", stand: true }, 0, coinNow());
+        const four = new Sheet(64, 64), seen = design.coins.slice(0, 4);
+        seen.forEach((one, i) => smallCoin(one).forEach(([x, y, colour, a]) => four.put((seen.length > 1 ? (i % 2) * 32 : 16) + x, (seen.length > 2 ? Math.floor(i / 2) * 32 : 16) + y, colour, a)));
+        painter.imgs["coins:all"] = url(four);
+      }
+      host.render();
+    }
+    function tilesSoon(ms = 40) { clearTimeout(tileTimer); tileTimer = setTimeout(() => { if (!gone && design) drawTiles(); }, ms); }
+
+    // ---- The floor ----
+    const at = (id) => (s.drag && s.drag.id === id ? s.drag.left : design.order.indexOf(id) * STEP);
+    function world() {
+      const layer = (tone, dx) => ROW.map((id, n) => `<i class="${tone}" style="left:${at(id) + dx}px;background-position-y:${-n * 272}px"></i>`).join("");
+      const { kind } = design.exhibit, { sky, scene } = inCase(), hue = SKIES[sky][2], row = SCENES[scene][2];
+      const [w, h] = kind === "coin" ? [64, 64] : [117, 66], thing = kind === "bank" ? `<i class="skin" style="background-position:0 ${row / 7 * 100}%;filter:hue-rotate(${hue}deg)"></i>` : `<canvas data-canvas="exhibit" data-key="${kind}" width="${w}" height="${h}"></canvas>`;
+      return `<div class="lab-studio"><div class="room"></div>${layer("light", -184)}${layer("body", -20)}<div class="case" style="left:${at("show") + 24}px">${thing}</div>${layer("glow", -20)}`
+        + `${s.hit ? `<b data-key="hit${hits}" style="left:${at(s.hit)}px"></b>` : ""}</div>`;
+    }
+    // While the machines are being moved: a frame around each one instead of its sign.
+    const places = () => design.order.map((id) => `<div class="lab-place ${s.drag && s.drag.id === id ? "held" : ""}" data-place="${id}" style="left:${LEFT + at(id)}px;--c:${ROOMS[id][1]}"><span>${ROOMS[id][0]}</span><div>`
+      + `<button type="button" ${act("left", id)} aria-label="${ROOMS[id][0]}: ліворуч">‹</button><button type="button" ${act("right", id)} aria-label="${ROOMS[id][0]}: праворуч">›</button></div></div>`).join("");
+    const low = () => (s.arrange
+      ? `<div class="lab-arrange"><p>Тягни станок на нове місце або посувай стрілками</p><div class="lab-pair"><button type="button" class="lab-btn sec" ${act("home")}>Як було</button><button type="button" class="lab-btn ok" ${act("arranged")}>Готово</button></div></div>` : "");
+    function shift(id, by) {
+      const order = [...design.order], from = order.indexOf(id), to = from + by;
+      if (to < 0 || to > 7) return;
+      order.splice(from, 1);
+      order.splice(to, 0, id);
+      design = { ...design, order };
+      host.look(LEFT + to * STEP + STEP / 2);
+      changed();
+    }
+
+    // ---- The menu ----
+    function group(name, title, more = []) {
+      const room = open(), now = coin(), painted = look(), t = s.trial, word = painted.texts[s.word], family = FAMILY[name] || name;
+      const chosen = WORD[name] ? word && word[WORD[name]] : name in now ? now[name] : painted[name];
+      const items = [...more.map(([id, label]) => [id, label, 0, true]), ...Object.entries(LISTS[name]).map(([id, item]) => [id, item[0], item[1], false])];
+      return tiles(title, items.map(([id, label, price, own]) => {
+        const bought = price && isMine(name, id);
+        return { label, img: painter.imgs[family + ":" + id], tall: TALL.includes(name), on: name === "sticker" ? Boolean(t && t.group === name && t.id === id) : chosen === id, arg: ["pick", name + "," + id],
+          note: own ? "моє" : bought ? "куплено" : price ? money(price) : "безплатно", tone: own || bought ? "get" : price ? "gold" : "" };
+      }), room);
+    }
+    const tiles = (title, items) => `<div class="lab-tiles"><h3>${title}</h3><div>${items.map((item) => `<button type="button" ${act(...item.arg)} aria-pressed="${item.on}"><img src="${item.img || "data:,"}" alt="" class="${item.tall ? "tall" : ""}"><span>${item.label}</span><small class="${item.tone || ""}">${item.note || ""}</small></button>`).join("")}</div></div>`;
+    const field = (label, name, value, max, tone = "") => `<label class="lab-field ${tone}">${label}<input type="text" autocomplete="off" data-studio="${name}" value="${plain(value)}" maxlength="${max}"></label>`;
+    const slider = (label, name, value, min, max) => `<label class="lab-mix">${label}<input type="range" class="${name}" data-studio="${name}" min="${min}" max="${max}" value="${value}"></label>`;
+    const note = (value, tone = "") => `<p class="lab-text ${tone}">${value}</p>`;
+
+    // The bank card of the player's coin, as in the vault.
+    function bankCard(money12, number, width = 294) {
+      const now = coin(), hue = SKIES[now.sky][2];
+      return `<i class="skin" style="background-position:0 ${SCENES[now.scene][2] / 7 * 100}%;filter:hue-rotate(${hue}deg)"></i><span class="brand">СХОВИЩЕ</span><span class="code">${plain(now.tick)}</span><span class="label">${plain(now.name)}</span><b>${money12} ${plain(now.tick)}</b><span class="number">${number}</span><canvas data-canvas="coin" width="64" height="64"></canvas>`;
+    }
+
+    function preview(room) {
+      const kind = room === "press" ? "coin" : room === "print" ? "bank" : room === "show" ? design.exhibit.kind : "card";
+      if (kind === "coins") return ["", kind];
+      const back = button(icon(UNDO), "undo", "", "undo", !past.length);
+      if (kind === "card") return [`<canvas data-canvas="card" class="${room === "plot" || room === "grave" ? "move" : ""}" width="117" height="66"></canvas>`, kind];
+      if (kind === "bank") return [`<div class="lab-skin">${bankCard("12 500", "3005 •••• •••• ••••")}</div>`, kind];
+      const mine = design.coins.length, place = design.coins.indexOf(coinNow()) + 1;
+      const form = ([id, [name, price]]) => `<button type="button" ${act("form", id)} aria-pressed="${coin().form === id}">${name}${isMine("form", id) ? "" : `<small>${money(price)}</small>`}</button>`;
+      const tools = room !== "press" ? "" : `<button type="button" class="coins" ${act("shelf")} aria-pressed="${s.shelf}">Монети<small>${place} з ${mine}</small></button>`
+        + (locked() ? `<b class="lock">Випущена</b>` : button("Навмання", "luck", "", "luck") + `<div class="forms" role="group" aria-label="З чого монета">${Object.entries(FORMS).map(form).join("")}</div>`);
+      return [`<canvas data-canvas="coin" class="turn" width="64" height="64"></canvas>${tools}${button(s.reverse ? "Лице" : "Реверс", "turn", "", "side")}${back.replace('class="undo"', 'class="undo" aria-label="Крок назад"')}`, kind];
+    }
+
+    function drawing() {
+      const icons = open() === "press";
+      return { top: `<div class="lab-draw"><canvas data-canvas="pad" width="272" height="272"></canvas><div>${INKS.map(([id, label]) => `<button type="button" ${act("ink", id)} aria-label="${label}" aria-pressed="${s.ink === id}" style="background:${id === "." ? "#221A55" : PAL[id]}">${id === "." ? "гумка" : ""}</button>`).join("")}</div></div>`,
+        body: note(icons ? "Малюй пальцем. Значок з’явиться на монеті й на картці." : "Малюй пальцем. Готова наліпка лишиться у твоїх шаблонах.") + `<div class="lab-three">${button("Назад", "drawBack", "", "lab-btn sec")}${button("Стерти", "drawClear", "", "lab-btn sec")}${button("Зберегти", "drawSave", "", "lab-btn ok")}</div>` };
+    }
+
+    const coinTile = (one, name, on) => `<button type="button" ${act(name, one.id)} aria-pressed="${on}"><img class="tall" alt="" src="${coinFace(one.id, true)}"><span>${plain(one.name) || "Без назви"}</span><small class="${one.issued ? "get" : ""}">${one.issued ? "випущена" : "чернетка"}</small></button>`;
+    // All the coins of the player: drafts and issued ones.
+    function shelf() {
+      const now = coinNow(), full = design.coins.length >= COINS_MAX;
+      const tile = (one) => coinTile(one, "coin", one.id === now.id);
+      return `<div class="lab-tiles shelf"><h3>Мої монети</h3><div>${full ? "" : `<button type="button" class="new" ${act("newCoin")}><b>+</b><span>Нова</span></button>`}${design.coins.map(tile).join("")}</div></div>`
+        + `<div class="lab-pair even">${button("Зробити копію", "copyCoin", "", "lab-quiet", full)}${button("Видалити", "dropCoin", "", "lab-quiet", now.issued)}</div>`
+        + (host.trial && !now.issued ? button("Випустити (проба)", "ask", "", "lab-btn gold") : "")
+        + note(!host.trial && !now.issued ? "Випускати монети можна буде, коли відкриється Ринок монет. Чернетки збережуться." : full ? `Більше ${COINS_MAX} дизайнів не поміститься. Видали чернетку, щоб почати нову.` : "Хочеш кілька виглядів для однієї монети? Зроби копії, зміни кожну й випусти найкращу.");
+    }
+    const lockedNote = () => `<div class="lab-warn">Монету ${plain(coinNow().tick)} випущено. Її назва, вигляд і картка вже не зміняться.</div>` + button("Зробити копію і змінити", "copyCoin", "edit", "lab-btn");
+    // A card on a server or in repair is only looked at.
+    const fixedNote = (card) => (card.repair ? `<div class="lab-warn">Карта в ремонті. Перефарбувати її можна буде, коли вона повернеться на склад.</div>`
+      : `<div class="lab-warn">Карта стоїть на сервері ${card.server + 1}. Щоб змінити її вигляд, забери її на склад.</div>` + button("Забрати на склад", "takeCard", "", "lab-btn", host.busy()));
+
+    // The menu of one room: { title, sub, top, body, foot }.
+    function panel() {
+      const room = open(), painted = look(), now = coin(), card = cardNow(), part = s.part, t = s.trial;
+      const [scene, kind] = preview(room);
+      const mine = (list, name) => Object.keys(list).map((id, i) => [id, `${name} ${i + 1}`]);
+      const parts = [];
+      let hint = "";
+      const fixed = ["paint", "neon", "plot", "grave"].includes(room) && isFixed(card);
+      if (fixed) parts.push(fixedNote(card));
+      else if (room === "paint") parts.push(group("paint", "Колір корпусу", mine(design.paints, "Мій")), group("pattern", "Візерунок"));
+      if (room === "neon" && !fixed) parts.push(group("glow", "Сяйво"), group("fan", "Вентилятори"), group("c1", "Лівий колір"), group("c2", "Правий колір"));
+      if (room === "plot" && !fixed) {
+        parts.push(group("sticker", "Вибери наліпку", mine(design.drawings, "Моя")), button("Намалювати свою наліпку", "draw", "sticker", "lab-btn"));
+        if (lookOf(card.id).stickers.length) parts.push(button("Зняти останню наліпку", "unstick", "", "lab-btn sec"));
+        hint = "Тягни наліпку по карті, щоб поставити її де хочеш. На звороті найбільше місця.";
+      }
+      if (room === "grave" && !fixed) {
+        const { texts } = painted, word = texts[s.word];
+        parts.push(note("Тягни напис куди завгодно або торкнись місця на карті, і він стане туди.", "hot"),
+          `<div class="lab-words">${texts.map((one, i) => `<button type="button" ${act("word", i)} aria-pressed="${i === s.word}">${plain(one.v) || "порожній"}</button>`).join("")}${texts.length < TEXTS_MAX ? button("+ Додати напис", "addText", "", "add") : ""}</div>`);
+        if (word) {
+          parts.push(`<label class="lab-field"><input type="text" autocomplete="off" aria-label="Текст напису" data-studio="word" value="${plain(word.v)}" maxlength="14"></label>`,
+            `<div class="lab-pair even">${button("Повернути", "turnText", "", "lab-quiet")}${button("Прибрати", "dropText", "", "lab-quiet")}</div>`, group("tstyle", "Стиль"), group("tsize", "Розмір"));
+          if (word.style === "flat" || word.style === "neon") parts.push(group("tcolor", "Колір"));
+        }
+      }
+      if (room === "press" && s.shelf) parts.push(shelf());
+      else if ((room === "press" || room === "print") && locked()) parts.push(lockedNote());
+      else if (room === "press") {
+        if (part === "shape") parts.push(group("shape", "Форма монети"));
+        if (part === "metal") parts.push(group("metal", "Середина", mine(design.metals, "Мій")), group("edge", "Край", mine(design.metals, "Мій")));
+        if (part === "rim") { parts.push(group("rim", "Обідок")); if (now.rim === "gems") parts.push(group("halo", "Колір камінців")); }
+        if (part === "field") parts.push(group("field", "Тло під значком"));
+        if (part === "icon") {
+          parts.push(group("icon", "Значок", mine(design.drawings, "Мій")), button("Намалювати свій значок", "draw", "icon", "lab-btn"), group("finish", "Колір значка"), group("size", "Розмір"));
+          if (now.finish === "enamel" && ["letter", "crypto"].includes(now.icon)) parts.push(group("halo", "Колір літери"));
+        }
+        if (part === "words") parts.push(`<div class="lab-names">${field("Назва", "name", now.name, 14)}${field("Коротко", "tick", now.tick, 5, "big")}</div>`, field("Слово на стрічці", "tape", now.tape, 8, "big"));
+        if (part === "fx") { parts.push(group("fx", "Ефект")); if (["halo", "orbit"].includes(now.fx)) parts.push(group("halo", "Колір ефекту")); }
+        if (part === "back") parts.push(group("back", "Що на реверсі"));
+        hint = part === "words" ? "Літера значка береться з короткої назви. Якщо слово прибрати, стрічка зникне." : "Крути монету пальцем.";
+      }
+      const tools = room === "press" && !s.shelf && !locked();
+      if ((room === "paint" && !fixed) || (tools && part === "metal")) {
+        const [h, l] = (room === "press" ? now.mix : painted.mix) || [280, 52];
+        parts.push(`<div class="lab-own"><h3>Змішати свій колір</h3>${slider("Відтінок", "hue", h, 0, 359)}${slider("Яскравість", "shine", l, 15, 85)}${button("Зберегти як свій шаблон", "keepColour", "", "lab-btn")}</div>`);
+      }
+      if (room === "print" && !locked()) { parts.push(group("scene", "Картина"), group("sky", "Кольори")); hint = "Так виглядатиме картка твоєї монети у Сховищі."; }
+      if (room === "show") {
+        const { exhibit } = design, here = (id) => exhibit.kind === id && (id === "card" ? exhibit.card === card.id : inCase().id === now.id);
+        parts.push(tiles("Що стоїть у вітрині", [["card", "Ця карта", "fan:" + painted.fan], ["coin", "Ця монета", "coin:now"], ["bank", "Її картка", "scene:" + now.scene], ["coins", "Усі монети", "coins:all"]].map(([id, label, img]) => ({ label, img: painter.imgs[img], tall: id === "coin" || id === "coins", on: id === "coins" ? kind === id : here(id), arg: ["exhibit", id] }))));
+        if (kind === "coins") parts.push(`<div class="lab-tiles shelf"><h3>Усі монети: ${design.coins.length}</h3><div>${design.coins.map((one) => coinTile(one, "showCoin", false)).join("")}</div></div>`, note("Натисни на монету, щоб поставити у вітрину лише її. Нову монету й копії роблять у Монетному пресі."));
+        if (kind === "card" && design.looks.length && !isFixed(card)) parts.push(tiles("Мої шаблони карт", design.looks.map((one, i) => ({ label: "Вигляд " + (i + 1), img: painter.imgs["look:" + i], on: false, note: "поставити", tone: "get", arg: ["useLook", i] }))));
+        if (kind === "card") parts.push(button("Зберегти вигляд карти як шаблон", "keepLook", "", "lab-btn gold"));
+        if (kind === "card") hint = isFixed(card) ? "Збережений вигляд можна поставити на карту, яка лежить на складі." : "Збережений вигляд можна одним натисканням поставити на будь-яку іншу карту зі складу.";
+      }
+
+      const tabs = `<div class="lab-rooms" role="group" aria-label="Що оформлюємо">${TABS.map((id) => `<button type="button" ${act("room", id)} aria-pressed="${id === room}">${icon(ROOMS[id][4])}${ROOMS[id][3]}</button>`).join("")}</div>`;
+      const steps = [kind === "coin" || kind === "coins" ? "" : button(icon(UNDO) + "Скасувати", "undo", "", "", !past.length), kind === "card" ? button(s.side === "front" ? "На зворот" : "На лице", "flip") + (cards().length > 1 ? button("Інша карта", "next") : "") : "",
+        s.shelf ? button("До інструментів", "shelf") : (kind === "coin" || kind === "bank") && room !== "press" && design.coins.length > 1 ? button("Інша монета", "nextCoin") : ""].join("");
+      const row = steps && `<div class="lab-steps">${steps}</div>`;
+      const pieces = tools ? `<div class="lab-pieces" role="group" aria-label="Інструменти монети">${PARTS.map(([id, name]) => `<button type="button" ${act("part", id)} aria-pressed="${id === part}">${name}</button>`).join("")}</div>` : "";
+      const item = t && LISTS[t.group][t.id], poor = item && item[1] > host.money(), sketch = s.draw && drawing();
+      const where = card.repair ? "у ремонті" : card.server === null ? "на складі" : `на сервері ${card.server + 1}`;
+      return {
+        title: ROOMS[room][0],
+        sub: kind === "coins" ? "Моя колекція" : kind !== "card" ? `${plain(now.name) || "Без назви"} · ${plain(now.tick)}` : card.rating === null ? "Зразок: карт ще немає" : `${names[card.chip]} ${card.rating.toLocaleString("uk-UA", { maximumFractionDigits: 1 })} % · ${where}`,
+        tool: `<button type="button" class="lab-shift" ${act("arrange")} aria-label="Переставити станки">${icon("M4 8h15m-4-4l4 4-4 4M20 16H5m4-4l-4 4 4 4")}<span>Переставити</span></button>`,
+        key: room + (kind === "coins" ? "-all" : "") + (fixed ? "-fixed" : "") + (tools ? "-" + part : "") + (s.shelf ? "-shelf" : "") + (s.draw ? "-draw" : ""),
+        top: tabs + (sketch ? sketch.top : (scene ? `<div class="lab-stage ${kind}">${scene}</div>` : "") + row + pieces),
+        body: sketch ? sketch.body : parts.join("") + (hint ? note(hint) : ""),
+        foot: s.ask ? `<div class="lab-trial"><p><b>Випустити ${plain(now.tick)}?</b>Назву, вигляд і картку потім не змінити</p>${button("Ні", "ask", "", "lab-btn sec")}${button("Випустити", "issue", "", "lab-btn gold")}</div>` : item && !s.draw ? `<div class="lab-trial"><p><b>${item[0]}</b>${poor ? "Бракує ₴" : "Приміряєш. Купується раз і назавжди"}</p>${button(money(item[1]), "buy", "", "lab-btn gold", poor || host.busy())}</div>` : ""
+      };
+    }
+
+    const toHex = (colour) => "#" + colour.map((v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, "0")).join("");
+
+    // ---- What the buttons do ----
+    const ACTS = {
+      room: (id) => { host.goto("d_" + id); },
+      part: (part) => { s = { ...s, part, trial: null }; face(part === "back"); host.render(); tilesSoon(0); },
+      pick: (value) => { const [name, id] = value.split(","); pick(name, id); },
+      form: (id) => { if (coinNow().form !== id) pick("form", id); else { s = { ...s, trial: null }; host.render(); } },
+      shelf: () => { s = { ...s, shelf: !s.shelf, trial: null, ask: false }; host.render(); if (!s.shelf) tilesSoon(0); },
+      coin: (id) => openCoin(id),
+      nextCoin: () => { const i = design.coins.indexOf(coinNow()); openCoin(design.coins[(i + 1) % design.coins.length].id); },
+      newCoin: () => addCoin({ name: `Монета ${design.coins.length + 1}`, tick: `M${design.coins.length + 1}` }, true),
+      // "edit": from an issued coin straight to the tools.
+      copyCoin: (where) => { const { id, issued, ...same } = coinNow(); addCoin(same, where === "edit"); },
+      dropCoin: () => {
+        const now = coinNow(), i = design.coins.indexOf(now);
+        if (now.issued) return;
+        keep();
+        const coins = design.coins.filter((one) => one !== now);
+        design = { ...design, coins: coins.length ? coins : [{ ...COIN, id: freshId() }] };
+        s = { ...s, coin: design.coins[Math.max(0, i - 1)].id, trial: null, ask: false };
+        host.toast("Чернетку видалено. Стрілка біля монети поверне її.");
+        changed();
+      },
+      ask: () => { s = { ...s, ask: !s.ask }; host.render(); },
+      issue: () => {
+        const now = coinNow(), tick = now.tick.trim().toUpperCase();
+        s = { ...s, ask: false };
+        const why = !now.name.trim() || !tick ? "Спершу дай монеті назву й коротке ім’я." : TAKEN.includes(tick) || design.coins.some((one) => one.issued && one.tick.trim().toUpperCase() === tick) ? `Коротка назва ${tick} вже зайнята. Зміни її в «Написах».` : "";
+        if (why) { host.toast(why); host.render(); return; }
+        setCoin({ issued: true });
+        s = { ...s, shelf: false };
+        past.length = 0; // nothing brings an issued coin back to a draft
+        flash();
+      },
+      buy, undo,
+      flip: () => { s = { ...s, side: s.side === "front" ? "back" : "front" }; host.render(); },
+      next: () => { const all = cards(), i = all.findIndex((card) => card.id === cardNow().id); tag = null; s = { ...s, card: all[(i + 1) % all.length].id, trial: null, word: 0 }; host.render(); },
+      turn: () => { face(!s.reverse); host.render(); },
+      luck: () => {
+        if (locked()) return;
+        const any = (name) => { const ids = Object.keys(LISTS[name]).filter((id) => isMine(name, id)); return ids[Math.floor(Math.random() * ids.length)]; }, out = {};
+        ["shape", "metal", "edge", "rim", "field", "icon", "finish", "size", "halo"].forEach((name) => { out[name] = any(name); });
+        if (Math.random() < 0.5) out.edge = out.metal;
+        keep();
+        s = { ...s, trial: null };
+        turn.to += 2 * Math.PI;
+        setCoin(out);
+        flash();
+      },
+      word: (i) => { s = { ...s, word: Number(i), side: lookOf(cardNow().id).texts[i].side, trial: null }; host.render(); },
+      addText: () => {
+        const n = lookOf(cardNow().id).texts.length;
+        if (n >= TEXTS_MAX) return;
+        keep();
+        s = { ...s, word: n, trial: null };
+        change((old) => ({ texts: [...old.texts, { v: n ? "НАПИС" : "МІЙ НАПИС", style: "cut", size: "s", color: "cyan", x: 42, y: [14, 25, 36, 20, 31, 12, 38, 25][n], side: s.side, turn: 0 }] }));
+      },
+      turnText: () => { keep(); setText({ turn: ((lookOf(cardNow().id).texts[s.word].turn || 0) + 1) % 4 }); },
+      dropText: () => { const i = s.word; keep(); s = { ...s, word: 0, trial: null }; change((old) => ({ texts: old.texts.filter((_, n) => n !== i) })); },
+      unstick: () => { keep(); change((old) => ({ stickers: old.stickers.slice(0, -1) })); },
+      keepColour: () => {
+        if (Object.keys(open() === "press" ? design.metals : design.paints).length >= MADE_MAX) { host.toast(`Більше ${MADE_MAX} своїх кольорів не поміститься.`); return; }
+        if (open() === "press") {
+          const id = "metal" + (Object.keys(design.metals).length + 1);
+          design = { ...design, metals: { ...design.metals, [id]: painter.metalsOf(coinNow()).mix.map(toHex) } };
+          painter.done = {};
+          setCoin({ metal: id, edge: id });
+        } else {
+          const id = "own" + (Object.keys(design.paints).length + 1);
+          design = { ...design, paints: { ...design.paints, [id]: toHex(painter.paintOf({ ...lookOf(cardNow().id), paint: "mix" })) } };
+          dirty = true;
+          change({ paint: id });
+        }
+        tilesSoon(0);
+        flash();
+      },
+      exhibit: (kind) => { design = { ...design, exhibit: { ...design.exhibit, kind, ...(kind === "card" ? { card: cardNow().id === "sample" ? null : cardNow().id } : kind === "coins" ? {} : { coin: coinNow().id }) } }; changed(); tilesSoon(0); flash(); },
+      showCoin: (id) => { s = { ...s, coin: id }; ACTS.exhibit("coin"); },
+      takeCard: () => host.take(cardNow().id),
+      keepLook: () => { if (design.looks.length >= LOOKS_MAX) { host.toast(`Більше ${LOOKS_MAX} шаблонів не поміститься.`); return; } design = { ...design, looks: [...design.looks, lookOf(cardNow().id)] }; changed(); tilesSoon(0); },
+      useLook: (i) => { keep(); change({ ...design.looks[i] }); flash(); },
+      draw: (kind) => { if (Object.keys(design.drawings).length >= DRAWINGS_MAX) { host.toast(`Більше ${DRAWINGS_MAX} своїх малюнків не поміститься.`); return; } s = { ...s, trial: null, draw: { group: kind, dots: Array(256).fill(".") } }; host.render(); drawPad(); },
+      ink: (ink) => { s = { ...s, ink }; host.render(); },
+      drawBack: () => { s = { ...s, draw: null }; host.render(); },
+      drawClear: () => { s.draw.dots.fill("."); drawPad(); },
+      drawSave,
+      arrange: () => { s = { ...s, arrange: true }; host.shut(); },
+      arranged: () => { s = { ...s, arrange: false, drag: null }; host.render(); },
+      home: () => { design = { ...design, order: HOME }; changed(); },
+      left: (id) => shift(id, -1),
+      right: (id) => shift(id, 1)
+    };
+    function input(node) {
+      const { studio: name } = node.dataset, value = node.value;
+      if (open() === "press" && locked()) return;
+      if (name === "word") { keep("word" + s.word); setText({ v: value }); }
+      if (name === "name") { keep(name); setCoin({ name: value }); }
+      if (name === "tick" || name === "tape") { keep(name); setCoin({ [name]: value.toUpperCase() }); if (name === "tick") tilesSoon(400); }
+      if (name === "hue" || name === "shine") {
+        const coins = open() === "press", [h, l] = (coins ? coinNow().mix : lookOf(cardNow().id).mix) || [280, 52], mix = name === "hue" ? [Number(value), l] : [h, Number(value)];
+        keep("mix");
+        s = { ...s, trial: null };
+        if (!coins && isFixed(cardNow())) return;
+        if (coins) setCoin({ metal: "mix", edge: "mix", mix }); else change({ paint: "mix", mix });
+      }
+    }
+    const freshId = () => { let n = design.coins.length + 1; while (design.coins.some((one) => one.id === "c" + n)) n += 1; return "c" + n; };
+    function openCoin(id) { tag = null; s = { ...s, coin: id, trial: null, ask: false }; host.render(); tilesSoon(0); }
+    function addCoin(like, edit = false) {
+      if (design.coins.length >= COINS_MAX) { host.toast(`Більше ${COINS_MAX} дизайнів монет не поміститься.`); return; }
+      keep();
+      const id = freshId(), i = design.coins.indexOf(coinNow()) + 1, coins = [...design.coins];
+      coins.splice(like.metal ? i : coins.length, 0, { ...COIN, ...like, id }); // a copy lies next to its original
+      design = { ...design, coins };
+      s = { ...s, coin: id, trial: null, ask: false, shelf: !edit && open() === "press" };
+      flash();
+      changed();
+      tilesSoon(0);
+    }
+    // A room has been opened: from the floor or from another tab.
+    function enter(room) {
+      s = { ...s, trial: null, draw: null, arrange: false, drag: null, hit: null, shelf: false, ask: false, word: 0, coin: room === "show" && design.exhibit.kind !== "card" ? inCase().id : s.coin, side: room === "grave" ? "back" : "front", card: room === "show" && design.exhibit.card ? design.exhibit.card : s.card };
+      face(room === "press" && s.part === "back");
+      tilesSoon(0);
+    }
+
+    // ---- The coin turns ----
+    function face(reverse) {
+      const now = Math.round(turn.to / Math.PI);
+      if ((Math.abs(now) % 2 === 1) !== reverse) turn.to = (now + 1) * Math.PI;
+      s = { ...s, reverse };
+    }
+
+    // ---- The canvases ----
+    const canvas = (name) => (name === "exhibit" ? host.world : host.panel).querySelector(`canvas[data-canvas="${name}"]`);
+    // Half of a coin's size for the case with all of them: four pixels become one.
+    function smallCoin(one) {
+      return cached("small" + JSON.stringify([one, design.metals, design.drawings[one.icon]]), () => {
+        const { d } = painter.coinSheet({ ...one, fx: "none" }, 1, 0, false), out = [];
+        for (let y = 0; y < 32; y++) for (let x = 0; x < 32; x++) {
+          const sum = [0, 0, 0, 0];
+          for (const i of [0, 1, 64, 65]) { const k = ((y * 2) * 64 + x * 2 + i) * 4, a = d[k + 3]; sum[0] += d[k] * a; sum[1] += d[k + 1] * a; sum[2] += d[k + 2] * a; sum[3] += a; }
+          if (sum[3]) out.push([x, y, [sum[0] / sum[3], sum[1] / sum[3], sum[2] / sum[3]], sum[3] / 1020]);
+        }
+        return out;
+      });
+    }
+    // Six coins at a time, two shelves; more of them change every 4 seconds.
+    function collection(t) {
+      const sheet = new Sheet(117, 66), pages = Math.ceil(design.coins.length / 6), first = (Math.floor(t / 4) % pages) * 6, seen = design.coins.slice(first, first + 6), rows = seen.length > 3 ? 2 : 1;
+      seen.forEach((one, i) => {
+        const row = Math.floor(i / 3), inRow = Math.min(3, seen.length - row * 3), left = Math.round((117 - inRow * 38 + 6) / 2) + (i % 3) * 38, top = rows === 2 ? row * 33 : 17;
+        smallCoin(one).forEach(([x, y, colour, a]) => sheet.put(left + x, top + y, colour, a));
+      });
+      return sheet;
+    }
+    function paint(t) {
+      const room = open(), spin = Math.max(0, t % 6 - 4.4) / 1.6 * 2 * Math.PI, calm = host.calm();
+      const shown = canvas("exhibit"), { kind, card } = design.exhibit;
+      if (shown && host.near()) (kind === "coins" ? collection(t) : kind === "coin" ? painter.coinSheet(inCase().id === coinNow().id && room ? coin() : inCase(), t, calm ? 0 : spin) : painter.card(card === cardNow().id && room ? look() : lookOf(card || cardNow().id), "front", t)).show(shown);
+      if (!room) return;
+      const onCard = canvas("card"), onCoin = canvas("coin");
+      if (onCard) painter.card(look(), s.side, t, room === "grave" && !s.trial ? s.word : -1).show(onCard);
+      if (onCoin) {
+        if (!turn.held) turn.a = calm || Math.abs(turn.to - turn.a) < 0.02 ? turn.to : turn.a + (turn.to - turn.a) * 0.16;
+        painter.coinSheet(coin(), t, room === "print" ? 0 : turn.a, room !== "print").show(onCoin);
+      }
+    }
+    function loop(ms) {
+      raf = requestAnimationFrame(loop);
+      if (place && place.drift) { host.pan(place.drift); moveTo(place.x); }
+      const turning = open() && (turn.held || Math.abs(turn.to - turn.a) > 0.02);
+      if (!design || !host.near() || ms - last < (turning ? 24 : 80)) return;
+      last = ms;
+      paint(host.calm() ? 1 : ms / 1000);
+    }
+
+    // ---- The fingers ----
+    function onDown(event) {
+      const node = event.target.closest && event.target.closest("canvas[data-canvas]"), name = node && node.dataset.canvas;
+      if (!node || !open() || !event.isPrimary) return;
+      const at = (e) => { const b = node.getBoundingClientRect(); return [(e.clientX - b.left) / b.width, (e.clientY - b.top) / b.height]; };
+      const onCard = (e) => { const [x, y] = at(e); return [x * 117 - 8, y * 66 - 6]; };
+      if (name === "card") {
+        const room = open(), old = lookOf(cardNow().id), [x, y] = onCard(event), back = s.side === "back";
+        let held = null;
+        if (s.trial || isFixed(cardNow())) return;
+        if (room === "grave" && old.texts.length) {
+          // The inscription under the finger; an empty place calls the chosen one there.
+          let hit = -1;
+          old.texts.forEach((one, i) => { const box = painter.laid(one); if (one.side === s.side && Math.abs(one.x - x) <= Math.max(7, box.w / 2 + 2) && Math.abs(one.y - y) <= Math.max(7, box.h / 2 + 2)) hit = i; });
+          keep();
+          if (hit >= 0) s = { ...s, word: hit };
+          else if (old.texts[s.word].side !== s.side) setText({ side: s.side });
+          held = hit >= 0 ? { text: true, dx: old.texts[hit].x - x, dy: old.texts[hit].y - y } : { text: true, dx: 0, dy: 0 };
+        } else if (room === "plot") {
+          old.stickers.forEach((item, i) => { if (item.side === s.side && Math.abs(item.x - x) < 9 && Math.abs(item.y - y) < 9) held = { i, dx: item.x - x, dy: item.y - y }; });
+          if (held) keep();
+        }
+        if (!held) return;
+        const move = (e) => {
+          const [px, py] = onCard(e), a = back ? 3 : 11, b = back ? 89 : 97;
+          if (held.text) { // the whole inscription stays on the plate while it fits there
+            const box = painter.laid(lookOf(cardNow().id).texts[s.word]), fit = (v, low, high, size) => (high - low >= size ? Math.max(low + size / 2, Math.min(high - size / 2, v)) : Math.max(low, Math.min(high, v)));
+            setText({ x: Math.round(fit(px + held.dx, a, b + 1, box.w)), y: Math.round(fit(py + held.dy, 5, 46, box.h)) });
+          } else change((now) => ({ stickers: now.stickers.map((item, i) => (i === held.i ? { ...item, x: Math.round(Math.max(a, Math.min(b, px + held.dx))), y: Math.round(Math.max(6, Math.min(44, py + held.dy))) } : item)) }));
+        };
+        grab = { move, end: () => {} };
+        move(event);
+      } else if (name === "coin" && node.classList.contains("turn")) {
+        const from = event.clientX, a = turn.a;
+        let moved = false;
+        grab = {
+          move: (e) => { const dx = e.clientX - from; if (Math.abs(dx) > 5) moved = true; if (moved) { turn.held = true; turn.a = a + dx * 0.02; } },
+          end: () => { turn.held = false; turn.to = moved ? Math.round(turn.a / Math.PI) * Math.PI : turn.to + Math.PI; s = { ...s, reverse: Math.abs(Math.round(turn.to / Math.PI)) % 2 === 1 }; host.render(); }
+        };
+      } else if (name === "pad") {
+        const dot = (e) => { const [x, y] = at(e).map((v) => Math.floor(v * 16)); if (x < 0 || y < 0 || x > 15 || y > 15 || !s.draw) return; s.draw.dots[y * 16 + x] = s.ink; drawPad(); };
+        grab = { move: dot, end: () => {} };
+        dot(event);
+      }
+      if (grab) { grab.id = event.pointerId; try { node.setPointerCapture(event.pointerId); } catch (error) { /* the finger has gone */ } }
+    }
+    const onMove = (event) => { if (grab && grab.id === event.pointerId) grab.move(event); };
+    const onUp = (event) => { if (grab && grab.id === event.pointerId) { const { end } = grab; grab = null; end(); } };
+
+    // A machine follows the finger, the others make room for it; at the edge of the screen the building moves on.
+    function moveTo(x) {
+      const left = Math.max(0, Math.min(7 * STEP, host.toWorld(x) - LEFT - place.grab)), order = design.order.filter((id) => id !== place.id);
+      order.splice(Math.round(left / STEP), 0, place.id);
+      design = { ...design, order };
+      s = { ...s, drag: { id: place.id, left } };
+      changed();
+    }
+    function onPlaceDown(event) {
+      const node = s.arrange && event.isPrimary && event.target.closest("[data-place]");
+      if (!node || event.target.closest("button")) return;
+      event.stopPropagation();
+      place = { id: node.dataset.place, pointer: event.pointerId, from: event.clientX, x: event.clientX, drift: 0, grab: host.toWorld(event.clientX) - LEFT - at(node.dataset.place), moved: false };
+    }
+    function onPlaceMove(event) {
+      if (!place || event.pointerId !== place.pointer) return;
+      event.stopPropagation();
+      if (!place.moved && Math.abs(event.clientX - place.from) < 6) return;
+      if (!place.moved) { place.moved = true; try { host.view.setPointerCapture(event.pointerId); } catch (error) { /* the finger has gone */ } }
+      const box = host.view.getBoundingClientRect(), x = event.clientX - box.left;
+      place.x = event.clientX;
+      place.drift = x < 60 ? -7 : x > box.width - 60 ? 7 : 0;
+      moveTo(event.clientX);
+    }
+    function onPlaceUp(event) {
+      if (!place || event.pointerId !== place.pointer) return;
+      event.stopPropagation();
+      place = null;
+      s = { ...s, drag: null };
+      host.render();
+    }
+
+    // ---- Drawing an own sticker: 16 x 16 ----
+    function drawPad() {
+      const node = canvas("pad");
+      if (!node || !s.draw) return;
+      const g = node.getContext("2d");
+      s.draw.dots.forEach((ink, i) => { const x = i % 16, y = Math.floor(i / 16); g.fillStyle = ink === "." ? ((x + y) % 2 ? "#1A1442" : "#221A55") : PAL[ink]; g.fillRect(x * 17, y * 17, 17, 17); });
+    }
+    function drawSave() {
+      const { draw } = s, rows = Array.from({ length: 16 }, (_, y) => draw.dots.slice(y * 16, y * 16 + 16).join("")), full = (row) => /[^.]/.test(row);
+      s = { ...s, draw: null };
+      if (!rows.some(full)) { host.render(); return; }
+      let top = 0, end = 15, left = 0, right = 15;
+      const empty = (x) => rows.every((row) => row[x] === ".");
+      while (!full(rows[top])) top += 1;
+      while (!full(rows[end])) end -= 1;
+      while (empty(left)) left += 1;
+      while (empty(right)) right -= 1;
+      const id = "my" + (Object.keys(design.drawings).length + 1);
+      dirty = true;
+      design = { ...design, drawings: { ...design.drawings, [id]: rows.slice(top, end + 1).map((row) => row.slice(left, right + 1)) } };
+      settle(draw.group, id);
+      if (draw.group === "icon" && coinNow().finish === "relief") setCoin({ finish: "enamel" });
+      tilesSoon(0);
+    }
+
+    // ---- For the rest of the laboratory ----
+    const url = (sheet) => { const node = document.createElement("canvas"); sheet.show(node); return node.toDataURL(); };
+    function cached(key, make) {
+      if (!faces.has(key)) { if (faces.size > 160) faces.delete(faces.keys().next().value); faces.set(key, make()); }
+      return faces.get(key);
+    }
+    // The painted card for a list or a panel, 101 x 54 pixels like the usual picture; null while it is not painted. `n`: a step of the fans.
+    function cardFace(id, n = 0) {
+      const mine = design && made(id);
+      if (!mine) return null;
+      return cached(n + JSON.stringify([mine, design.paints[mine.paint]]), () => {
+        const big = painter.card({ ...LOOK, ...mine }, "front", n * 0.09), small = new Sheet(101, 54);
+        for (let y = 0; y < 54; y++) for (let x = 0; x < 101; x++) { const i = ((y + 5) * 117 + x + 8) * 4; if (big.d[i + 3]) small.put(x, y, big.d.slice(i, i + 3), big.d[i + 3] / 255); }
+        return url(small);
+      });
+    }
+    // The same card in its slot on server `n` (0-2).
+    function slotFace(id, n, step = 0) {
+      const mine = design && made(id);
+      return mine ? cached(`slot${n}${step}` + JSON.stringify([mine, design.paints[mine.paint]]), () => url(painter.mini({ ...LOOK, ...mine }, n, step))) : null;
+    }
+    const coinOf = (id) => design.coins.find((one) => one.id === id) || design.coins[0];
+    const coinFace = (id, stand = false) => { const one = coinOf(id); return cached("coin" + stand + JSON.stringify([one, design.metals, design.drawings[one.icon]]), () => url(painter.coinSheet({ ...one, fx: "none" }, 1, 0, stand))); };
+    // For the vault: the issued coins, each with its colour and the picture of its card.
+    const issued = () => design.coins.filter((one) => one.issued).map((one) => { const tone = METALS[one.edge]; return { id: one.id, tick: plain(one.tick), colour: tone && tone[2] ? tone[2][1] : "#FDE68A", row: SCENES[one.scene][2], hue: SKIES[one.sky][2] }; });
+
+    host.panel.addEventListener("pointerdown", onDown);
+    host.panel.addEventListener("pointermove", onMove);
+    host.panel.addEventListener("pointerup", onUp);
+    host.panel.addEventListener("pointercancel", onUp);
+    host.view.addEventListener("pointerdown", onPlaceDown, true);
+    host.view.addEventListener("pointermove", onPlaceMove, true);
+    host.view.addEventListener("pointerup", onPlaceUp, true);
+    host.view.addEventListener("pointercancel", onPlaceUp, true);
+    const fonts = document.fonts && document.fonts.load ? document.fonts.load('8px "Press Start 2P"', "АБВїєABC") : Promise.resolve();
+    fonts.then(() => { if (gone) return; painter.reset(); faces.clear(); drawnFor = null; tilesSoon(0); }, () => {});
+    raf = requestAnimationFrame(loop);
+    // The game goes to the background: what is not saved yet goes now.
+    const onHide = () => { if (document.hidden && design) flush(); };
+    document.addEventListener("visibilitychange", onHide);
+
+    return {
+      adopt, world, places, low, panel, input, enter, cardFace, slotFace, coinFace, issued,
+      act: (arg) => { const cut = arg.indexOf(":"); const run = ACTS[arg.slice(0, cut)]; if (run) run(arg.slice(cut + 1)); },
+      design: () => design, arranging: () => s.arrange, stopArranging: () => { s = { ...s, arrange: false, drag: null }; },
+      flush,
+      destroy() { document.removeEventListener("visibilitychange", onHide); flush(); gone = true; cancelAnimationFrame(raf); clearTimeout(tileTimer); }
+    };
+  }
+
+  root.CrypLabStudio = { create, things, ROOMS, HOME };
+})(typeof self !== "undefined" ? self : this);
