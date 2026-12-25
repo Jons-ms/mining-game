@@ -367,7 +367,10 @@ function createService(db, FieldValue) {
   // Each card keeps contacts of its own currency only: addContact names the open card's currency and a card of another
   // currency is refused. Nicknames need not be unique: one player has a card per currency, and two saved cards may
   // carry the same nickname; a contact is identified by its card number.
+  // The player's own card of the ordinary bank is never a contact. A card of the own vault may be one: that is another bank.
   const ALIAS_MAX = 20;
+  const OWN_VAULT = "Моє Сховище"; // its nickname when the player gives none
+  const isOwnBankCard = (card, uid) => card.uid === uid && sideOf(card.bank) === BANK;
   const contactsRef = (uid) => db.collection("bankContacts").doc(uid);
 
   async function contactItems(uid) {
@@ -375,10 +378,10 @@ function createService(db, FieldValue) {
     const saved = snapshot.exists && Array.isArray(snapshot.data().list) ? snapshot.data().list : [];
     const items = await Promise.all(saved.map(async (entry) => {
       const card = await db.collection("cardNumbers").doc(entry.cardNumber).get();
-      if (!card.exists || card.data().currency !== entry.currency || card.data().uid === uid) return null;
+      if (!card.exists || card.data().currency !== entry.currency || isOwnBankCard(card.data(), uid)) return null;
       const recipient = await player(card.data().uid).get();
       if (!recipient.exists) return null;
-      return { cardNumber: entry.cardNumber, currency: entry.currency, nickname: String(entry.alias || "").trim() || nameOf(recipient.data()), ...(card.data().bank === LAB ? { lab: true } : {}) };
+      return { cardNumber: entry.cardNumber, currency: entry.currency, nickname: String(entry.alias || "").trim() || nameOf(recipient.data()), ...(card.data().bank === LAB ? { lab: true } : {}), ...(card.data().uid === uid ? { own: true } : {}) };
     }));
     return items.filter(Boolean);
   }
@@ -401,11 +404,11 @@ function createService(db, FieldValue) {
     const card = await db.collection("cardNumbers").doc(cardNumber).get();
     if (!card.exists) fail("not-found", "Картку з таким номером не знайдено.");
     const { uid: to, currency } = card.data();
-    if (to === uid) fail("failed-precondition", "Не можна додати власну картку.");
+    if (isOwnBankCard(card.data(), uid)) fail("failed-precondition", "Не можна додати власну картку звичайного Банку.");
     if (currency !== forCurrency) fail("failed-precondition", "Це картка " + (rules.RULES[currency] ? rules.RULES[currency].label : "іншої валюти") + ". У контакти картки " + rules.RULES[forCurrency].label + " можна додати лише картку " + rules.RULES[forCurrency].label + ".");
     const recipient = await player(to).get();
     if (!recipient.exists) fail("not-found", "Картку з таким номером не знайдено.");
-    const name = alias || nameOf(recipient.data());
+    const name = alias || (to === uid ? OWN_VAULT : nameOf(recipient.data()));
     await db.runTransaction(async (transaction) => {
       const snapshot = await transaction.get(contactsRef(uid));
       const list = snapshot.exists && Array.isArray(snapshot.data().list) ? [...snapshot.data().list] : [];

@@ -7,13 +7,14 @@
    * Paying a money request (bank-request.js) uses the same confirmation and countdown: payRequest() asks the server for
    * the quote of that request; the amount, the currency and the card come from the request on the server.
    * The laboratory's vault (Сховище, lab.js) is another bank: its cards (3001-3004) are typed or saved here like any other;
-   * the player's own ones are only typed: they are not among the contacts (owner's decision).
+   * the player's own ones are not among the contacts by themselves, but may be saved there: the vault is another bank.
    */
   const doc = root.document;
   const bank = root.CrypBank;
   if (!doc || !bank) return;
   const $ = (id) => doc.getElementById(id);
   const LABELS = { uah: "₴", cryp: "CRYP", blue: "Blue", bitc: "Bitc" };
+  const OWN_VAULT = "Моє Сховище"; // the nickname offered for a card of the own vault, the server gives the same one
   const CONTACT_LIMIT = 6; // saved recipients per card, the server checks the same limit
   const money = (value) => Number(value).toLocaleString("uk-UA", { maximumFractionDigits: 6 });
 
@@ -26,7 +27,7 @@
   let pending = null; // { id, currency, amount, deadline }
   let timer = null;
   let busy = false;
-  let contacts = []; // saved recipients from the server: { cardNumber, currency, nickname, lab }
+  let contacts = []; // saved recipients from the server: { cardNumber, currency, nickname, lab, own }
   let selectedContact = null; // the contact the swipe row is on; its card number fills the form
   let menu = null; // null | "add": the "new contact" menu is open
 
@@ -80,7 +81,7 @@
     if (selected || pending) $("transferChoose").hidden = true;
     $("contactAdd").hidden = menu !== "add";
     const alreadySaved = contactsOf().some((contact) => draft && contact.cardNumber === draft.cardNumber);
-    $("transferAddContact").hidden = !draft || Boolean(draft.requestId) || draft.own || alreadySaved || contactsOf().length >= CONTACT_LIMIT;
+    $("transferAddContact").hidden = !draft || Boolean(draft.requestId) || alreadySaved || contactsOf().length >= CONTACT_LIMIT;
   }
 
   function open(currency) {
@@ -589,7 +590,7 @@
   $("transferForm").addEventListener("submit", check);
   $("contactSave").addEventListener("click", saveContact);
   $("contactAddClose").addEventListener("click", closeMenu);
-  $("transferAddContact").addEventListener("click", () => { if (draft) openAdd(draft.cardNumber, draft.nickname); });
+  $("transferAddContact").addEventListener("click", () => { if (draft) openAdd(draft.cardNumber, draft.own ? OWN_VAULT : draft.nickname); });
   $("transferContacts").addEventListener("scroll", followContactSwipe, { passive: true });
   $("bankSettingsButton").addEventListener("click", () => {
     const panel = $("bankSettings");

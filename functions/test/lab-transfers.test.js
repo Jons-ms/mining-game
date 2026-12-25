@@ -343,6 +343,20 @@ test("contacts: a card of a vault can be saved; the cards of the own vault are a
   assert.deepEqual((await call("u3", "contacts")).own, []);
 });
 
+test("contacts: a card of the own vault can be saved, the own card of the ordinary bank cannot", async () => {
+  const { db, call, cards } = await setup();
+  await rejects(call("u1", "addContact", { cardNumber: cards["u1-uah"], currency: "uah" }), "failed-precondition", /власну картку/);
+  await rejects(call("u1", "addContact", { cardNumber: cards["u1-lab-blue"], currency: "uah" }), "failed-precondition", /картка Blue/);
+  const saved = { cardNumber: cards["u1-lab-uah"], currency: "uah", nickname: "Моє Сховище", lab: true, own: true };
+  assert.deepEqual((await call("u1", "addContact", { cardNumber: cards["u1-lab-uah"], currency: "uah" })).items, [saved]);
+  assert.deepEqual((await call("u1", "addContact", { cardNumber: cards["u1-lab-uah"], currency: "uah", alias: "Скарбничка" })).items, [{ ...saved, nickname: "Скарбничка" }]);
+  assert.equal((await call("u1", "quote", { currency: "uah", amount: 10, cardNumber: saved.cardNumber })).own, true, "a transfer to the contact works");
+  // An own card of the ordinary bank stays out of the list, even if it stands in the document.
+  db.put("bankContacts/u1", { list: [{ cardNumber: cards["u1-uah"], currency: "uah", alias: "x" }, { cardNumber: cards["u1-lab-uah"], currency: "uah", alias: "y" }] });
+  assert.deepEqual((await call("u1", "contacts")).items, [{ ...saved, nickname: "y" }]);
+  assert.deepEqual((await call("u1", "removeContact", { cardNumber: saved.cardNumber })).items, []);
+});
+
 test("money can be asked for only on a card of the ordinary bank", async () => {
   const { call, cards } = await setup();
   await rejects(call("u1", "requestCheck", { currency: "cryp", amount: 5, cardNumber: cards["u2-lab-cryp"] }), "failed-precondition", /картка Сховища/);
