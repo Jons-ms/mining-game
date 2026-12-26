@@ -23,7 +23,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="CRYP">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
-  <link rel="stylesheet" href="style.css?v=20261226-2">
+  <link rel="stylesheet" href="style.css?v=20261226-3">
   <script>
     // Diagnostics for login issues, including browser-native form validation.
     window.addEventListener("error", function (event) {
@@ -71,7 +71,7 @@
   <script src="bank-deposit.js?v=20261226-1" defer></script>
   <script src="bank-request.js?v=20261215-1" defer></script>
   <script src="login-lights.js?v=20261226-1" defer></script>
-  <script src="game.js?v=20261226-2" defer></script>
+  <script src="game.js?v=20261226-3" defer></script>
 </head>
 <body>
 
@@ -517,18 +517,7 @@
             <p class="profile-label" id="passwordMessage" role="status"></p>
           </div>
         </div>
-        <div class="profile-grid">
-          <article class="profile-stat"><span>Баланс</span><strong id="infoCash">490 ₴</strong></article>
-          <article class="profile-stat"><span>Криптовалюта</span><strong id="infoCryp">0.000 CRYP</strong></article>
-          <article class="profile-stat"><span>Швидкість майнінгу</span><strong id="infoRate">0.000 CRYP/с</strong></article>
-          <article class="profile-stat"><span>Відеокарт в інвентарі</span><strong id="infoInventory">0</strong></article>
-          <article class="profile-stat"><span>Поточний курс CRYP</span><strong id="infoPrice">1,00 ₴</strong></article>
-          <article class="profile-stat blue-profile-stat"><span>Баланс Blue</span><strong id="infoBlue">0.000000 Blue</strong></article>
-          <article class="profile-stat blue-profile-stat"><span>Швидкість майнінгу Blue</span><strong id="infoBlueRate">0.000 Blue/с</strong></article>
-          <article class="profile-stat blue-profile-stat"><span>Курс Blue</span><strong id="infoBluePrice">4,25 ₴</strong></article>
-          <article class="profile-stat bitc-profile-stat bitc-only" hidden><span>Баланс Bitc</span><strong id="infoBitc">0,0000 Bitc</strong></article>
-          <article class="profile-stat bitc-profile-stat bitc-only" hidden><span>Курс Bitc</span><strong id="infoBitcPrice">—</strong></article>
-        </div>
+        <article class="profile-stat"><span>Відеокарт в інвентарі</span><strong id="infoInventory">0</strong></article>
         <div class="lab-settings" id="labSettings" hidden>
           <h3>Лабораторія</h3>
           <label class="setting-row"><span><strong>Анімація входу</strong><small>Нічна будівля й політ у ліфт щоразу, коли заходиш у лабораторію</small></span><input type="checkbox" role="switch" id="labIntroSwitch"></label>

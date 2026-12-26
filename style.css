@@ -194,10 +194,9 @@ footer { color: #69758b; font-size: 10px; margin-top: 22px; justify-content: fle
 .profile-avatar { display:grid; place-items:center; width:54px; height:54px; border-radius:15px; background:var(--panel-soft); font-size:28px; }
 .profile-card > div:last-child { display:grid; gap:6px; }
 .profile-card strong { font-size:20px; overflow-wrap:anywhere; }
-.profile-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
-.profile-stat { display:grid; gap:9px; min-width:0; padding:15px; border:1px solid var(--border); border-radius:12px; background:rgba(9,13,22,.4); }
+.profile-stat { display:flex; align-items:center; justify-content:space-between; gap:12px; width:min(420px, 100%); padding:15px; border:1px solid var(--border); border-radius:12px; background:rgba(9,13,22,.4); }
 .profile-stat strong { font-size:clamp(16px,2.5vw,21px); overflow-wrap:anywhere; }
-@media (max-width:430px) { .page-nav { grid-template-columns:repeat(2,minmax(0,1fr)); } .nav-button { padding:11px 6px; font-size:13px; } .exchange-actions { flex-direction:column; } .profile-grid { grid-template-columns:1fr; } }
+@media (max-width:430px) { .page-nav { grid-template-columns:repeat(2,minmax(0,1fr)); } .nav-button { padding:11px 6px; font-size:13px; } .exchange-actions { flex-direction:column; } }
 
 .profile-name-editor { display:grid; gap:7px; min-width:0; width:min(320px, 100%); }
 .profile-name-editor input { min-width:0; }
@@ -327,7 +326,6 @@ footer { color: #69758b; font-size: 10px; margin-top: 22px; justify-content: fle
 .trade-panel { margin-top: 16px; }
 .blue-rate-card { border-color: #267eaa; background: linear-gradient(135deg, rgba(18, 60, 86, .72), rgba(15, 22, 32, .88)); }
 .blue-balance-card strong { color: #8fe0ff; }
-.blue-profile-stat { border-color: rgba(55, 139, 184, .5); }
 
 /* Exchange chart: CRYP and Blue rates on one chart */
 .market-chart { margin: 16px 0 22px; padding: 14px; border: 1px solid var(--border); border-radius: 16px; background: linear-gradient(180deg, rgba(20,30,44,.7), rgba(12,18,28,.75)); box-shadow: inset 0 1px 0 rgba(255,255,255,.04); }
@@ -705,7 +703,6 @@ body.electricity-open { overflow: hidden; }
 .bitc-info-text p + p { margin-top: 8px; }
 .bitc-info-text[hidden] { display: none; }
 #sellLimitNote { margin: 8px 0 0; font-size: 12px; }
-.bitc-profile-stat { border-color: rgba(184, 112, 31, .5); }
 .chart-rate-bitc { border-left-color: #f39a2c; }
 .chart-rate-bitc .chart-swatch { background: #f39a2c; }
 .chart-line-bitc, .chart-dot-bitc { stroke: #f39a2c; }

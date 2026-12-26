@@ -388,8 +388,15 @@ test('Blue balances, rates and exchange controls have unique page elements', () 
   for (const id of [
     'blueValue', 'blueRateValue', 'bluePriceValue', 'blueExchangeBalance',
     'blueExchangePrice', 'blueMarketStatus', 'sellAmount', 'sellPreview',
-    'sellAllButton', 'sellButton', 'infoBlue', 'infoBlueRate', 'infoBluePrice'
+    'sellAllButton', 'sellButton'
   ]) assert.ok(ids.includes(id), `missing Blue UI element: ${id}`);
+});
+
+test('the Info page shows only the inventory count, the rest is already in the top cards', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  const code = fs.readFileSync(path.join(__dirname, '..', 'game.js'), 'utf8');
+  assert.deepEqual([...html.matchAll(/\bid="(info[A-Z]\w*)"/g)].map((match) => match[1]), ['infoInventory']);
+  assert.deepEqual([...code.matchAll(/\$\("(info[A-Z]\w*)"\)/g)].map((match) => match[1]), ['infoInventory']);
 });
 
 test('a far-future lastPriceAt from a wrong device clock cannot freeze either shared rate', () => {
