@@ -50,13 +50,13 @@ const mainTip = commit('docs on main');
 git('update-ref', 'refs/remotes/origin/main', mainTip);
 fs.writeFileSync(path.join(dir, 'guard.sh'), guardScript());
 
-function guard(step, sha, rollback = '') {
+function guard(step, sha, rollback = '', nickname = step.startsWith('admin-') ? 'Ann' : '') {
   const result = spawnSync('bash', ['-e', 'guard.sh'], {
     cwd: dir,
     encoding: 'utf8',
     env: {
       PATH: process.env.PATH, STEP: step, CONFIRM: step, CODE_SHA: sha, RUN_REF: 'refs/heads/main', ACTOR: 'o', OWNER: 'o',
-      REPO: 'o/r', ROLLBACK: rollback, MIN_CODE_SHA: minimum, GITHUB_STEP_SUMMARY: path.join(dir, 'summary.md')
+      REPO: 'o/r', ROLLBACK: rollback, NICKNAME: nickname, MIN_CODE_SHA: minimum, GITHUB_STEP_SUMMARY: path.join(dir, 'summary.md')
     }
   });
   return { status: result.status, output: result.stdout };
@@ -72,7 +72,7 @@ const refused = (message, ...args) => {
   assert.match(result.output, message);
 };
 
-const GUARDED = ['deploy-functions', 'deploy-rules', 'migrate-dry-run', 'migrate-apply'];
+const GUARDED = ['deploy-functions', 'deploy-rules', 'migrate-dry-run', 'migrate-apply', 'admin-dry-run', 'admin-apply'];
 
 test('the minimum commit is the one the guide requires', () => {
   assert.equal(MIN, '69a4ff98e4418ed4947538d44573c119bda3965f');
@@ -95,6 +95,11 @@ test('production steps refuse older commits, including old rules on main and in 
 test('backup and set-image-cleanup have no minimum', () => {
   accepted('backup', mainTip);
   accepted('set-image-cleanup', oldServer);
+});
+
+test('a nickname is needed for the admin steps and refused for every other step', () => {
+  for (const step of ['admin-dry-run', 'admin-apply']) refused(/Type the nickname/, step, newer, '', '');
+  for (const step of ['backup', 'deploy-functions', 'migrate-apply']) refused(/nickname is only for/, step, newer, '', 'Ann');
 });
 
 test('a deliberate rules rollback accepts an old commit of main and says so', () => {

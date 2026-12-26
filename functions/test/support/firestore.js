@@ -32,12 +32,12 @@ function makeFirestore() {
     id: docPath.slice(docPath.lastIndexOf("/") + 1),
     data: () => clone(docs.get(docPath))
   });
-  // Like Firestore: set with { merge: true } merges nested maps field by field.
+  // Like Firestore: set with { merge: true } merges nested maps field by field, but an empty map replaces the stored one.
   const isMap = (value) => value && typeof value === "object" && !Array.isArray(value) && !(value instanceof Date);
   const deepMerge = (target, source) => {
     const result = { ...target };
     for (const [key, value] of Object.entries(source)) {
-      result[key] = isMap(value) && isMap(result[key]) ? deepMerge(result[key], value) : value;
+      result[key] = isMap(value) && isMap(result[key]) && Object.keys(value).length ? deepMerge(result[key], value) : value;
     }
     return result;
   };
