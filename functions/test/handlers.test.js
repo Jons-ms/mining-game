@@ -1209,17 +1209,17 @@ test("a card skin is bought and moved through the real gameAction, stays after o
   await fns.initPlayer(as("u1", { name: "Ann" }));
   db.put("players/u1", { ...db.read("players/u1"), cash: 60500 });
   const send = (type, payload) => fns.gameAction(as("u1", { type, payload, opId: opId() }));
-  const bought = await send("buyCardSkin", { skin: "fox", currency: "uah" });
+  const bought = await send("buyCardSkin", { skin: "storm", currency: "uah" });
   assert.equal(bought.state.cash, 500);
-  assert.deepEqual(bought.state.cardSkins, { owned: ["fox"], on: { uah: "fox" } });
+  assert.deepEqual(bought.state.cardSkins, { owned: ["storm"], on: { uah: "storm" } });
   await rejects(send("buyCardSkin", { skin: "web", currency: "uah" }), "failed-precondition");
   await send("setCardSkin", { skin: null, currency: "uah" });
-  assert.deepEqual(db.read("players/u1").cardSkins, { owned: ["fox"], on: {} }, "nothing of the old place is left in the save");
-  await send("setCardSkin", { skin: "fox", currency: "cryp" });
+  assert.deepEqual(db.read("players/u1").cardSkins, { owned: ["storm"], on: {} }, "nothing of the old place is left in the save");
+  await send("setCardSkin", { skin: "storm", currency: "cryp" });
   const later = await send("buyGpu", { gpuId: "starter" });
-  assert.deepEqual(later.state.cardSkins, { owned: ["fox"], on: { cryp: "fox" } });
+  assert.deepEqual(later.state.cardSkins, { owned: ["storm"], on: { cryp: "storm" } });
   await fns.heartbeat(as("u1", { client: 2 }));
-  assert.deepEqual(db.read("players/u1").cardSkins, { owned: ["fox"], on: { cryp: "fox" } });
+  assert.deepEqual(db.read("players/u1").cardSkins, { owned: ["storm"], on: { cryp: "storm" } });
 });
 
 // ---- a card number of the player's own ----

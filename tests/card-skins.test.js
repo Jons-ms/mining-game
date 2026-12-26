@@ -40,8 +40,15 @@ test('the panel: try, buy, not enough money, on this card, on another card, free
   assert.equal(offer('kyiv', 0).action, 'move');
   assert.equal(offer('kyiv', 0).button, 'Переставити з картки CRYP');
   assert.equal(offer('web', 0).button, 'Поставити на картку', 'an owned skin costs nothing');
-  assert.match(Skins.offerLine(false), /^14 скінів по 60\s000\s₴$/);
-  assert.match(Skins.offerLine(true), /^14 скінів по 60\s000\s₴ і власний номер$/);
+  assert.match(Skins.offerLine(false), /^19 скінів по 60\s000\s₴$/);
+  assert.match(Skins.offerLine(true), /^19 скінів по 60\s000\s₴ і власний номер$/);
+});
+
+test('a skin taken off sale is listed only for a player who has it', () => {
+  const ids = (owned) => Skins.listFor(owned).map((skin) => skin.id);
+  assert.equal(ids([]).length, 19);
+  for (const id of ['team', 'maidan', 'voxel', 'fox']) assert.ok(!ids([]).includes(id), id);
+  assert.deepEqual(ids(['fox', 'web']).filter((id) => !ids([]).includes(id)), ['fox']);
 });
 
 test('the page has every element of the screen, and the script is loaded before game.js', () => {

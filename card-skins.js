@@ -14,36 +14,49 @@
    * The server decides everything (functions/lib/card-skins.js, actions buyCardSkin and setCardSkin); this list only shows
    * names and prices, and a test compares it with the server's. How a skin looks is in style.css (.skin-<id>), the pictures
    * are assets/skins/<id>.webp and <id>-s.webp (small, for this screen), their sources are in docs/card-skins.
+   * A `retired` skin is not sold any more: only a player who has it sees it here.
    */
   const SKINS = [
+    { id: "blackhole", name: "Чорна діра", price: 60000 },
+    { id: "dragon", name: "Дракон", price: 60000 },
+    { id: "neon", name: "Неон", price: 60000 },
+    { id: "gate", name: "Брама", price: 60000 },
+    { id: "lava", name: "Лава", price: 60000 },
+    { id: "aurora", name: "Сяйво", price: 60000 },
+    { id: "jelly", name: "Медуза", price: 60000 },
+    { id: "crystal", name: "Аметист", price: 60000 },
+    { id: "mercury", name: "Ртуть", price: 60000 },
     { id: "banknote", name: "Купюра CRYP", price: 60000 },
     { id: "dawn", name: "Світанок", price: 60000 },
     { id: "liberty", name: "Свобода", price: 60000 },
     { id: "zone", name: "Зона", price: 60000 },
     { id: "gasmask", name: "Протигаз", price: 60000 },
-    { id: "team", name: "Команда", price: 60000 },
     { id: "flight", name: "Політ", price: 60000 },
     { id: "web", name: "Павутина", price: 60000 },
     { id: "storm", name: "Гроза", price: 60000 },
     { id: "kyiv", name: "Київ", price: 60000 },
-    { id: "maidan", name: "Майдан", price: 60000 },
-    { id: "voxel", name: "Кубосвіт", price: 60000 },
     { id: "carpathians", name: "Карпати", price: 60000 },
-    { id: "fox", name: "Лис", price: 60000 }
+    // not sold any more; those who bought one keep it
+    { id: "team", name: "Команда", price: 60000, retired: true },
+    { id: "maidan", name: "Майдан", price: 60000, retired: true },
+    { id: "voxel", name: "Кубосвіт", price: 60000, retired: true },
+    { id: "fox", name: "Лис", price: 60000, retired: true }
   ];
   const CARDS = { uah: "₴", cryp: "CRYP", blue: "Blue", bitc: "Bitc" };
 
   const uah = (value) => Number(value).toLocaleString("uk-UA", { maximumFractionDigits: 2 }) + "\u00a0₴";
   const skinById = (id) => SKINS.find((skin) => skin.id === id) || null;
+  const listFor = (owned) => SKINS.filter((skin) => !skin.retired || owned.includes(skin.id));
   const cardOf = (skins, id) => Object.keys(CARDS).find((currency) => skins.on[currency] === id) || null;
 
-  // The line under the banner in the shop: "14 скінів по 60 000 ₴ і власний номер".
+  // The line under the banner in the shop: "19 скінів по 60 000 ₴ і власний номер".
   function offerLine(withNumber) {
-    const cheapest = Math.min(...SKINS.map((skin) => skin.price));
-    const same = SKINS.every((skin) => skin.price === cheapest);
-    const tens = SKINS.length % 100, ones = SKINS.length % 10;
+    const sold = listFor([]);
+    const cheapest = Math.min(...sold.map((skin) => skin.price));
+    const same = sold.every((skin) => skin.price === cheapest);
+    const tens = sold.length % 100, ones = sold.length % 10;
     const word = tens > 10 && tens < 20 ? "скінів" : ones === 1 ? "скін" : ones > 1 && ones < 5 ? "скіни" : "скінів";
-    return SKINS.length + " " + word + (same ? " по " : " від ") + uah(cheapest) + (withNumber ? " і власний номер" : "");
+    return sold.length + " " + word + (same ? " по " : " від ") + uah(cheapest) + (withNumber ? " і власний номер" : "");
   }
 
   // What the panel says about the skin the player looks at, and what its button does: buy, move, off or nothing.
@@ -181,7 +194,7 @@
       const skin = isNumber ? skins.on[currency] || null : look;
       part("preview", [currency, skin], () => $("skinsPreview").replaceChildren(game.preview(currency, skin)));
       game.sync($("skinsPreview").children[0], currency, isNumber ? editor.draft() : view.numbers[currency]);
-      part("grid", [skins, look], () => $("skinsGrid").replaceChildren(...SKINS.map((skin) => {
+      part("grid", [skins, look], () => $("skinsGrid").replaceChildren(...listFor(skins.owned).map((skin) => {
         const button = skinButton(skin, skins);
         button.dataset.skinFocus = "skin-" + skin.id;
         return button;
@@ -272,5 +285,5 @@
     return { show, close, render, isOpen: () => open, _state: () => ({ open, currency, look, tab, busy, said }) };
   }
 
-  return { SKINS, CARDS, skinById, offerLine, offerFor, createScreen };
+  return { SKINS, CARDS, skinById, listFor, offerLine, offerFor, createScreen };
 });
