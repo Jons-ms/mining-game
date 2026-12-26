@@ -8,7 +8,8 @@
 
   /*
    * Skins of the CRYP BANK cards: the screen "Оформлення картки". The brush on a card in the bank and the banner in the shop
-   * both lead here. A skin changes only the look; it is bought once and stands on one card at a time.
+   * both lead here. A skin changes only the look; it is bought once and stands on one card at a time. The second tab of the
+   * screen, «Номер», is in card-number.js.
    *
    * The server decides everything (functions/lib/card-skins.js, actions buyCardSkin and setCardSkin); this list only shows
    * names and prices, and a test compares it with the server's. How a skin looks is in style.css (.skin-<id>), the pictures
@@ -36,13 +37,13 @@
   const skinById = (id) => SKINS.find((skin) => skin.id === id) || null;
   const cardOf = (skins, id) => Object.keys(CARDS).find((currency) => skins.on[currency] === id) || null;
 
-  // The line under the banner in the shop: "14 скінів по 60 000 ₴".
-  function offerLine() {
+  // The line under the banner in the shop: "14 скінів по 60 000 ₴ і власний номер".
+  function offerLine(withNumber) {
     const cheapest = Math.min(...SKINS.map((skin) => skin.price));
     const same = SKINS.every((skin) => skin.price === cheapest);
     const tens = SKINS.length % 100, ones = SKINS.length % 10;
     const word = tens > 10 && tens < 20 ? "скінів" : ones === 1 ? "скін" : ones > 1 && ones < 5 ? "скіни" : "скінів";
-    return SKINS.length + " " + word + (same ? " по " : " від ") + uah(cheapest);
+    return SKINS.length + " " + word + (same ? " по " : " від ") + uah(cheapest) + (withNumber ? " і власний номер" : "");
   }
 
   // What the panel says about the skin the player looks at, and what its button does: buy, move, off or nothing.
@@ -66,11 +67,15 @@
 
   /*
    * `game`: what the screen needs from game.js:
-   *   view() -> { cash, skins: { owned, on } | null, cards: [open currencies] }, preview(currency, skin) -> the card's node,
-   *   sync(node, currency): writes the current balance into that node,
-   *   buy(skin, currency) and put(skin | null, currency) -> a promise, truthy when the server did it.
+   *   view() -> { cash, skins: { owned, on } | null, cards: [open currencies], numbers: { currency: card number },
+   *     digitPrice: what a digit of the number costs, 0 while the server does not sell numbers },
+   *   preview(currency, skin) -> the card's node, sync(node, currency, number): writes the current balance and that number,
+   *   buy(skin, currency) and put(skin | null, currency) -> a promise, truthy when the server did it,
+   *   checkNumber(currency, number) -> a promise of { free, own },
+   *   changeNumber(currency, number, price) -> a promise of "" or a text for the player.
+   * `numbers`: card-number.js.
    */
-  function createScreen(doc, game) {
+  function createScreen(doc, game, numbers) {
     const $ = (id) => doc.getElementById(id);
     let open = false;
     let currency = "uah";
@@ -78,6 +83,8 @@
     let busy = false;
     let said = "";
     let keys = {};
+    let tab = "skin";
+    const editor = numbers.createEditor(doc, $("numberEditor"), { check: game.checkNumber, onChange: (edited) => { if (edited) said = ""; render(); } });
 
     function make(tag, className, text) {
       const node = doc.createElement(tag);
@@ -108,6 +115,22 @@
       render();
     }
 
+    function chooseTab(name) {
+      tab = name;
+      said = "";
+      render();
+      if (tab !== "number") return;
+      // A short phone: just enough is scrolled for the digits and the keypad to stand above the panel.
+      $("numberEditor").style.scrollMarginBottom = $("skinsPanel").offsetHeight + 12 + "px";
+      $("numberEditor").scrollIntoView({ block: "nearest" });
+    }
+
+    // What the panel offers now.
+    function offerNow({ cash, skins, numbers: own, digitPrice }) {
+      if (tab !== "number") return offerFor(look, currency, skins, cash);
+      return numbers.offerFor({ base: own[currency], draft: editor.draft(), price: digitPrice, cash, status: editor.status() });
+    }
+
     function skinButton(skin, skins) {
       const mine = skins.owned.includes(skin.id), at = cardOf(skins, skin.id);
       const button = make("button", "skin-option");
@@ -124,7 +147,8 @@
     }
 
     function render() {
-      const { cash, skins, cards } = game.view();
+      const view = game.view();
+      const { cash, skins, cards } = view;
       if (open && (!skins || !cards.includes(currency))) open = false; // signed out, or the bank is closed
       $("skinsScreen").hidden = !open;
       doc.body.classList.toggle("skins-open", open);
@@ -143,16 +167,31 @@
           return button;
         }));
       });
-      part("preview", [currency, look], () => $("skinsPreview").replaceChildren(game.preview(currency, look)));
-      game.sync($("skinsPreview").children[0], currency);
+      if (!view.digitPrice) tab = "skin";
+      const isNumber = tab === "number";
+      $("skinsTabs").hidden = !view.digitPrice;
+      $("skinsTabSkin").setAttribute("aria-pressed", String(!isNumber));
+      $("skinsTabNumber").setAttribute("aria-pressed", String(isNumber));
+      $("skinsGrid").hidden = isNumber;
+      $("numberEditor").hidden = !isNumber;
+      $("numberEditor").inert = busy;
+      $("skinsScreen").classList.toggle("is-number", isNumber);
+      if (isNumber) editor.show(currency, view.numbers[currency]);
+
+      const skin = isNumber ? skins.on[currency] || null : look;
+      part("preview", [currency, skin], () => $("skinsPreview").replaceChildren(game.preview(currency, skin)));
+      game.sync($("skinsPreview").children[0], currency, isNumber ? editor.draft() : view.numbers[currency]);
       part("grid", [skins, look], () => $("skinsGrid").replaceChildren(...SKINS.map((skin) => {
         const button = skinButton(skin, skins);
         button.dataset.skinFocus = "skin-" + skin.id;
         return button;
       })));
 
-      const offer = offerFor(look, currency, skins, cash);
+      const offer = offerNow(view);
       const act = $("skinsAct");
+      $("skinsState").hidden = !offer.state;
+      $("skinsState").className = offer.tone || "";
+      if ($("skinsState").textContent !== (offer.state || "")) $("skinsState").textContent = offer.state || "";
       $("skinsName").textContent = offer.title;
       $("skinsWhere").textContent = offer.where;
       act.hidden = !offer.button;
@@ -168,23 +207,36 @@
     }
 
     async function act() {
-      const { cash, skins } = game.view();
-      const { action } = offerFor(look, currency, skins, cash);
+      const view = game.view();
+      const { action } = offerNow(view);
       if (busy || !action) return;
-      const skin = skinById(look), card = currency;
+      const skin = skinById(look), at = JSON.stringify([tab, look, currency]);
       busy = true;
       said = "";
       render();
-      const done = await (action === "buy" ? game.buy(skin.id, card) : game.put(action === "off" ? null : skin.id, card));
+      const text = await (action === "number" ? changeNumber(view) : changeSkin(action, skin));
       busy = false;
       const lostFocus = doc.activeElement === doc.body; // the pressed button was switched off while the server answered
-      if (done) {
-        said = action === "off" ? "Скін знято. Він лишився твоїм, його можна поставити знову."
-          : "Скін «" + skin.name + "» " + (action === "buy" ? "куплено. Він уже" : "тепер") + " на картці " + CARDS[card] + ".";
-        if (look !== skin.id || currency !== card) said = ""; // the player already looks at something else
-      }
+      if (JSON.stringify([tab, look, currency]) === at) said = text; // otherwise the player already looks at something else
       render();
       if (open && lostFocus) $("skinsAct").focus({ preventScroll: true });
+    }
+
+    // Both return what to tell the player ("": nothing, a toast has said it).
+    async function changeSkin(action, skin) {
+      const card = currency;
+      const done = await (action === "buy" ? game.buy(skin.id, card) : game.put(action === "off" ? null : skin.id, card));
+      if (!done) return "";
+      if (action === "off") return "Скін знято. Він лишився твоїм, його можна поставити знову.";
+      return "Скін «" + skin.name + "» " + (action === "buy" ? "куплено. Він уже" : "тепер") + " на картці " + CARDS[card] + ".";
+    }
+
+    async function changeNumber(view) {
+      const old = view.numbers[currency], number = editor.draft();
+      const refused = await game.changeNumber(currency, number, numbers.changedDigits(old, number) * view.digitPrice);
+      if (!refused) return "Готово. Перекази на старий номер •• " + old.slice(-4) + " теж приходитимуть.";
+      editor.recheck();
+      return refused;
     }
 
     function show(card) {
@@ -193,6 +245,8 @@
       open = true;
       currency = card;
       look = skins.on[card] || null;
+      tab = "skin";
+      editor.reset();
       said = "";
       keys = {};
       render();
@@ -203,11 +257,19 @@
 
     function close() {
       open = false;
+      editor.reset();
       render();
     }
 
+    $("skinsTabSkin").addEventListener("click", () => chooseTab("skin"));
+    $("skinsTabNumber").addEventListener("click", () => chooseTab("number"));
+    $("skinsScreen").addEventListener("keydown", (event) => {
+      if (tab !== "number" || busy || event.ctrlKey || event.metaKey || event.altKey) return;
+      if (editor.key(event.key)) event.preventDefault();
+    });
+
     $("skinsAct").addEventListener("click", act);
-    return { show, close, render, isOpen: () => open, _state: () => ({ open, currency, look, busy, said }) };
+    return { show, close, render, isOpen: () => open, _state: () => ({ open, currency, look, tab, busy, said }) };
   }
 
   return { SKINS, CARDS, skinById, offerLine, offerFor, createScreen };

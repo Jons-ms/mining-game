@@ -24,6 +24,7 @@ const transferService = require("./lib/transfer-service.js");
 const depositService = require("./lib/deposit-service.js");
 const requestService = require("./lib/request-service.js");
 const requestRules = require("./lib/requests.js");
+const cardNumberService = require("./lib/card-number-service.js");
 const market = require("./lib/market.js");
 const marketClock = require("./lib/market-clock.js");
 const bitcStore = require("./lib/bitc-store.js");
@@ -201,6 +202,7 @@ exports.initPlayer = onCall(async (request) => {
     const bitcRate = await bitcRateForClient();
     return {
       state: publicState(result.state), serverNow: Date.now(), labOpen: await labs().isOpenFor(uid), ...(result.needsUahCard ? { needsUahCard: true } : {}),
+      digitPrice: bank.DIGIT_PRICE, // a card number of the player's own; a page that does not get it hides that screen
       ...(bitcRate ? { bitcRate } : {})
     };
   } catch (error) {
@@ -339,7 +341,8 @@ exports.deleteAccount = onCall(async (request) => {
       const accountRef = db.collection("bankAccounts").doc(bank.accountId(uid, currency));
       const account = await accountRef.get();
       if (account.exists) {
-        if (account.data().cardNumber) batch.delete(db.collection("cardNumbers").doc(account.data().cardNumber));
+        const { cardNumber, oldNumbers } = account.data();
+        for (const number of [cardNumber, ...(oldNumbers || [])].filter(Boolean)) batch.delete(db.collection("cardNumbers").doc(number));
         batch.delete(accountRef);
       }
     }
@@ -418,9 +421,10 @@ exports.openBankAccount = onCall(async (request) => {
 
 // CRYP BANK transfers (lib/transfer-service.js). One callable: quote -> create -> complete | cancel, and history.
 // Money requests (lib/request-service.js) use the same callable: request* actions, blocks / unblock. A request is paid
-// with quote / create and { requestId }.
+// with quote / create and { requestId }. numberCheck / numberChange: the player's own card number (lib/card-number-service.js).
 const transfers = () => transferService.createService(getDb(), FieldValue);
 const requests = () => requestService.createService(getDb(), FieldValue, { countLookup: transfers().countLookup });
+const cardNumbers = () => cardNumberService.createService(getDb(), FieldValue, { countLookup: transfers().countLookup });
 const REQUEST_ACTIONS = {
   requestCheck: (service, uid, data) => service.check(uid, data),
   requestCreate: (service, uid, data) => service.create(uid, data),
@@ -451,6 +455,8 @@ exports.bankTransfer = onCall(async (request) => {
     else if (data.action === "contacts") result = await service.contacts(uid);
     else if (data.action === "addContact") result = await service.addContact(uid, data);
     else if (data.action === "removeContact") result = await service.removeContact(uid, data.cardNumber);
+    else if (data.action === "numberCheck") result = await cardNumbers().check(uid, data);
+    else if (data.action === "numberChange") result = await cardNumbers().change(uid, data);
     else if (Object.prototype.hasOwnProperty.call(REQUEST_ACTIONS, data.action)) result = await REQUEST_ACTIONS[data.action](requests(), uid, data);
     else throw new HttpsError("invalid-argument", "Невідома дія.");
     const { state, ...rest } = result;

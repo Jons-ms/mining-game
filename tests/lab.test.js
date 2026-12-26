@@ -321,7 +321,7 @@ test('a transfer: the number itself tells the bank and the currency, the server 
   assert.match(who('3003'), /Це картка Blue, а ти переказуєш CRYP/);
   for (const wrong of ['1234', '3005', '9009']) assert.match(who(wrong), /Такого номера немає/, wrong);
   const kira = cardNo('300272904416'), broken = kira.slice(0, 15) + ((Number(kira[15]) + 1) % 10);
-  assert.match(who(broken), /У номері є помилка/);
+  assert.match(who(broken), /Шукаю отримувача/, 'the last digit may be any: players choose numbers of their own');
   assert.match(who(NUMBERS.cryp), /та сама картка/);
   assert.match(who(kira), /Шукаю отримувача/);
   assert.match(who(kira, { who: { error: 'Картку з таким номером не знайдено.' } }), /Картку з таким номером не знайдено/);

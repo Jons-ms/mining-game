@@ -598,10 +598,6 @@
   const groups = (digits) => digits.replace(/(\d{4})(?=\d)/g, "$1 ");
   const digitsOf = (value) => value.replace(/\D/g, "").slice(0, CARD_LENGTH);
   const bankOf = (number) => (number.startsWith("300") ? "lab" : number.startsWith("900") ? "bank" : null);
-  function luhn(number) {
-    const sum = [...number].reverse().reduce((total, sign, i) => { const digit = Number(sign) * (i % 2 ? 2 : 1); return total + (digit > 9 ? digit - 9 : digit); }, 0);
-    return sum % 10 === 0;
-  }
   // What can be said about a typed number before the server is asked: { text, bad } or null when it is time to ask.
   function hintOf(number, currency, numbers) {
     if (number.length < 4) return { text: "Введи номер, і банк одразу покаже, чия це картка." };
@@ -609,7 +605,6 @@
     if (!where || !other) return { bad: true, text: "Такого номера немає. Картки Сховища починаються з 300, картки звичайного Банку — з 900." };
     if (other !== currency) return { bad: true, text: `Це картка ${WALLETS[other][0]}, а ти переказуєш ${WALLETS[currency][0]}.` };
     if (number.length < CARD_LENGTH) return { text: `Картка ${where === "lab" ? "Сховища" : "звичайного Банку"}, ${WALLETS[currency][0]}. Ще ${count(CARD_LENGTH - number.length, "цифра", "цифри", "цифр")}.` };
-    if (!luhn(number)) return { bad: true, text: "У номері є помилка. Перевір цифри." };
     return number === numbers[currency] ? { bad: true, text: "Це та сама картка, з якої ти переказуєш." } : null;
   }
 

@@ -16,10 +16,10 @@
    * rates, mining or the Podium.
    *
    * A skin (card-skins.js) changes only how a card looks. It is part of the player's save, so game.js hands it over with the
-   * balances; the brush on a card opens the screen where skins are bought.
+   * balances; the brush on a card opens the screen where skins and a number of the player's own (card-number.js) are bought.
    *
-   * Storage (Cloud Firestore), written ONLY by the Cloud Function openBankAccount:
-   *  - bankAccounts/{uid}_{currency}: { uid, currency, cardNumber, openedAt } — the player's own account.
+   * Storage (Cloud Firestore), written ONLY by the Cloud Functions openBankAccount and bankTransfer (numberChange):
+   *  - bankAccounts/{uid}_{currency}: { uid, currency, cardNumber, openedAt, oldNumbers? } — the player's own account.
    *    The id is fixed per player and currency, so a player holds at most one account per currency.
    *  - cardNumbers/{cardNumber}: { uid, currency, createdAt } — closed reservation that keeps numbers unique.
    * The browser only reads its own accounts and asks the server to open one.
@@ -28,7 +28,7 @@
   const COLLECTION_ACCOUNTS = "bankAccounts";
   const COLLECTION_CARD_NUMBERS = "cardNumbers";
 
-  // The card number starts with a bank prefix per currency, then 11 random digits and a Luhn check digit.
+  // The card number starts with a bank prefix per currency; the other 12 digits come from the server or from the player.
   // `price`: a new player has only the UAH card; the CRYP and Blue cards are bought for that many coins of their own
   // currency. The server (openBankAccount) takes the price and checks the balance; the browser only shows it.
   // `needsExtraField`: the card is locked until the player buys the extra farm field.
@@ -49,22 +49,8 @@
     return uid + "_" + currencyId;
   }
 
-  function luhnCheckDigit(payload) {
-    let sum = 0;
-    for (let index = 0; index < payload.length; index++) {
-      let digit = Number(payload[payload.length - 1 - index]);
-      if (index % 2 === 0) {
-        digit *= 2;
-        if (digit > 9) digit -= 9;
-      }
-      sum += digit;
-    }
-    return String((10 - (sum % 10)) % 10);
-  }
-
   function isValidCardNumber(value) {
-    if (typeof value !== "string" || !/^[0-9]{16}$/.test(value)) return false;
-    return luhnCheckDigit(value.slice(0, 15)) === value[15];
+    return typeof value === "string" && /^[0-9]{16}$/.test(value);
   }
 
   function formatCardNumber(value) {
@@ -224,6 +210,19 @@
 
     // The node with the sum: the second line of the balance (buildCard).
     const amountOf = (card) => card.children[2].children[1];
+
+    // Writes the present balance and `number` into a card made by previewCard.
+    function syncCard(card, currencyId, number) {
+      amountOf(card).textContent = balanceText(currencyById(currencyId));
+      card.children[3].textContent = formatCardNumber(number);
+    }
+
+    // The server has given the card another number.
+    function setCardNumber(currencyId, cardNumber) {
+      if (!accounts[currencyId] || !isValidCardNumber(cardNumber)) return;
+      accounts[currencyId] = { currency: currencyId, cardNumber };
+      render();
+    }
 
     // Under an account that is not opened yet there are no action buttons (transfer, deposit, request, electricity).
     let watching = null;
@@ -437,8 +436,7 @@
     }
 
     return {
-      start, stop, setBalances, setBadge, render, openAccount, previewCard, amountOf,
-      balanceText: (currencyId) => balanceText(currencyById(currencyId)),
+      start, stop, setBalances, setBadge, render, openAccount, previewCard, syncCard, setCardNumber,
       onStyle: (open) => { openStyle = open; },
       subscribe: (next) => { listeners.push(next); },
       balances: () => ({ ...balances }),
@@ -448,7 +446,7 @@
 
   return {
     COLLECTION_ACCOUNTS, COLLECTION_CARD_NUMBERS, CURRENCIES,
-    currencyById, accountDocId, luhnCheckDigit, isValidCardNumber,
+    currencyById, accountDocId, isValidCardNumber,
     formatCardNumber, formatBalance, formatPrice, parseAccount, create
   };
 });

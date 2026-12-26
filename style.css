@@ -473,6 +473,26 @@ body.skins-open .toast { z-index: 70; }
 #skinsPreview { position: sticky; top: 0; z-index: 1; margin: -10px -16px 0; padding: 10px 16px 12px; background: linear-gradient(var(--bg) 88%, transparent); }
 .skins-look .deposit-chip { min-height: 44px; }
 #skinsPreview .bank-card { max-width: 400px; margin: 0 auto; box-shadow: 0 4px 14px var(--glow); }
+.skins-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; border: 1px solid var(--border); border-radius: 13px; background: var(--panel); }
+.skins-tabs button { min-height: 44px; border: 0; border-radius: 10px; background: none; color: var(--muted); font: inherit; font-weight: 700; cursor: pointer; }
+.skins-tabs button[aria-pressed="true"] { background: var(--accent); color: #081a15; }
+/* the digits show the number themselves, so the card scrolls away and leaves its place to the keypad */
+.is-number #skinsPreview { position: static; }
+.number-editor { display: grid; gap: 12px; width: 100%; max-width: 440px; margin-inline: auto; }
+.number-cells { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 12px; }
+.number-group { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
+.number-cell { min-width: 0; height: 48px; padding: 0; border: 1px solid #3a4660; border-radius: 9px; background: var(--panel-soft); color: var(--text); font: 700 21px ui-monospace, "SFMono-Regular", Menlo, monospace; cursor: pointer; }
+.number-cell:disabled { border-color: transparent; background: var(--panel); color: var(--muted); cursor: not-allowed; }
+.number-cell.is-new { border-color: var(--accent); background: var(--accent-dark); color: var(--accent); }
+.number-cell[aria-pressed="true"] { outline: 2px solid var(--text); outline-offset: 1px; }
+.number-editor p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.4; }
+.number-keys { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+.number-key { min-height: 46px; padding: 0; border: 1px solid var(--border); border-radius: 11px; background: var(--panel-soft); color: var(--text); font: inherit; font-size: 20px; font-weight: 700; touch-action: manipulation; cursor: pointer; }
+.number-undo { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.number-undo .number-key { min-height: 44px; background: none; font-size: 14px; font-weight: 600; }
+.number-key:disabled { opacity: .5; cursor: default; }
+.skins-panel p.is-good { color: var(--accent); }
+.skins-panel p.is-bad { color: #ff8d9b; }
 .skins-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-content: start; gap: 14px 8px; }
 .skin-option { display: grid; align-content: start; gap: 2px; min-width: 0; padding: 0; border: 0; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
 .skin-option > :not(img) { padding: 0 4px; }
@@ -493,11 +513,13 @@ body.skins-open .toast { z-index: 70; }
   .skins-body { display: grid; grid-template: 1fr / minmax(0, 400px) minmax(0, 1fr); gap: 40px; }
   .skins-look, .skins-choice { display: grid; align-content: start; gap: 14px; min-width: 0; }
   .skins-look { position: sticky; top: 24px; align-self: start; }
-  .skins-choice { grid-template-rows: 1fr auto; }
+  .skins-choice { display: flex; flex-direction: column; }
+  .number-editor { max-width: none; }
+  .is-number .skins-panel { margin-top: 4px; }
   #skinsPreview { position: static; margin: 0; padding: 0; background: none; }
   #skinsPreview .bank-card { box-shadow: 0 10px 24px var(--glow); }
   .skins-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px 12px; }
-  .skins-panel { bottom: 24px; margin: 0 0 24px; padding: 16px; border: 1px solid var(--border); border-radius: 16px; box-shadow: 0 -12px 28px var(--bg); }
+  .skins-panel { bottom: 24px; margin: auto 0 24px; padding: 16px; border: 1px solid var(--border); border-radius: 16px; box-shadow: 0 -12px 28px var(--bg); }
 }
 /* a phone on its side: the card scrolls away, or it would cover the list */
 @media (max-height: 560px) and (max-width: 899px) { #skinsPreview { position: static; } }

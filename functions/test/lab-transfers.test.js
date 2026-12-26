@@ -87,7 +87,7 @@ test("labFind: the nickname at once, and whether the card is in the other bank o
   assert.deepEqual(await find("u1-cryp"), { nickname: "Ann", own: true });
   await rejects(find("u1-lab-cryp"), "failed-precondition", /та сама картка/);
   await rejects(find("u2-lab-blue"), "failed-precondition", /Це картка Blue, а ти переказуєш CRYP/);
-  await rejects(call("u1", "labFind", { cardNumber: "3002000000000000", currency: "cryp" }), "invalid-argument", /16 цифр/);
+  await rejects(call("u1", "labFind", { cardNumber: "300200000000000", currency: "cryp" }), "invalid-argument", /16 цифр/);
   await rejects(call("u1", "labFind", { cardNumber: bank.generateLabCardNumber("cryp", () => 1), currency: "cryp" }), "not-found");
 });
 

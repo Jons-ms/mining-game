@@ -106,7 +106,7 @@ test('the game has exactly four currencies and no EURO', () => {
   assert.equal(Bank.currencyById('euro'), null);
 });
 
-test('card numbers have 16 digits, a currency prefix and a valid Luhn check digit', () => {
+test('card numbers have 16 digits and a currency prefix; the last digit may be any', () => {
   Bank.CURRENCIES.forEach((currency) => {
     for (let index = 0; index < 50; index++) {
       const number = require('../functions/lib/bank.js').generateCardNumber(currency.id);
@@ -116,8 +116,8 @@ test('card numbers have 16 digits, a currency prefix and a valid Luhn check digi
     }
   });
   const valid = require('../functions/lib/bank.js').generateCardNumber('uah');
-  const wrongCheck = valid.slice(0, 15) + String((Number(valid[15]) + 1) % 10);
-  assert.equal(Bank.isValidCardNumber(wrongCheck), false);
+  assert.equal(Bank.isValidCardNumber(valid.slice(0, 15) + String((Number(valid[15]) + 1) % 10)), true);
+  assert.equal(Bank.isValidCardNumber(valid.slice(0, 15)), false);
   assert.equal(Bank.isValidCardNumber('abc'), false);
   assert.equal(Bank.formatCardNumber('9001123412341234'), '9001 1234 1234 1234');
 });
@@ -391,4 +391,26 @@ test('mining changes the sums on the cards without drawing the cards again', asy
   assert.ok(texts(uah).includes(Bank.formatBalance('uah', 1234.5)));
   bank.setBalances({ cash: 1234.5, cryp: 10000 });
   assert.notEqual(list.children[1], cryp, 'now the CRYP card can be bought: its button changes');
+});
+
+test('a new card number is on the card at once and the other screens hear of it', async () => {
+  const db = makeDb();
+  const { bank, document } = startBank(db);
+  await flush();
+  await bank.openAccount('uah');
+  const heard = [];
+  bank.subscribe((accounts) => heard.push(accounts.uah && accounts.uah.cardNumber));
+  bank.setCardNumber('uah', '9001777777777777');
+  assert.ok(texts(document.getElementById('bankCards')).includes('9001 7777 7777 7777'));
+  assert.equal(heard.pop(), '9001777777777777');
+  bank.setCardNumber('uah', 'x');
+  bank.setCardNumber('cryp', '9002777777777777');
+  assert.equal(bank._state().accounts.uah.cardNumber, '9001777777777777');
+  assert.equal(bank._state().accounts.cryp, undefined, 'a card that is not open gets no number');
+
+  const card = bank.previewCard('uah', null);
+  bank.setBalances({ cash: 1234 });
+  bank.syncCard(card, 'uah', '9001000000000001');
+  assert.ok(texts(card).includes('9001 0000 0000 0001'), 'the preview shows the number being made');
+  assert.ok(texts(card).includes(Bank.formatBalance('uah', 1234)));
 });
