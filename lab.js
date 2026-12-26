@@ -805,7 +805,7 @@
   }
 
   const PANELS = {
-    cat: (c) => c.cat.menu({ button, text, where: FLOORS[c.ui.floor].slice(4) }),
+    cat: (c) => c.cat.menu({ button, text, where: FLOORS[c.cat.spot()[1]].slice(4) }),
     machine(c) {
       const { lab, ui, wait } = c;
       const id = ui.sel, machine = lab.machines[id], color = THINGS[id][3], isChip = id === "chip", thing = isChip ? "чип" : "деталь";
@@ -1174,7 +1174,7 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
     let book = null; // the open guide
     let made = null; // the card that has just been assembled, shown over everything
     let camera = { x: 0, cabin: null };
-    let drag = null, rider = null, scrub = null, lastView = null, signsTimer = null, moved = false, toastTimer = null, ticker = null, watcher = null, timers = [], skipped = false, leaving = null;
+    let drag = null, rider = null, scrub = null, hold = null, lastView = null, signsTimer = null, moved = false, toastTimer = null, ticker = null, watcher = null, timers = [], skipped = false, leaving = null;
 
     // A card that already stands on a server (put there on another device) is no longer in the storage.
     const context = () => ({ lab, ui, cards: cards && cards.filter((card) => !lab.field[card.id]), wait, now: host.serverNow(), player: host.player(), accounts: host.accounts(), bank, tries: triesOf, studio, auction, exchange, cat });
@@ -1267,8 +1267,9 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
       patch(el.icon, bookIcon(c));
       patch(el.made, made ? madeScreen(made) : (exchange && exchange.bigScreen()) || (auction ? auction.wonScreen() : ""));
       const tools = studio && !ui.sel && ui.floor === 2 && ui.ride === null ? studio.low() : "";
-      patch(el.low, tools + (ui.sel || isWide() || flat() || (studio && studio.arranging()) ? "" : minimap(c))); // a wide screen shows the floor whole; a phone on its side has no room
-      patch(el.alerts, ui.sel ? "" : alerts(c, note));
+      const pet = petBar();
+      patch(el.low, pet || tools + (ui.sel || isWide() || flat() || (studio && studio.arranging()) ? "" : minimap(c))); // a wide screen shows the floor whole; a phone on its side has no room
+      patch(el.alerts, ui.sel ? "" : alerts(c, note && !pet));
       el.panel.hidden = !ui.sel;
       el.panel.classList.toggle("studio", Boolean(ui.sel) && isMenu(ui.sel));
       el.panel.classList.toggle("hall", Boolean(ui.sel) && (isHall(ui.sel) || isFair(ui.sel)));
@@ -1297,19 +1298,78 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
     function openCat() {
       if (cat || !window.CrypLabCat) return;
       cat = window.CrypLabCat.create({
-        place: el.pet, cabin: el.cabin, tops: WORLD.tops, calm, view: sight, hasSofa: () => Boolean(exchange), isNight: () => window.CrypLabExchange.timeOf(host.serverNow()) === "night",
+        place: el.pet, cabin: el.cabin, tops: WORLD.tops, calm, view: sight, changed: () => render(),
+        // The window with the sofa of the design floor is no thing, but it changes places with the machines too.
+        thing: (id) => (id === "d_view" ? studio && [window.CrypLabStudio.middleOf("view", studio.design().order), 2] : THINGS[id] && isThere(id, context()) && (!SERVERS.includes(id) || lab.servers[SERVERS.indexOf(id)]) ? [THINGS[id][1], THINGS[id][2]] : null), hasSofa: () => Boolean(exchange), isNight: () => window.CrypLabExchange.timeOf(host.serverNow()) === "night",
         read: () => { try { return JSON.parse(localStorage.getItem(homeKey())); } catch (error) { return null; } },
         keep: (home) => { try { localStorage.setItem(homeKey(), JSON.stringify(home)); } catch (error) { /* it lives here until the page is closed */ } }
       });
     }
     function pressCat(wish) {
       if (!cat) return;
+      if (cat.offer() !== null) { cat.wish(wish || "stroke"); render(); return; }
       if (ui.sel === "cat") { cat.wish(wish || "stroke"); if (wish && wish !== "stroke") shut(); return; }
       if (ui.sel) { shut(); return; }
       cat.look(); cat.meet();
       const [x, floor] = cat.spot();
       THINGS.cat = ["Котик", x, floor, "#F79B3E"];
       go("cat");
+    }
+
+    // At the bottom of the screen: while it is carried, where it would sit; then the question.
+    const petBar = () => (!cat || ui.sel ? "" : hold && hold.on ? window.CrypLabCat.carryOf(hold.words) : cat.offer() !== null ? window.CrypLabCat.offerOf(cat.offer(), { button, icon }) : "");
+    // A long press lifts it: then it goes with the finger until it is let go. Moved sooner, the finger only moves the building.
+    const HOLD = 330, EDGE = 48;
+    function holdCat(event) {
+      if (!cat || !event.isPrimary || event.button > 0 || (ui.sel && ui.sel !== "cat") || !event.target.closest(".lab-cat")) return;
+      hold = { id: event.pointerId, x: event.clientX, y: event.clientY, fromX: event.clientX, fromY: event.clientY, touch: event.pointerType !== "mouse", on: false, words: "" };
+      hold.timer = setTimeout(() => {
+        if (!hold || !el || !cat.lift()) { hold = null; return; }
+        Object.assign(hold, { on: true, was: performance.now() });
+        drag = null; moved = true;
+        el.view.setPointerCapture(hold.id);
+        el.root.classList.add("carrying");
+        if (navigator.vibrate) navigator.vibrate(15);
+        if (ui.sel) shut(); else render();
+        hold.frame = requestAnimationFrame(carry);
+      }, HOLD);
+    }
+    // One frame: the building may move under the cat (the edge of the screen, the end of the menu), so its place is asked again every time.
+    function carry(now) {
+      if (!hold || !hold.on || !el) return;
+      const { width, height } = size(), box = el.view.getBoundingClientRect(), x = hold.x - box.left, y = hold.y - box.top, step = Math.min(50, now - hold.was);
+      hold.was = now;
+      hold.far = hold.far || Math.hypot(hold.x - hold.fromX, hold.y - hold.fromY) > 24; // it may have been lifted at the very edge
+      if (hold.far) {
+        const right = flat() ? width - SHAFT : width, side = isWide() ? 0 : x < EDGE ? -1 : x > right - EDGE && x < right + 8 ? 1 : 0;
+        if (side) { camera.x += side * step * 0.42; place(false); }
+        const up = y < (flat() ? EDGE : 112) ? -1 : y > height - EDGE * 1.5 ? 1 : 0, floor = Math.max(0, Math.min(5, ui.floor + up));
+        if (!up) hold.next = 0;
+        else if (!hold.next) hold.next = now + 350;
+        else if (now > hold.next && floor !== ui.floor) { hold.next = now + 750; ui = { ...ui, floor }; render(true); }
+      }
+      const world = el.world.getBoundingClientRect(), k = world.width / el.world.offsetWidth;
+      const words = cat.over((hold.x - world.left) / k, (hold.y - world.top) / k + (hold.touch ? -14 : 30)); // over a finger, under an arrow
+      if (words !== hold.words) { hold.words = words; patch(el.low, petBar()); }
+      hold.frame = requestAnimationFrame(carry);
+    }
+    function moveCat(event) {
+      if (!hold || event.pointerId !== hold.id) return false;
+      hold.x = event.clientX; hold.y = event.clientY;
+      if (!hold.on && Math.hypot(hold.x - hold.fromX, hold.y - hold.fromY) > 9) { clearTimeout(hold.timer); hold = null; }
+      return Boolean(hold);
+    }
+    // `let go` over a place, or taken away by the phone (a call, another finger): then it just goes back.
+    function dropCat(event) {
+      if (!hold || (event && event.pointerId !== hold.id)) return false;
+      const { on, timer, frame } = hold;
+      clearTimeout(timer); cancelAnimationFrame(frame);
+      hold = null;
+      if (!on) return false;
+      if (el) el.root.classList.remove("carrying");
+      if (event && event.type === "pointerup") cat.drop(); else { cat.cancel(); if (event) render(); }
+      setTimeout(() => { moved = false; }, 0);
+      return true;
     }
 
     // ---- The design floor ----
@@ -1922,10 +1982,12 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
     // Sideways: the whole building. Up and down: only the cabin of the lift.
     function onDown(event) {
       moved = false;
+      holdCat(event);
       if (ui.sel || !event.isPrimary) return;
       drag = { x: event.clientX, y: event.clientY, from: camera.x, cabin: cabinAt(ui.floor), floor: ui.floor, lift: Boolean(event.target.closest(".lab-shaft")), way: "" };
     }
     function onMove(event) {
+      if (moveCat(event) && hold.on) return;
       if (!drag || !event.isPrimary) return;
       const dx = event.clientX - drag.x, dy = event.clientY - drag.y;
       if (!drag.way) {
@@ -1951,7 +2013,8 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
       place(false);
       if (camera.cabin !== drag.target) rider = requestAnimationFrame(ride);
     }
-    function onUp() {
+    function onUp(event) {
+      if (dropCat(event)) return;
       const done = drag;
       drag = null;
       if (!done || !done.way) return;
@@ -2050,6 +2113,7 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
       el.view.addEventListener("pointermove", onMove);
       el.view.addEventListener("pointerup", onUp);
       el.view.addEventListener("pointercancel", onUp);
+      el.pet.addEventListener("contextmenu", (event) => event.preventDefault()); // a long press of a finger asks for it
       el.low.addEventListener("pointerdown", onScrubDown);
       el.low.addEventListener("pointermove", onScrubMove);
       el.low.addEventListener("pointerup", onScrubUp);
@@ -2133,6 +2197,7 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
       if (book) book.destroy();
       if (city) city.stop();
       if (studio) studio.destroy();
+      dropCat();
       if (cat) cat.stop();
       dropWallets();
       el.root.remove();

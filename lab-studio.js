@@ -48,9 +48,10 @@
   const button = (label, name, arg = "", tone = "", off = false) => `<button type="button" class="${tone}" ${act(name, arg)}${off ? " disabled" : ""}>${label}</button>`;
 
   // Where the machines stand: { room: [name, centre x, floor, colour, box of the button, shade] } for THINGS of lab.js.
+  const middleOf = (id, order = HOME) => LEFT + order.indexOf(id) * STEP + STEP / 2;
   const things = (order = HOME) => Object.fromEntries(order.filter((id) => id !== "view").map((id) => {
     const x = LEFT + order.indexOf(id) * STEP;
-    return ["d_" + id, [ROOMS[id][0], x + STEP / 2, FLOOR, ROOMS[id][1], [x + 1, 640, STEP - 2, 204]]];
+    return ["d_" + id, [ROOMS[id][0], middleOf(id, order), FLOOR, ROOMS[id][1], [x + 1, 640, STEP - 2, 204]]];
   }));
 
   function create(host) {
@@ -792,5 +793,5 @@
     };
   }
 
-  root.CrypLabStudio = { create, things, ROOMS, HOME };
+  root.CrypLabStudio = { create, things, middleOf, ROOMS, HOME };
 })(typeof self !== "undefined" ? self : this);

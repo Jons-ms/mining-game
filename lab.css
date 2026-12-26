@@ -1030,8 +1030,8 @@
 
 /* ---- The cat (lab-cat.js). The picture: docs/lab/mockups/cat/cat.py, cells of 64 x 52 screen px, a row for every pose ---- */
 .lab-pet.off { visibility: hidden; }
-.lab-root .lab-cat { position: absolute; left: 0; top: 0; width: 64px; height: 52px; background: transparent; }
-.lab-cat > i, .lab-cat-bed, .lab-cat-rider, .lab-cat > b, .lab-cat::after, .lab-shaft > button.cat::after { background: url(assets/lab/cat.png) 0 0/256px 468px; image-rendering: pixelated; pointer-events: none; }
+.lab-root .lab-cat { position: absolute; left: 0; top: 0; width: 64px; height: 52px; background: transparent; -webkit-touch-callout: none; }
+.lab-cat > i, .lab-cat-bed, .lab-cat-rider, .lab-cat > b, .lab-cat::after, .lab-shaft > button.cat::after { background: url(assets/lab/cat.png) 0 0/256px auto; image-rendering: pixelated; pointer-events: none; }
 .lab-cat > i { position: absolute; inset: 0; animation: lab-cat .88s steps(4, end) infinite; }
 .lab-cat.right > i { transform: scaleX(-1); }
 @keyframes lab-cat { to { background-position-x: -256px; } }
@@ -1046,6 +1046,26 @@
 @keyframes lab-cat-watch { 0%, 30%, 60% { background-position-x: 0; } 5%, 25%, 35%, 55% { background-position-x: -64px; } 10%, 40% { background-position-x: -128px; } 80% { background-position-x: -192px; } 84% { background-position-x: 0; } }
 .lab-cat.nap > i { background-position-y: -312px; animation-duration: 3s; }
 .lab-cat-bed { position: absolute; width: 64px; height: 52px; background-position-y: -364px; }
+/* In the hand, and the places where it can sit: a paw over a line of light, pink where it will land; on the bare floor only a shadow. */
+.lab-cat.held { z-index: 1; }
+.lab-cat.held > i { background-position-y: -468px; animation-duration: .7s; }
+.lab-root.carrying, .lab-root.carrying .lab-view, .lab-root.carrying button { cursor: grabbing; }
+.lab-root.carrying .lab-plates { opacity: .35; }
+.lab-cat-pad { position: absolute; left: -22px; top: -4px; width: 44px; height: 4px; background: #3FE0FF; box-shadow: 0 0 0 2px rgba(12, 8, 34, .8), 0 0 14px 4px rgba(63, 224, 255, .55); pointer-events: none; }
+.lab-cat-pad::before { content: ""; position: absolute; left: -9px; top: -36px; width: 64px; height: 52px; background: url(assets/lab/cat.png) -192px -416px/256px auto; image-rendering: pixelated; animation: lab-cat-call .8s steps(3, end) infinite alternate; }
+.lab-cat-pad.near { background: #FF4FA8; box-shadow: 0 0 0 2px #0C0822, 0 0 18px 8px rgba(255, 79, 168, .7); }
+.lab-cat-pad.near::before { display: none; }
+.lab-cat-pad.ground { height: 6px; top: -4px; background: rgba(12, 8, 34, .55); box-shadow: none; }
+.lab-cat-pad.ground::before { display: none; }
+/* It was put somewhere: leave it there? */
+.lab-pet-ask { position: absolute; left: 16px; right: 16px; max-width: 448px; margin: 0 auto; bottom: calc(14px + var(--safe-bottom)); display: grid; grid-template-columns: minmax(0, 1fr) auto 44px; align-items: center; gap: 10px; padding: 10px; background: #0C0822; border: 2px solid #F79B3E; box-shadow: 4px 4px 0 #92400E; animation: lab-pet-ask .24s steps(4, end); }
+@keyframes lab-pet-ask { from { transform: translateY(32px); opacity: 0; } }
+.lab-pet-ask.carry { grid-template-columns: minmax(0, 1fr); min-height: 68px; border-color: #3FE0FF; box-shadow: 4px 4px 0 #1689B8; text-align: center; }
+.lab-pet-ask.carry.near { border-color: #FF4FA8; box-shadow: 4px 4px 0 #B8237A; }
+.lab-pet-ask p { color: #C9C0EE; font-size: 18px; line-height: 18px; }
+.lab-pet-ask b { display: block; color: #FFFFFF; font-size: 20px; font-weight: 600; }
+.lab-root .lab-pet-ask .lab-btn { width: auto; }
+.lab-pet-ask > button:not(.lab-btn) { display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; background: #1A1442; box-shadow: inset 0 0 0 2px #F79B3E; }
 /* The signs over it: a heart, a small one, "z". */
 .lab-cat > b { position: absolute; top: -22px; width: 64px; height: 52px; background-position: 0 -416px; opacity: 0; animation: lab-cat-heart 1.5s steps(18, end) backwards; }
 .lab-cat > b.small { background-position-x: -64px; }
@@ -1056,7 +1076,7 @@
 .lab-cat.new::before { content: "Няв!"; position: absolute; left: 2px; top: -20px; padding: 2px 8px 3px; background: #F1EEFF; box-shadow: 3px 3px 0 rgba(12, 8, 34, .7); color: #1A1442; font-size: 18px; font-weight: 600; line-height: 18px; animation: lab-cat-call 1.4s steps(4, end) infinite alternate; }
 @keyframes lab-cat-call { to { transform: translateY(-4px); } }
 .lab-cat-rider { position: absolute; left: -6px; bottom: 7px; width: 64px; height: 52px; background-position: 0 -52px; }
-.lab-shaft > button.cat::after { content: ""; position: absolute; left: 1px; top: 38px; width: 64px; height: 14px; background-position: -192px -431px; }
+.lab-shaft > button.cat::after { content: ""; position: absolute; left: 1px; top: 35px; width: 64px; height: 18px; background-position: -192px -430px; }
 .lab-map i.cat { top: 8px; width: 12px; height: 12px; margin-left: -6px; background: #F79B3E; clip-path: polygon(0 0, 4px 0, 4px 4px, 8px 4px, 8px 0, 12px 0, 12px 12px, 0 12px); }
 
 .lab-panel .up, .lab-lot small.up { color: #7BEFA6; font-style: normal; }
