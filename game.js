@@ -778,16 +778,7 @@
     if (els.bitcExchangePrice) els.bitcExchangePrice.textContent = bitcMarketReady ? money(bitcMarketState.price) : "—";
     if (els.bitcExchangeBalance) els.bitcExchangeBalance.textContent = number(state.bitc, 4) + " Bitc";
     renderBitcMarketCount();
-    if ($("infoBitc")) $("infoBitc").textContent = number(state.bitc, 4) + " Bitc";
-    if ($("infoBitcPrice")) $("infoBitcPrice").textContent = bitcMarketReady ? money(bitcMarketState.price) : "—";
-    $("infoCash").textContent = money(state.cash);
-    $("infoCryp").textContent = number(state.cryp) + " CRYP";
-    $("infoRate").textContent = number(totalRate()) + " CRYP/с";
     $("infoInventory").textContent = String(state.inventory.length);
-    $("infoPrice").textContent = marketReady ? money(marketState.price) : "—";
-    $("infoBlue").textContent = number(state.blue, 4) + " Blue";
-    $("infoBlueRate").textContent = number(totalRate("blue")) + " Blue/с";
-    $("infoBluePrice").textContent = blueMarketReady ? money(blueMarketState.price) : "—";
     if (els.exchangePrice) els.exchangePrice.textContent = marketReady ? money(marketState.price) : "—";
     if (els.exchangeBalance) els.exchangeBalance.textContent = number(state.cryp) + " CRYP";
     if (els.blueExchangePrice) els.blueExchangePrice.textContent = blueMarketReady ? money(blueMarketState.price) : "—";
