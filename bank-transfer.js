@@ -6,8 +6,8 @@
    * cards. Computer: "Переказ коштів", then choose a card.
    * Paying a money request (bank-request.js) uses the same confirmation and countdown: payRequest() asks the server for
    * the quote of that request; the amount, the currency and the card come from the request on the server.
-   * The laboratory's vault (Сховище, lab.js) is another bank: its cards (3001-3004) are typed or saved here like any other;
-   * the player's own ones are only typed: they are not among the contacts (owner's decision).
+   * The laboratory's vault (Сховище, lab.js) is another bank: its cards (3001-3004) are typed or saved here like any other,
+   * the player's own ones too. They are never offered by themselves: the player saves them (owner's decision).
    */
   const doc = root.document;
   const bank = root.CrypBank;
@@ -26,7 +26,7 @@
   let pending = null; // { id, currency, amount, deadline }
   let timer = null;
   let busy = false;
-  let contacts = []; // saved recipients from the server: { cardNumber, currency, nickname, lab }
+  let contacts = []; // saved recipients from the server: { cardNumber, currency, nickname, lab, own }
   let selectedContact = null; // the contact the swipe row is on; its card number fills the form
   let menu = null; // null | "add": the "new contact" menu is open
 
@@ -80,7 +80,7 @@
     if (selected || pending) $("transferChoose").hidden = true;
     $("contactAdd").hidden = menu !== "add";
     const alreadySaved = contactsOf().some((contact) => draft && contact.cardNumber === draft.cardNumber);
-    $("transferAddContact").hidden = !draft || Boolean(draft.requestId) || draft.own || alreadySaved || contactsOf().length >= CONTACT_LIMIT;
+    $("transferAddContact").hidden = !draft || Boolean(draft.requestId) || alreadySaved || contactsOf().length >= CONTACT_LIMIT;
   }
 
   function open(currency) {
@@ -370,7 +370,7 @@
     try {
       const quoted = await call({ action: "quote", ...input });
       if (mine !== session || input.currency !== selected) return;
-      draft = { ...input, fee: quoted.fee, opId: opId(), nickname: quoted.nickname, own: quoted.own === true };
+      draft = { ...input, fee: quoted.fee, opId: opId(), nickname: quoted.nickname };
       renderDraft(quoted);
       say("");
     } catch (error) {
