@@ -15,6 +15,7 @@
 | `functions/lib/lab-design.js` | поверх «Дизайн»: ціни шаблонів і перевірка всього, що надсилає браузер. Без Firebase |
 | `functions/lib/lab-coins.js` | власні монети й Ринок: партії, резерви, торгівля. Без Firebase |
 | `lab-exchange.js` | поверх «Ринок монет» у браузері: зала, меню, підказка Фонду (`sharesFor`) |
+| `lab-cat.js` | котик. Сервер про нього не знає: де він живе, пам'ятає браузер (`crypLabCat:{uid}` у localStorage) |
 | `lab-studio.js`, `lab-paint.js` | поверх «Дизайн» у браузері: меню і малювання. Список шаблонів звіряє `tests/lab-design.test.js` |
 | `lab-numbers.js` | копія чисел для браузера; тест звіряє її з `lab-rules.js` (як `electricity.js` і `tests/electricity.test.js`) |
 | `tests/lab-*.test.js` | клієнтські тести |

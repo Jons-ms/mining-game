@@ -56,9 +56,10 @@
   const isHall = (id) => id.startsWith("a_");
   // The places of the market of coins join THINGS as "m_rates" ... when the server sends `lab.coins` (lab-exchange.js).
   const isFair = (id) => id.startsWith("m_");
+  // The cat (lab-cat.js) joins THINGS as "cat" while its menu is open: it is pressed itself and has no plate.
   const isMenu = (id) => isStudio(id) || isHall(id) || isFair(id); // their menus are tall
   // What is there: without the studios their floor is dark, with them it has no "скоро".
-  const isThere = (id, { studio, auction, exchange }) => (isStudio(id) ? Boolean(studio) : isHall(id) ? Boolean(auction) : isFair(id) ? Boolean(exchange) : !(id === "soon2" && studio) && !(id === "soon1" && auction) && !(id === "soon0" && exchange));
+  const isThere = (id, { studio, auction, exchange }) => (id === "cat" ? false : isStudio(id) ? Boolean(studio) : isHall(id) ? Boolean(auction) : isFair(id) ? Boolean(exchange) : !(id === "soon2" && studio) && !(id === "soon1" && auction) && !(id === "soon0" && exchange));
   const SOON_ROOMS = [80, 450, 850, 1230]; // the sign "скоро" stands in every room of the dark floors
   const SERVERS = ["s1", "s2", "s3"];
   // Native pixels of building.png. Each layer is a strip: the base picture and 3 frames.
@@ -314,7 +315,8 @@
       const tag = tagOf(id, c);
       return `<i class="${tag && ["busy", "done"].includes(tag[1]) && !SERVERS.includes(id) ? tag[1] : ""}" style="left:${(THINGS[id][1] / WORLD.width * 100).toFixed(2)}%"></i>`;
     }).join("");
-    return `<div class="lab-map" aria-hidden="true">${dots}<i class="lift" style="left:${((WORLD.lift + 36) / WORLD.width * 100).toFixed(2)}%"></i><b></b></div>`;
+    const pet = c.cat && c.cat.isSeen() && c.cat.spot()[1] === c.ui.floor ? `<i class="cat" style="left:${(c.cat.spot()[0] / WORLD.width * 100).toFixed(2)}%"></i>` : "";
+    return `<div class="lab-map" aria-hidden="true">${dots}${pet}<i class="lift" style="left:${((WORLD.lift + 36) / WORLD.width * 100).toFixed(2)}%"></i><b></b></div>`;
   }
 
   // Over the building: the debt under the title, the cards that have stopped at the bottom (said once, on the entry).
@@ -803,6 +805,7 @@
   }
 
   const PANELS = {
+    cat: (c) => c.cat.menu({ button, text, where: FLOORS[c.ui.floor].slice(4) }),
     machine(c) {
       const { lab, ui, wait } = c;
       const id = ui.sel, machine = lab.machines[id], color = THINGS[id][3], isChip = id === "chip", thing = isChip ? "чип" : "деталь";
@@ -1159,6 +1162,7 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
     let night = null; // the scene outside; null inside the laboratory
     let hurry = null; // ends the look at the building on the entry (the player touched the screen)
     let studio = null; // the design floor (lab-studio.js); null while the server does not send it
+    let cat = null; // the pet (lab-cat.js), from the moment the player is inside
     let auction = null; // the auction hall (lab-auction.js); null while the server does not send it
     let exchange = null; // the market of coins (lab-exchange.js); null while the server does not send it
     let asking = false, askedAt = 0, answers = 0, wonAsked = false; // the looks at the auction; the answers of the server so far
@@ -1173,7 +1177,7 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
     let drag = null, rider = null, scrub = null, lastView = null, signsTimer = null, moved = false, toastTimer = null, ticker = null, watcher = null, timers = [], skipped = false, leaving = null;
 
     // A card that already stands on a server (put there on another device) is no longer in the storage.
-    const context = () => ({ lab, ui, cards: cards && cards.filter((card) => !lab.field[card.id]), wait, now: host.serverNow(), player: host.player(), accounts: host.accounts(), bank, tries: triesOf, studio, auction, exchange });
+    const context = () => ({ lab, ui, cards: cards && cards.filter((card) => !lab.field[card.id]), wait, now: host.serverNow(), player: host.player(), accounts: host.accounts(), bank, tries: triesOf, studio, auction, exchange, cat });
     // What is open. Between two panels only the filter, the sliders, the parts on the table and the card of the vault are kept.
     const freshUi = ({ filter = "all", sliders = {}, table = {}, currency = "uah" } = {}) => ({ floor: 4, ride: null, sel: null, tab: "", step: null, result: null, pick: null, slot: null, view: null, hand: null, bill: null, paid: null, bindQ: null, bindTo: null, currency, to: "", who: null, sent: null, logOf: "all", amount: "", typed: false, all: false, tried: null, filter, sliders, table });
 
@@ -1246,6 +1250,7 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
       const c = context();
       patch(el.art, art(c));
       patch(el.studio, studio ? studio.world() : "");
+      el.pet.classList.toggle("off", Boolean(studio && studio.arranging()));
       patch(el.hall, auction ? auction.world() : "");
       patch(el.fair, exchange ? exchange.world() : "");
       patch(el.plates, plates(c));
@@ -1255,6 +1260,7 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
         if (floor === 2) node.classList.toggle("dim", !studio);
         if (floor === 1) node.classList.toggle("dim", !auction);
         if (floor === 0) node.classList.toggle("dim", !exchange);
+        node.classList.toggle("cat", Boolean(cat) && cat.isSeen() && cat.spot()[1] === floor);
         node.setAttribute("aria-pressed", String(ui.floor === floor));
       });
       el.cabinButton.setAttribute("aria-label", `Ліфт, зараз: ${FLOORS[ui.floor]}. Тягни вгору або вниз`);
@@ -1274,9 +1280,36 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
         if (opened && !calm()) el.panel.animate([{ transform: flat() ? "translateX(100%)" : "translateY(100%)" }, { transform: "none" }], { duration: 320, easing: "cubic-bezier(.3,.7,.2,1)" });
       }
       place(animated);
+      if (cat) cat.update();
       // A thing won while the player was away: its window needs the card.
       if (auction && !cards && !wait && !wonAsked && auction.isWon()) { wonAsked = true; readCards().then(() => { if (!cards && wonAsked) wonAsked = "failed"; }); }
       if (studio && ui.floor === 2 && ui.ride === null && !cards && !wait && !looked && studio.missing()) { looked = true; readCards(); }
+    }
+
+    // ---- The cat ----
+    // What the player looks at: the floor and the part of it on the screen, in pixels of the building.
+    function sight() {
+      const { width, height } = size(), { k, wide, flat: level } = frameOf(width, height, cabinAt(ui.floor)), open = Boolean(ui.sel) && ui.sel !== "cat", thing = open ? THINGS[ui.sel][1] : null;
+      const [from, to] = wide ? [0, WORLD.lift] : [camera.x, camera.x + (level ? width - SHAFT : width) / k];
+      return { floor: ui.floor, riding: ui.ride !== null, open, mine: ui.sel === "cat", from: thing === null ? from : thing - 160, to: Math.min(WORLD.lift, thing === null ? to : thing + 160) };
+    }
+    const homeKey = () => "crypLabCat:" + host.uid;
+    function openCat() {
+      if (cat || !window.CrypLabCat) return;
+      cat = window.CrypLabCat.create({
+        place: el.pet, cabin: el.cabin, tops: WORLD.tops, calm, view: sight, hasSofa: () => Boolean(exchange), isNight: () => window.CrypLabExchange.timeOf(host.serverNow()) === "night",
+        read: () => { try { return JSON.parse(localStorage.getItem(homeKey())); } catch (error) { return null; } },
+        keep: (home) => { try { localStorage.setItem(homeKey(), JSON.stringify(home)); } catch (error) { /* it lives here until the page is closed */ } }
+      });
+    }
+    function pressCat(wish) {
+      if (!cat) return;
+      if (ui.sel === "cat") { cat.wish(wish || "stroke"); if (wish && wish !== "stroke") shut(); return; }
+      if (ui.sel) { shut(); return; }
+      cat.look(); cat.meet();
+      const [x, floor] = cat.spot();
+      THINGS.cat = ["Котик", x, floor, "#F79B3E"];
+      go("cat");
     }
 
     // ---- The design floor ----
@@ -1435,7 +1468,7 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
         // The menu of the design is tall, so its machine is not enlarged and stands in what is left above the menu.
         const menu = isMenu(ui.sel), above = height - el.panel.offsetHeight;
         const [, x, floor] = THINGS[ui.sel], k = (menu ? (wide ? 1.15 : 1) : wide ? 1.35 : level ? 1.25 : 1.55) * fit;
-        const y = WORLD.tops[floor] + (floor === 5 ? 150 : menu ? 116 : 140);
+        const y = WORLD.tops[floor] + (ui.sel === "cat" ? cat.spot()[2] : floor === 5 ? 150 : menu ? 116 : 140);
         // A phone on its side: the panel stands at the right, the thing is shown in the middle of what is left.
         const middle = level ? (width - el.panel.offsetWidth) / 2 : width / 2;
         let tx = middle - (x ?? camera.x + width / 2 / fit) * k, ty = (level ? height / 2 : menu ? Math.max(154, (above + (wide ? 0 : 64)) / 2) : wide ? height * 0.3 : 238) - y * k;
@@ -1680,6 +1713,7 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
       studio: (arg) => studio.act(arg),
       auction: (arg) => auction.act(arg),
       exchange: (arg) => exchange.act(arg),
+      cat: pressCat,
       shop: () => leave(host.toShop),
       open: (id) => { if (ui.sel) shut(); else go(id); },
       shut,
@@ -1993,7 +2027,7 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
       node.setAttribute("role", "dialog");
       node.setAttribute("aria-modal", "true");
       node.setAttribute("aria-label", "Лабораторія");
-      node.innerHTML = `<div class="lab-col"><div class="lab-night" hidden></div><div class="lab away" hidden><div class="lab-view"><div class="lab-world"><div class="lab-art"></div><div class="lab-fair-place"></div><div class="lab-hall-place"></div><div class="lab-studio-place"></div><div class="lab-plates"></div>`
+      node.innerHTML = `<div class="lab-col"><div class="lab-night" hidden></div><div class="lab away" hidden><div class="lab-view"><div class="lab-world"><div class="lab-art"></div><div class="lab-fair-place"></div><div class="lab-hall-place"></div><div class="lab-studio-place"></div><div class="lab-plates"></div><div class="lab-pet"></div>`
         + `<nav class="lab-shaft" aria-label="Ліфт"><img src="${ART}lift-shaft.png" alt="" draggable="false">${FLOORS.map((name, floor) => `<button type="button" class="${floor < 3 ? "dim" : ""}" data-do="floor" data-arg="${floor}" aria-label="Викликати ліфт: ${name.slice(4)}" style="top:${WORLD.tops[floor]}px"><span>${name[0]}</span></button>`).join("")}`
         + `<div class="lab-cabin"><i></i><button type="button"><img src="${ART}lift-cabin.png" alt="" draggable="false"></button></div></nav></div>`
         + `<div class="lab-signs">${FLOORS.map((name, floor) => `<span style="top:${WORLD.tops[floor] - 20}px">${name}</span>`).join("")}</div></div>`
@@ -2002,7 +2036,7 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
       const find = (selector) => node.querySelector(selector);
       el = {
         root: node, col: find(".lab-col"), night: find(".lab-night"), lab: find(".lab"), view: find(".lab-view"), world: find(".lab-world"), art: find(".lab-art"), studio: find(".lab-studio-place"), hall: find(".lab-hall-place"), fair: find(".lab-fair-place"),
-        plates: find(".lab-plates"), shaft: find(".lab-shaft"), head: find(".lab-roofbar"), safeLeft: find(".lab-safe.left"), safeRight: find(".lab-safe.right"), floors: [...node.querySelectorAll(".lab-shaft > button")], cabin: find(".lab-cabin"), cabinButton: find(".lab-cabin button"),
+        plates: find(".lab-plates"), pet: find(".lab-pet"), shaft: find(".lab-shaft"), head: find(".lab-roofbar"), safeLeft: find(".lab-safe.left"), safeRight: find(".lab-safe.right"), floors: [...node.querySelectorAll(".lab-shaft > button")], cabin: find(".lab-cabin"), cabinButton: find(".lab-cabin button"),
         signs: find(".lab-signs"), icon: find(".lab-icon-place"), alerts: find(".lab-alerts"), low: find(".lab-low"), panel: find(".lab-panel"), made: find(".lab-made-place"), book: find(".lab-book-place"), toast: find(".lab-toast"), veil: find(".lab-veil")
       };
       node.addEventListener("click", onClick);
@@ -2099,10 +2133,11 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
       if (book) book.destroy();
       if (city) city.stop();
       if (studio) studio.destroy();
+      if (cat) cat.stop();
       dropWallets();
       el.root.remove();
       asking = false; coinsAskedAt = 0; shownCoins = null;
-      el = studio = auction = exchange = painted = host = lab = cards = ui = night = city = bank = swipe = null;
+      el = studio = auction = exchange = cat = painted = host = lab = cards = ui = night = city = bank = swipe = null;
     }
 
     // The button and the phone's own "back" do the same: the browser history has one entry for the laboratory.
@@ -2149,7 +2184,7 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
       image.onload = image.onerror = resolve;
       image.src = fileOf(name);
     })));
-    const buildingPictures = () => Promise.all([pictures(["building", "building-f1", "building-f2", "building-f3"], partOf), pictures(["lift-shaft", "lift-cabin", "sprites", "card-fans"]), pictures(["server-1", "server-2", "server-3"], partOf)]);
+    const buildingPictures = () => Promise.all([pictures(["building", "building-f1", "building-f2", "building-f3"], partOf), pictures(["lift-shaft", "lift-cabin", "sprites", "card-fans", "cat"]), pictures(["server-1", "server-2", "server-3"], partOf)]);
 
     // The usual visit: the lit building at night, then the flight into the lift. The server is asked meanwhile.
     async function enter() {
@@ -2248,6 +2283,7 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
     function inside() {
       night = null;
       el.lab.classList.remove("away");
+      openCat();
       render(false);
     }
 

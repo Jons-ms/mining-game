@@ -1028,6 +1028,37 @@
 .lab-hall > .pulse { position: absolute; left: 1264px; top: 0; width: 176px; height: 176px; opacity: 0; background: radial-gradient(closest-side, transparent 55%, rgba(255, 246, 226, .95) 62%, transparent 74%); animation: lab-pulse 1.1s ease-out; }
 @keyframes lab-pulse { from { opacity: 1; transform: scale(.55); } to { opacity: 0; transform: scale(1.25); } }
 
+/* ---- The cat (lab-cat.js). The picture: docs/lab/mockups/cat/cat.py, cells of 64 x 52 screen px, a row for every pose ---- */
+.lab-pet.off { visibility: hidden; }
+.lab-root .lab-cat { position: absolute; left: 0; top: 0; width: 64px; height: 52px; background: transparent; }
+.lab-cat > i, .lab-cat-bed, .lab-cat-rider, .lab-cat > b, .lab-cat::after, .lab-shaft > button.cat::after { background: url(assets/lab/cat.png) 0 0/256px 468px; image-rendering: pixelated; pointer-events: none; }
+.lab-cat > i { position: absolute; inset: 0; animation: lab-cat .88s steps(4, end) infinite; }
+.lab-cat.right > i { transform: scaleX(-1); }
+@keyframes lab-cat { to { background-position-x: -256px; } }
+.lab-cat.walk > i { animation-duration: .56s; }
+.lab-cat.walk.fast > i { animation-duration: .3s; }
+.lab-cat.sit > i { background-position-y: -52px; animation: lab-cat-sit 4.4s steps(1, end) infinite; }
+@keyframes lab-cat-sit { 0%, 48%, 62%, 74%, 96% { background-position-x: 0; } 40%, 56%, 66% { background-position-x: -64px; } 44%, 58%, 70% { background-position-x: -128px; } 92% { background-position-x: -192px; } }
+.lab-cat.wash > i { background-position-y: -104px; animation-duration: 1.2s; }
+.lab-cat.sleep > i { background-position-y: -156px; animation-duration: 3s; }
+.lab-cat.glad > i { background-position-y: -208px; animation-duration: .9s; }
+.lab-cat.watch > i { background-position-y: -260px; animation: lab-cat-watch 6s steps(1, end) infinite; }
+@keyframes lab-cat-watch { 0%, 30%, 60% { background-position-x: 0; } 5%, 25%, 35%, 55% { background-position-x: -64px; } 10%, 40% { background-position-x: -128px; } 80% { background-position-x: -192px; } 84% { background-position-x: 0; } }
+.lab-cat.nap > i { background-position-y: -312px; animation-duration: 3s; }
+.lab-cat-bed { position: absolute; width: 64px; height: 52px; background-position-y: -364px; }
+/* The signs over it: a heart, a small one, "z". */
+.lab-cat > b { position: absolute; top: -22px; width: 64px; height: 52px; background-position: 0 -416px; opacity: 0; animation: lab-cat-heart 1.5s steps(18, end) backwards; }
+.lab-cat > b.small { background-position-x: -64px; }
+@keyframes lab-cat-heart { from { opacity: 1; transform: none; } 70% { opacity: 1; } to { opacity: 0; transform: translateY(-36px); } }
+.lab-cat.sleep::after, .lab-cat.nap::after { content: ""; position: absolute; left: -14px; top: -14px; width: 64px; height: 52px; background-position: -128px -416px; opacity: 0; animation: lab-cat-z 3s steps(14, end) infinite; }
+@keyframes lab-cat-z { from { opacity: 0; transform: translate(6px, 12px); } 25%, 70% { opacity: 1; } to { opacity: 0; transform: translate(-6px, -14px); } }
+/* The first time it calls the player itself. */
+.lab-cat.new::before { content: "Няв!"; position: absolute; left: 2px; top: -20px; padding: 2px 8px 3px; background: #F1EEFF; box-shadow: 3px 3px 0 rgba(12, 8, 34, .7); color: #1A1442; font-size: 18px; font-weight: 600; line-height: 18px; animation: lab-cat-call 1.4s steps(4, end) infinite alternate; }
+@keyframes lab-cat-call { to { transform: translateY(-4px); } }
+.lab-cat-rider { position: absolute; left: -6px; bottom: 7px; width: 64px; height: 52px; background-position: 0 -52px; }
+.lab-shaft > button.cat::after { content: ""; position: absolute; left: 1px; top: 38px; width: 64px; height: 14px; background-position: -192px -431px; }
+.lab-map i.cat { top: 8px; width: 12px; height: 12px; margin-left: -6px; background: #F79B3E; clip-path: polygon(0 0, 4px 0, 4px 4px, 8px 4px, 8px 0, 12px 0, 12px 12px, 0 12px); }
+
 .lab-panel .up, .lab-lot small.up { color: #7BEFA6; font-style: normal; }
 .lab-panel .lost { color: #FF9CAB; font-style: normal; }
 .lab-panel img.coin { width: 48px; height: 48px; image-rendering: pixelated; }
