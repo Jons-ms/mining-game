@@ -344,30 +344,19 @@ test('a debt for electricity shows a red "!" on the "Банк" button until it i
   assert.equal(badge.textContent, '');
 });
 
-test('skins: the look and the brush come with the save; without them the card is as before', async () => {
+test('skins: the look comes with the save; without it the card is as before', async () => {
   const db = makeDb();
   const { bank, document } = startBank(db);
   await flush();
   await bank.openAccount('uah');
   const list = document.getElementById('bankCards');
-  const brushes = () => {
-    const found = [];
-    walk(list, (node) => { if (node.className === 'bank-card-brush') found.push(node); });
-    return found;
-  };
   bank.setBalances({ cash: 490 });
   assert.equal(list.children[0].className, 'bank-card bank-card-uah');
-  bank.setBalances({ cash: 490, skins: {} });
-  assert.equal(brushes().length, 0, 'nobody opens the screen yet');
-
-  const opened = [];
-  bank.onStyle((currency) => opened.push(currency));
   bank.setBalances({ cash: 490, skins: { uah: 'fox', cryp: 'kyiv' } });
   assert.equal(list.children[0].className, 'bank-card bank-card-skin skin-fox bank-card-uah');
-  assert.equal(brushes().length, 1, 'only the open card has a brush');
-  assert.equal(brushes()[0].attributes['aria-label'], 'Оформлення картки UAH');
-  brushes()[0].listeners.click();
-  assert.deepEqual(opened, ['uah']);
+  const buttons = [];
+  walk(list.children[0], (node) => { if (node.tagName === 'BUTTON' || node.tag === 'button') buttons.push(node); });
+  assert.equal(buttons.length, 0, 'an open card carries no buttons');
 
   assert.equal(bank.previewCard('uah', 'web').className, 'bank-card bank-card-skin skin-web bank-card-uah');
   assert.equal(bank.previewCard('uah', null).className, 'bank-card bank-card-uah');

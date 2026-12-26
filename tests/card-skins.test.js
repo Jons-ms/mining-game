@@ -55,10 +55,11 @@ test('the page has every element of the screen, and the script is loaded before 
   const html = read('index.html');
   const ids = [...new Set([...read('card-skins.js').matchAll(/\$\("([A-Za-z]+)"\)/g)].map((match) => match[1]))];
   assert.ok(ids.length > 8);
-  for (const id of ids.concat('skinsClose', 'skinsBanner', 'skinsBannerLine')) assert.ok(html.includes(`id="${id}"`), id);
+  for (const id of ids.concat('skinsClose', 'skinsBanner', 'skinsBannerLine', 'settingsSkinsButton')) assert.ok(html.includes(`id="${id}"`), id);
   assert.ok(html.indexOf('<script src="card-number.js?v=') > 0);
   assert.ok(html.indexOf('<script src="card-skins.js?v=') > 0);
   assert.ok(html.indexOf('<script src="card-skins.js?v=') < html.indexOf('<script src="game.js'));
   assert.match(html, /id="skinsTabs"[^>]* hidden/, 'the number waits for a server that sells it');
   assert.match(html, /id="skinsBanner" hidden/, 'the banner waits for a server that knows skins');
+  assert.match(html, /id="settingsSkinsButton" hidden/, 'and so does the item in the bank settings');
 });

@@ -465,9 +465,6 @@ footer { color: #69758b; font-size: 10px; margin-top: 22px; justify-content: fle
 .bank-card-skin.skin-banknote { --scrim: linear-gradient(90deg, rgba(186, 232, 130, .88), rgba(186, 232, 130, .66) 50%, rgba(186, 232, 130, 0) 80%); color: #0b2e12; text-shadow: none; }
 .bank-card-skin.skin-banknote .bank-card-code { background: #0b2e12; color: var(--badge); }
 
-.bank-card-brush { position: absolute; right: 12px; bottom: 12px; width: 44px; height: 44px; padding: 0; border: 1px solid rgba(255, 255, 255, .35); border-radius: 50%; background: #0d1018 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2380f0bd' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 4c-5 2-9 6-11 10l2 2c4-2 8-6 10-11z'/%3E%3Cpath d='M8 15c-2.500 0-4 1.600-4 5 3.400 0 6-1.200 6-3.300'/%3E%3C/svg%3E") center / 22px no-repeat; box-shadow: 0 4px 14px rgba(0, 0, 0, .4); cursor: pointer; }
-
-.bank-card-brush::before { content: ""; position: absolute; inset: -4px; border-radius: 50%; }
 body.skins-open { overflow: hidden; }
 body.skins-open .toast { z-index: 70; }
 .skins-screen { position: fixed; inset: 0; z-index: 60; overflow-y: auto; background: var(--bg); }
@@ -562,10 +559,9 @@ body.skins-open .toast { z-index: 70; }
   .bank-cards > .bank-card { flex: 0 0 86%; width: auto; max-width: 340px; scroll-snap-align: center; scroll-snap-stop: always; }
   .bank-card-number { font-size: 15px; }
 }
-/* narrow phone: the number stays on one line and clear of the brush */
+/* narrow phone: the number stays on one line */
 @media (max-width: 380px) {
   .bank-card-number { font-size: min(14px, 3.9vw); letter-spacing: .06em; white-space: nowrap; }
-  .bank-card-brush { right: 8px; bottom: 8px; width: 36px; height: 36px; background-size: 19px; }
 }
 @media (max-width: 340px) { .bank-cards > .bank-card { padding-block: 10px; } }
 
@@ -654,7 +650,7 @@ body.skins-open .toast { z-index: 70; }
 .icon-button { display: grid; place-items: center; flex: none; width: 40px; height: 40px; padding: 0; border-radius: 50%; border: 1px solid rgba(255, 255, 255, .15); background: var(--panel-soft); color: var(--text); font: inherit; font-size: 22px; font-weight: 700; cursor: pointer; }
 .icon-button svg { width: 20px; height: 20px; }
 #page-bank .section-heading { align-items: center; } /* the title stays level with the round settings button on phones too */
-.icon-button[hidden], .contact-menu[hidden], #bankSettings[hidden], #transferContacts[hidden], #settingsContactsPanel[hidden] { display: none; }
+.icon-button[hidden], .contact-menu[hidden], #bankSettings[hidden], .settings-item[hidden], #transferContacts[hidden], #settingsContactsPanel[hidden] { display: none; }
 .contact-row { display: flex; gap: 12px; min-width: 0; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; padding: 6px calc(50% - 33px) 4px; }
 .contact-row::-webkit-scrollbar { display: none; }
 .contact { flex: none; display: grid; justify-items: center; gap: 6px; width: 66px; padding: 0; border: 0; background: none; color: var(--text); font: inherit; font-size: 12px; cursor: pointer; scroll-snap-align: center; }

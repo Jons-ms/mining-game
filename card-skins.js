@@ -7,8 +7,8 @@
   "use strict";
 
   /*
-   * Skins of the CRYP BANK cards: the screen "Оформлення картки". The brush on a card in the bank and the banner in the shop
-   * both lead here. A skin changes only the look; it is bought once and stands on one card at a time. The second tab of the
+   * Skins of the CRYP BANK cards: the screen "Оформлення картки". «Оформлення карток» in the bank settings and the banner in
+   * the shop both lead here. A skin changes only the look; it is bought once and stands on one card at a time. The second tab of the
    * screen, «Номер», is in card-number.js.
    *
    * The server decides everything (functions/lib/card-skins.js, actions buyCardSkin and setCardSkin); this list only shows
