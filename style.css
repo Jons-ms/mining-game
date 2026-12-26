@@ -426,6 +426,91 @@ footer { color: #69758b; font-size: 10px; margin-top: 22px; justify-content: fle
 .bank-card-number { font-family: ui-monospace, "SFMono-Regular", Menlo, monospace; font-size: 16px; letter-spacing: .14em; }
 .bank-card-name { font-size: 12px; opacity: .9; }
 
+/* Skins of the bank cards (card-skins.js): a picture under the text, darker on the left, where the sums are */
+.bank-card-skin {
+  --tone: 4, 6, 12; text-shadow: 0 1px 6px rgba(0, 0, 0, .55);
+  --scrim: linear-gradient(90deg, rgba(var(--tone), .56), rgba(var(--tone), .24) 52%, rgba(var(--tone), 0) 84%);
+  /* the small picture is there at once, the full one covers it when it has loaded */
+  background: var(--scrim), var(--skin, none) center / cover no-repeat, var(--skin-small, none) center / cover no-repeat, #10131c;
+}
+.bank-card-skin::before { content: none; }
+.bank-card-skin .bank-card-code { border-color: transparent; text-shadow: none; background: var(--badge); color: var(--badge-ink); }
+.bank-card-skin.bank-card-uah { --badge: #ffd21f; --badge-ink: #0a2a66; }
+.bank-card-skin.bank-card-cryp { --badge: #80f0bd; --badge-ink: #04261a; }
+.bank-card-skin.bank-card-blue { --badge: #2bc4ff; --badge-ink: #04203a; }
+.bank-card-skin.bank-card-bitc { --badge: #f39a2c; --badge-ink: #2a1604; }
+.bank-card.skin-banknote { --skin: url("assets/skins/banknote.webp"); --skin-small: url("assets/skins/banknote-s.webp"); --glow: rgba(140, 205, 95, .35); }
+.bank-card.skin-dawn { --skin: url("assets/skins/dawn.webp"); --skin-small: url("assets/skins/dawn-s.webp"); --tone: 34, 14, 48; --glow: rgba(215, 95, 160, .38); }
+.bank-card.skin-liberty { --skin: url("assets/skins/liberty.webp"); --skin-small: url("assets/skins/liberty-s.webp"); --tone: 52, 18, 58; --glow: rgba(245, 140, 90, .35); }
+.bank-card.skin-zone { --skin: url("assets/skins/zone.webp"); --skin-small: url("assets/skins/zone-s.webp"); --tone: 1, 30, 38; --glow: rgba(0, 170, 180, .36); }
+.bank-card.skin-gasmask { --skin: url("assets/skins/gasmask.webp"); --skin-small: url("assets/skins/gasmask-s.webp"); --tone: 14, 8, 8; --glow: rgba(240, 110, 40, .32); }
+.bank-card.skin-team { --skin: url("assets/skins/team.webp"); --skin-small: url("assets/skins/team-s.webp"); --tone: 26, 10, 26; --glow: rgba(240, 120, 40, .35); }
+.bank-card.skin-flight { --skin: url("assets/skins/flight.webp"); --skin-small: url("assets/skins/flight-s.webp"); --tone: 6, 26, 50; --glow: rgba(110, 180, 200, .32); }
+.bank-card.skin-web { --skin: url("assets/skins/web.webp"); --skin-small: url("assets/skins/web-s.webp"); --tone: 6, 6, 18; --glow: rgba(225, 40, 60, .38); }
+.bank-card.skin-storm { --skin: url("assets/skins/storm.webp"); --skin-small: url("assets/skins/storm-s.webp"); --tone: 34, 8, 10; --glow: rgba(250, 110, 40, .4); }
+.bank-card.skin-kyiv { --skin: url("assets/skins/kyiv.webp"); --skin-small: url("assets/skins/kyiv-s.webp"); --tone: 10, 14, 44; --glow: rgba(240, 150, 110, .32); }
+.bank-card.skin-maidan { --skin: url("assets/skins/maidan.webp"); --skin-small: url("assets/skins/maidan-s.webp"); --tone: 4, 36, 58; --glow: rgba(40, 160, 180, .34); }
+.bank-card.skin-voxel { --skin: url("assets/skins/voxel.webp"); --skin-small: url("assets/skins/voxel-s.webp"); --tone: 16, 8, 44; --glow: rgba(170, 60, 200, .38); }
+.bank-card.skin-carpathians { --skin: url("assets/skins/carpathians.webp"); --skin-small: url("assets/skins/carpathians-s.webp"); --tone: 34, 24, 50; --glow: rgba(230, 170, 140, .3); }
+.bank-card.skin-fox { --skin: url("assets/skins/fox.webp"); --skin-small: url("assets/skins/fox-s.webp"); --tone: 8, 22, 50; --glow: rgba(250, 130, 40, .34); }
+.bank-card-skin.skin-banknote { --scrim: linear-gradient(90deg, rgba(186, 232, 130, .88), rgba(186, 232, 130, .66) 50%, rgba(186, 232, 130, 0) 80%); color: #0b2e12; text-shadow: none; }
+.bank-card-skin.skin-banknote .bank-card-code { background: #0b2e12; color: var(--badge); }
+
+.bank-card-brush { position: absolute; right: 12px; bottom: 12px; width: 44px; height: 44px; padding: 0; border: 1px solid rgba(255, 255, 255, .35); border-radius: 50%; background: #0d1018 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2380f0bd' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 4c-5 2-9 6-11 10l2 2c4-2 8-6 10-11z'/%3E%3Cpath d='M8 15c-2.500 0-4 1.600-4 5 3.400 0 6-1.200 6-3.300'/%3E%3C/svg%3E") center / 22px no-repeat; box-shadow: 0 4px 14px rgba(0, 0, 0, .4); cursor: pointer; }
+
+.bank-card-brush::before { content: ""; position: absolute; inset: -4px; border-radius: 50%; }
+body.skins-open { overflow: hidden; }
+body.skins-open .toast { z-index: 70; }
+.skins-screen { position: fixed; inset: 0; z-index: 60; overflow-y: auto; background: var(--bg); }
+.skins-screen[hidden], .skins-screen [hidden], .skins-banner[hidden] { display: none; }
+.skins-inner { width: min(480px, 100%); min-height: 100%; margin: 0 auto; padding: 14px 16px 0; display: grid; grid-template-rows: auto 1fr; gap: 14px; }
+.skins-cash { display: grid; margin: 0; text-align: right; white-space: nowrap; }
+.skins-cash small { color: var(--muted); font-size: 12px; }
+.skins-inner .electricity-head h2 { font-size: 19px; }
+.skins-body { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+/* phone: the card stays in sight above the list of skins, the button under it */
+.skins-look, .skins-choice { display: contents; }
+#skinsPreview { position: sticky; top: 0; z-index: 1; margin: -10px -16px 0; padding: 10px 16px 12px; background: linear-gradient(var(--bg) 88%, transparent); }
+.skins-look .deposit-chip { min-height: 44px; }
+#skinsPreview .bank-card { max-width: 400px; margin: 0 auto; box-shadow: 0 4px 14px var(--glow); }
+.skins-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-content: start; gap: 14px 8px; }
+.skin-option { display: grid; align-content: start; gap: 2px; min-width: 0; padding: 0; border: 0; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.skin-option > :not(img) { padding: 0 4px; }
+.skin-option strong { margin-top: 3px; font-size: 14px; line-height: 1.25; }
+.skin-option span { color: var(--muted); font-size: 13px; }
+.skin-option span.is-mine { color: var(--accent); }
+.skin-picture { display: block; width: 100%; height: auto; padding: 3px; border: 2px solid transparent; border-radius: 13px; }
+.skin-option[aria-pressed="true"] .skin-picture { border-color: var(--accent); }
+/* the button stays in sight while the list of skins is scrolled */
+.skins-panel { position: sticky; bottom: 0; z-index: 1; margin-top: auto; display: grid; gap: 10px; margin-inline: -16px; padding: 14px 16px calc(16px + env(safe-area-inset-bottom)); border-top: 1px solid var(--border); background: var(--panel); }
+.skins-panel-top { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.skins-panel-top strong { font-size: 17px; }
+.skins-panel-top span, .skins-panel p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.4; }
+.skins-panel-top span { text-align: right; }
+.skins-panel button { min-height: 48px; }
+@media (min-width: 900px) {
+  .skins-inner { width: min(1040px, 100%); padding: 24px 24px 0; gap: 20px; }
+  .skins-body { display: grid; grid-template: 1fr / minmax(0, 400px) minmax(0, 1fr); gap: 40px; }
+  .skins-look, .skins-choice { display: grid; align-content: start; gap: 14px; min-width: 0; }
+  .skins-look { position: sticky; top: 24px; align-self: start; }
+  .skins-choice { grid-template-rows: 1fr auto; }
+  #skinsPreview { position: static; margin: 0; padding: 0; background: none; }
+  #skinsPreview .bank-card { box-shadow: 0 10px 24px var(--glow); }
+  .skins-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px 12px; }
+  .skins-panel { bottom: 24px; margin: 0 0 24px; padding: 16px; border: 1px solid var(--border); border-radius: 16px; box-shadow: 0 -12px 28px var(--bg); }
+}
+/* a phone on its side: the card scrolls away, or it would cover the list */
+@media (max-height: 560px) and (max-width: 899px) { #skinsPreview { position: static; } }
+.skins-banner { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; width: 100%; margin: 12px 0 14px; padding: 0 14px 14px; overflow: hidden; border: 1px solid #3a4660; border-radius: 16px; background: var(--bg); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.skins-fan { position: relative; flex: 0 0 100%; height: 158px; }
+.skins-fan img { position: absolute; left: 50%; top: 24px; width: 172px; height: auto; border-radius: 10px; box-shadow: 0 10px 24px rgba(0, 0, 0, .55); }
+.skins-fan img:nth-child(1) { transform: translateX(-90%) rotate(-10deg); }
+.skins-fan img:nth-child(2) { transform: translateX(-50%) translateY(-10px); }
+.skins-fan img:nth-child(3) { transform: translateX(-10%) rotate(10deg); }
+.skins-banner-text { flex: 1; display: grid; gap: 2px; }
+.skins-banner-text strong { font-size: 16px; line-height: 1.25; }
+.skins-banner-text span { color: var(--muted); font-size: 13px; }
+
 /* not opened yet: a frosted outline card tinted in the currency colour */
 .bank-card-empty { color: var(--text); text-shadow: none; background: linear-gradient(135deg, color-mix(in srgb, var(--c2) 18%, transparent), color-mix(in srgb, var(--c3) 10%, transparent)), var(--panel-soft); border: 1px dashed color-mix(in srgb, var(--c2) 70%, #fff 0%); box-shadow: none; }
 .bank-card-empty::before { opacity: .22; }
@@ -446,6 +531,12 @@ footer { color: #69758b; font-size: 10px; margin-top: 22px; justify-content: fle
   .bank-cards > .bank-card { flex: 0 0 86%; width: auto; max-width: 340px; scroll-snap-align: center; scroll-snap-stop: always; }
   .bank-card-number { font-size: 15px; }
 }
+/* narrow phone: the number stays on one line and clear of the brush */
+@media (max-width: 380px) {
+  .bank-card-number { font-size: min(14px, 3.9vw); letter-spacing: .06em; white-space: nowrap; }
+  .bank-card-brush { right: 8px; bottom: 8px; width: 36px; height: 36px; background-size: 19px; }
+}
+@media (max-width: 340px) { .bank-cards > .bank-card { padding-block: 10px; } }
 
 /* CRYP BANK transfers */
 .bank-actions { display: none; }

@@ -343,3 +343,52 @@ test('a debt for electricity shows a red "!" on the "Банк" button until it i
   assert.equal(badge.hidden, true);
   assert.equal(badge.textContent, '');
 });
+
+test('skins: the look and the brush come with the save; without them the card is as before', async () => {
+  const db = makeDb();
+  const { bank, document } = startBank(db);
+  await flush();
+  await bank.openAccount('uah');
+  const list = document.getElementById('bankCards');
+  const brushes = () => {
+    const found = [];
+    walk(list, (node) => { if (node.className === 'bank-card-brush') found.push(node); });
+    return found;
+  };
+  bank.setBalances({ cash: 490 });
+  assert.equal(list.children[0].className, 'bank-card bank-card-uah');
+  bank.setBalances({ cash: 490, skins: {} });
+  assert.equal(brushes().length, 0, 'nobody opens the screen yet');
+
+  const opened = [];
+  bank.onStyle((currency) => opened.push(currency));
+  bank.setBalances({ cash: 490, skins: { uah: 'fox', cryp: 'kyiv' } });
+  assert.equal(list.children[0].className, 'bank-card bank-card-skin skin-fox bank-card-uah');
+  assert.equal(brushes().length, 1, 'only the open card has a brush');
+  assert.equal(brushes()[0].attributes['aria-label'], 'Оформлення картки UAH');
+  brushes()[0].listeners.click();
+  assert.deepEqual(opened, ['uah']);
+
+  assert.equal(bank.previewCard('uah', 'web').className, 'bank-card bank-card-skin skin-web bank-card-uah');
+  assert.equal(bank.previewCard('uah', null).className, 'bank-card bank-card-uah');
+  assert.equal(bank.previewCard('cryp', 'web'), null, 'no account, no card');
+
+  bank.setBalances({ cash: 490, skins: { uah: 'x" onload' } });
+  assert.equal(list.children[0].className, 'bank-card bank-card-uah', 'only a plain id becomes a class');
+});
+
+test('mining changes the sums on the cards without drawing the cards again', async () => {
+  const db = makeDb();
+  const { bank, document } = startBank(db);
+  bank.setBalances({ cash: 490, cryp: 9998 });
+  await flush();
+  await bank.openAccount('uah');
+  const list = document.getElementById('bankCards');
+  const [uah, cryp] = list.children;
+  bank.setBalances({ cash: 1234.5, cryp: 9999 });
+  assert.equal(list.children[0], uah, 'the same card: a press on its button is not lost');
+  assert.equal(list.children[1], cryp);
+  assert.ok(texts(uah).includes(Bank.formatBalance('uah', 1234.5)));
+  bank.setBalances({ cash: 1234.5, cryp: 10000 });
+  assert.notEqual(list.children[1], cryp, 'now the CRYP card can be bought: its button changes');
+});

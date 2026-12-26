@@ -300,6 +300,43 @@
     else renderElectricity(); // put the checkbox back
   }
 
+  // Skins of the bank cards (card-skins.js). The save has `cardSkins` only when the server knows skins: until then neither the
+  // brush in the bank nor the banner in the shop is shown.
+  const cardSkins = window.CrypCardSkins || null;
+  const skinsScreen = cardSkins ? cardSkins.createScreen(document, {
+    view: () => ({ cash: state.cash, skins: state.cardSkins || null, cards: Object.keys(cardSkins.CARDS).filter((id) => bankAccounts[id]) }),
+    preview: (currency, skin) => window.CrypBank.previewCard(currency, skin),
+    sync: (card, currency) => { window.CrypBank.amountOf(card).textContent = window.CrypBank.balanceText(currency); },
+    buy: (skin, currency) => serverAction("buyCardSkin", { skin, currency }),
+    put: (skin, currency) => serverAction("setCardSkin", { skin, currency })
+  }) : null;
+  let skinsOpener = null; // where the player came from: the keyboard goes back there
+
+  function openSkins(currency) {
+    if (!skinsScreen) return;
+    skinsOpener = document.activeElement;
+    skinsScreen.show(currency);
+  }
+
+  function closeSkins() {
+    const { currency } = skinsScreen._state();
+    skinsScreen.close();
+    // The card in the bank may have been drawn anew with its skin: then its brush is another button.
+    const back = skinsOpener && skinsOpener.isConnected ? skinsOpener : document.querySelector(`#bankCards [data-currency="${currency}"] .bank-card-brush`);
+    if (back) back.focus();
+  }
+
+  // The banner in the shop opens the first card without a skin.
+  function openSkinsFromShop() {
+    const open = Object.keys(cardSkins.CARDS).filter((id) => bankAccounts[id]);
+    if (!open.length) {
+      showPage("bank");
+      showToast("Спершу відкрий картку в Банку.");
+      return;
+    }
+    openSkins(open.find((id) => !state.cardSkins.on[id]) || open[0]);
+  }
+
   function newState() {
     return {
       playerName: "Гравець 1",
@@ -767,8 +804,13 @@
     if (window.CrypBank) {
       window.CrypBank.setBalances({
         cash: state.cash, cryp: state.cryp, blue: state.blue, bitc: state.bitc, hasExtraField: state.hasExtraField,
-        bitcUnlocked: bitcUnlocked(), bitcAvailable: bitcMarketReady
+        bitcUnlocked: bitcUnlocked(), bitcAvailable: bitcMarketReady,
+        skins: skinsScreen && state.cardSkins ? state.cardSkins.on : null
       });
+    }
+    if (skinsScreen) {
+      skinsScreen.render();
+      $("skinsBanner").hidden = !state.cardSkins;
     }
     // Bitc is shown only when the server offers it.
     document.querySelectorAll(".bitc-only").forEach((node) => { node.hidden = !bitcMarketReady; });
@@ -1837,7 +1879,14 @@
       if (electricitySheet.step) setElectricitySheet({ step: null });
       else toggleElectricity(false);
     }
+    if (event.key === "Escape" && skinsScreen && skinsScreen.isOpen()) closeSkins();
   });
+  if (skinsScreen) {
+    window.CrypBank.onStyle(openSkins);
+    $("skinsClose").addEventListener("click", closeSkins);
+    $("skinsBanner").addEventListener("click", openSkinsFromShop);
+    $("skinsBannerLine").textContent = cardSkins.offerLine();
+  }
 
   $("electricityPayButton").addEventListener("click", openElectricityPay);
   $("electricityTopUpButton").addEventListener("click", openElectricityTopUp);
@@ -2222,6 +2271,7 @@
       resetBitcMarket();
       if (marketChart) marketChart.stop();
       stopPodiumSync();
+      if (skinsScreen) skinsScreen.close();
       if (window.CrypBank) window.CrypBank.stop();
       if (window.CrypTransfers) window.CrypTransfers.stop();
       if (window.CrypDeposits) window.CrypDeposits.stop();

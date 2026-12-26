@@ -6,6 +6,7 @@
  */
 
 const bitcMarket = require("./bitc-market.js");
+const cardSkins = require("./card-skins.js");
 
 const SLOT_COUNT = 16;
 const FIELD_PRICE = 5000;
@@ -108,6 +109,7 @@ function newState(now = 0) {
     lastMiningAt: now,
     recentOps: [],
     electricity: newElectricity(now),
+    cardSkins: cardSkins.normalize(null), // skins of the bank cards (lib/card-skins.js)
     hasLab: false, // owns a laboratory (labs/{uid}, lib/lab-engine.js)
     seenAt: now // server time when the player was last in the game; moved only by lib/lab-service.js, enter()
   };
@@ -197,6 +199,7 @@ function normalizeState(saved, now = 0) {
     lastMiningAt: Number.isFinite(Number(source.lastMiningAt)) ? Number(source.lastMiningAt) : now,
     recentOps: Array.isArray(source.recentOps) ? source.recentOps.map(String).slice(-MAX_RECENT_OPS) : [],
     electricity: normalizeElectricity(source.electricity, now),
+    cardSkins: cardSkins.normalize(source.cardSkins),
     hasLab: source.hasLab === true,
     seenAt: finiteNonNegative(source.seenAt)
   };
@@ -572,6 +575,25 @@ const ACTIONS = {
   setAutoPay(state, payload) {
     if (typeof payload.on !== "boolean") throw new GameError("invalid-argument", "Невірне значення автосписання.");
     state.electricity.autoPay = payload.on;
+  },
+  // A skin of a bank card: bought once and put on the chosen card at once. Whether that card is open is not checked: a skin
+  // changes only the look, and a card opened later simply gets it.
+  buyCardSkin(state, payload) {
+    const skin = cardSkins.skinById(payload.skin);
+    if (!skin) throw new GameError("invalid-argument", "Невідомий скін.");
+    if (!cardSkins.isCard(payload.currency)) throw new GameError("invalid-argument", "Невідома картка.");
+    if (state.cardSkins.owned.includes(skin.id)) throw new GameError("failed-precondition", "Цей скін уже твій.");
+    if (state.cash < skin.price) throw new GameError("failed-precondition", "Недостатньо гривень для цього скіна.");
+    state.cash = roundCash(state.cash - skin.price);
+    state.cardSkins = cardSkins.put({ owned: state.cardSkins.owned.concat(skin.id), on: state.cardSkins.on }, payload.currency, skin.id);
+  },
+  // Moves an owned skin to a card, or takes the skin off the card (`skin: null`). Free.
+  setCardSkin(state, payload) {
+    if (!cardSkins.isCard(payload.currency)) throw new GameError("invalid-argument", "Невідома картка.");
+    if (payload.skin !== null && !state.cardSkins.owned.includes(payload.skin)) {
+      throw new GameError("failed-precondition", "Спершу придбай цей скін.");
+    }
+    state.cardSkins = cardSkins.put(state.cardSkins, payload.currency, payload.skin);
   },
   setPlayerName(state, payload) {
     const name = String(payload.name ?? "").trim().slice(0, 20);

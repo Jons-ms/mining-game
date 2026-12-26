@@ -1201,3 +1201,22 @@ test("Bitc: the market clock writes the chart points every 5 minutes, without to
   assert.equal(db.read("market/bitc").historyAt, KYIV_NOON + 300_000, "not again within 5 minutes");
   assert.ok(db.writeCount.value >= writes);
 });
+
+// ---- skins of the bank cards ----
+test("a card skin is bought and moved through the real gameAction, stays after other actions, and the browser gets it", async () => {
+  const { db, exports: fns } = setup();
+  await fns.initPlayer(as("u1", { name: "Ann" }));
+  db.put("players/u1", { ...db.read("players/u1"), cash: 60500 });
+  const send = (type, payload) => fns.gameAction(as("u1", { type, payload, opId: opId() }));
+  const bought = await send("buyCardSkin", { skin: "fox", currency: "uah" });
+  assert.equal(bought.state.cash, 500);
+  assert.deepEqual(bought.state.cardSkins, { owned: ["fox"], on: { uah: "fox" } });
+  await rejects(send("buyCardSkin", { skin: "web", currency: "uah" }), "failed-precondition");
+  await send("setCardSkin", { skin: null, currency: "uah" });
+  assert.deepEqual(db.read("players/u1").cardSkins, { owned: ["fox"], on: {} }, "nothing of the old place is left in the save");
+  await send("setCardSkin", { skin: "fox", currency: "cryp" });
+  const later = await send("buyGpu", { gpuId: "starter" });
+  assert.deepEqual(later.state.cardSkins, { owned: ["fox"], on: { cryp: "fox" } });
+  await fns.heartbeat(as("u1", { client: 2 }));
+  assert.deepEqual(db.read("players/u1").cardSkins, { owned: ["fox"], on: { cryp: "fox" } });
+});

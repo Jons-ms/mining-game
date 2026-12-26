@@ -23,7 +23,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="CRYP">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
-  <link rel="stylesheet" href="style.css?v=20261226-3">
+  <link rel="stylesheet" href="style.css?v=20261226-4">
   <script>
     // Diagnostics for login issues, including browser-native form validation.
     window.addEventListener("error", function (event) {
@@ -66,12 +66,13 @@
   <script src="bitc-chart.js?v=20261216-1" defer></script>
   <script src="electricity.js?v=20261212-5" defer></script>
   <script src="lab-numbers.js?v=20261226-2" defer></script>
-  <script src="bank.js?v=20261215-2" defer></script>
+  <script src="bank.js?v=20261226-1" defer></script>
+  <script src="card-skins.js?v=20261226-1" defer></script>
   <script src="bank-transfer.js?v=20261226-2" defer></script>
   <script src="bank-deposit.js?v=20261226-1" defer></script>
   <script src="bank-request.js?v=20261215-1" defer></script>
   <script src="login-lights.js?v=20261226-1" defer></script>
-  <script src="game.js?v=20261226-4" defer></script>
+  <script src="game.js?v=20261226-5" defer></script>
 </head>
 <body>
 
@@ -278,6 +279,11 @@
     <section class="page-section" id="page-shop" hidden>
       <section class="panel">
         <div class="section-heading"><h2>Магазин</h2></div>
+        <button type="button" class="skins-banner" id="skinsBanner" hidden>
+          <span class="skins-fan" aria-hidden="true"><img src="assets/skins/liberty-s.webp" alt="" width="360" height="227" loading="lazy"><img src="assets/skins/voxel-s.webp" alt="" width="360" height="227" loading="lazy"><img src="assets/skins/maidan-s.webp" alt="" width="360" height="227" loading="lazy"></span>
+          <span class="skins-banner-text"><strong>Скіни для банківської картки</strong><span id="skinsBannerLine"></span></span>
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
+        </button>
         <div class="shop-list" id="shopList"></div>
       </section>
     </section>
@@ -546,6 +552,30 @@
     </section>
     <footer><span id="saveStatus">Збереження на цьому пристрої</span></footer>
   </main>
+
+  <div class="skins-screen" id="skinsScreen" role="dialog" aria-modal="true" aria-labelledby="skinsTitle" hidden>
+    <div class="skins-inner">
+      <header class="electricity-head">
+        <button type="button" class="electricity-back" id="skinsClose" aria-label="Назад"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></button>
+        <h2 id="skinsTitle">Оформлення картки</h2>
+        <p class="skins-cash"><small>Гроші</small><strong id="skinsCash"></strong></p>
+      </header>
+      <div class="skins-body">
+        <div class="skins-look">
+          <div class="deposit-currencies" id="skinsCards" role="group" aria-label="Картка"></div>
+          <div id="skinsPreview"></div>
+        </div>
+        <div class="skins-choice">
+          <div class="skins-grid" id="skinsGrid" role="group" aria-label="Скіни"></div>
+          <div class="skins-panel">
+            <div class="skins-panel-top"><strong id="skinsName"></strong><span id="skinsWhere"></span></div>
+            <button type="button" class="primary-button" id="skinsAct"></button>
+            <p id="skinsNote" role="status" aria-live="polite"></p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
 
   <div class="electricity-screen" id="electricityScreen" role="dialog" aria-modal="true" aria-labelledby="electricityTitle" hidden>
     <div class="electricity-inner">
