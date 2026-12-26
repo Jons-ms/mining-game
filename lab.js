@@ -630,7 +630,7 @@
 
   /*
    * The history of one card, or of all of them (currency null): the transfers, then the totals of a day, the newest day
-   * first. [{ day, currency, icon, tone, title, note, sum }]
+   * first. [{ day, currency, icon, tone, title, note, sum, comment }]
    */
   function historyOf({ lab, bank, now }, vault, currency) {
     const today = kyivDay.format(new Date(now)), rows = [];
@@ -639,7 +639,7 @@
       rows.push({
         day: kyivDay.format(new Date(item.at)), at: item.at, currency: item.currency, icon: item.outgoing ? "out" : "into", tone: item.outgoing ? "bad" : "get",
         title: item.own ? (item.outgoing ? "Собі" : "Від себе") : `${item.outgoing ? "Кому" : "Від"}: ${plain(item.nickname)}`,
-        note: `${clock(item.at)} · ${item.outgoing ? { lab: "у Сховище", bank: "у звичайний Банк" }[other] : { lab: "зі Сховища", bank: "зі звичайного Банку" }[other]}`, sum: item.outgoing ? -item.amount : item.amount
+        note: `${clock(item.at)} · ${item.outgoing ? { lab: "у Сховище", bank: "у звичайний Банк" }[other] : { lab: "зі Сховища", bank: "зі звичайного Банку" }[other]}`, sum: item.outgoing ? -item.amount : item.amount, comment: item.comment ? plain(item.comment) : ""
       });
     });
     const days = { ...(lab.days || {}), [today]: todayOf(lab, vault, now) };
@@ -655,7 +655,7 @@
   }
   // A transfer is shown to the last digit, the total of a day like a balance.
   const sumOf = ({ currency, sum, at }) => (sum < 0 ? "−" : "+") + (currency === "uah" ? uah(Math.abs(sum)) : `${at ? num(Math.abs(sum), 6) : coins(Math.abs(sum))} ${WALLETS[currency][0]}`);
-  const opRow = (item, before = "") => `<div class="lab-op ${item.tone}"><i>${icon(item.icon)}</i><span><b>${item.title}</b><small>${before}${item.note}</small></span><strong>${sumOf(item)}</strong></div>`;
+  const opRow = (item, before = "") => `<div class="lab-op ${item.tone}"><i>${icon(item.icon)}</i><span><b>${item.title}</b><small>${before}${item.note}</small>${item.comment ? `<em>«${item.comment}»</em>` : ""}</span><strong>${sumOf(item)}</strong></div>`;
 
   const noRows = (bank) => none(!bank ? "Завантажую історію…" : bank.items ? "Операцій ще немає." : "Історію не завантажено. Відкрий Сховище ще раз.");
 
@@ -727,6 +727,7 @@
       `<div aria-live="polite">${whoBox(c)}</div>`,
       own ? "" : text(`Щоб переказати собі, відкрий картку ${name} у Банку.${CARD_PRICES[currency] ? ` Вона коштує ${num(CARD_PRICES[currency])} ${name}.` : ""}`),
       amountField("Сума, " + name, ui.all ? num(have, digitsIn(currency)) : ui.amount),
+      `<div class="lab-amount one words"><span>Коментар (необов’язково)</span><input type="text" autocomplete="off" data-comment="1" maxlength="${N.COMMENT_MAX}" placeholder="Його побачить отримувач" aria-label="Коментар до переказу" value="${plain(ui.comment || "")}"></div>`,
       row("Комісія", state.debt > 0 ? `${num(N.DEBT_FEE_RATE * 100)} %${good ? " · " + moneyOf(currency, fee) : ""}` : "немає", state.debt > 0 ? "bad" : ""), row("Отримає", moneyOf(currency, receive), "get"),
       button(amount > have ? "На картці стільки немає" : good ? "Переказати " + moneyOf(currency, amount) : "Переказати", "sendMoney", { off: !known || !good, wait })) };
   }
@@ -1412,11 +1413,11 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
       set({ who: answer });
     }
 
-    const NO_FORM = { to: "", who: null, amount: "", all: false };
+    const NO_FORM = { to: "", who: null, amount: "", all: false, comment: "" };
     async function sendMoney() {
       const { currency, to, who } = ui, { amount, good, fee } = sendingOf(context(), live(lab, host.serverNow()));
       if (!good || !who) return;
-      const answer = await askBank("labCreate", { currency, cardNumber: to, amount, fee, all: ui.all });
+      const answer = await askBank("labCreate", { currency, cardNumber: to, amount, fee, all: ui.all, comment: ui.comment });
       // The answer may have been lost while the money has already left: the history knows.
       if (!answer) { reloadHistory(); return; }
       const sent = { id: answer.id, currency, amount: answer.amount, receive: answer.receive, nickname: who.nickname, lab: who.lab, own: who.own, executeAt: answer.executeAt };
@@ -1712,6 +1713,7 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
         findOwner();
         return;
       }
+      if (event.target.dataset.comment) { set({ comment: event.target.value }); return; }
       if (event.target.dataset.amount) { set({ amount: event.target.value, typed: true, all: false }); return; }
       const { slide } = event.target.dataset;
       if (slide === undefined) return;

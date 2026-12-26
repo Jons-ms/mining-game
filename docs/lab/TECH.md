@@ -180,7 +180,7 @@ Card = { id, chip, parts: [q mem, cool, power, board, firm], limitMs, workedMs, 
 | Дія | Дані | Відповідь |
 |---|---|---|
 | `labFind` | `{ cardNumber, currency }` | `{ nickname, lab?, own? }`: чия картка, чи вона у Сховищі, чи вона своя. Не більше 20 пошуків за хвилину разом зі звичайними |
-| `labCreate` | `{ currency, amount, cardNumber, fee, all?, opId }` | `{ id, status: "pending" або "done", executeAt, amount, receive, lab, state? }`. Комісію рахує й браузер; не збіглась — `aborted`. `all: true` — суму визначає сервер, бо монети далі майняться |
+| `labCreate` | `{ currency, amount, cardNumber, fee, all?, comment?, opId }` | `{ id, status: "pending" або "done", executeAt, amount, receive, lab, state? }`. Комісію рахує й браузер; не збіглась — `aborted`. `all: true` — суму визначає сервер, бо монети далі майняться |
 | `labHistory` | | `{ items, pending }` |
 | `complete` / `cancel` | `{ id }` | спільні з Банком |
 

@@ -4,6 +4,7 @@
    * CRYP BANK transfers (browser). The server (bankTransfer) checks and moves everything; this file only shows the form,
    * the recipient's nickname, the 10 s countdown and the history. Phone: swipe to a card, then "Переказати" under the
    * cards. Computer: "Переказ коштів", then choose a card.
+   * A transfer may carry a comment (up to 40 characters): both sides see it in the history.
    * Paying a money request (bank-request.js) uses the same confirmation and countdown: payRequest() asks the server for
    * the quote of that request; the amount, the currency and the card come from the request on the server.
    * The laboratory's vault (Сховище, lab.js) is another bank: its cards (3001-3004) are typed or saved here like any other,
@@ -347,6 +348,9 @@
     note.textContent = notes.join(" ");
     $("transferRecipient").textContent = quoted.nickname + (quoted.lab ? " · Сховище" : "");
     $("transferSum").textContent = money(quoted.amount) + label;
+    // As the server will keep it: without extra spaces.
+    $("transferConfirmComment").textContent = quoted.comment || "";
+    $("transferConfirmComment").hidden = $("transferConfirmCommentLabel").hidden = !quoted.comment;
     const update = () => {
       draft.feeFromCard = box.checked;
       $("transferFee").textContent = money(quoted.fee) + label + (box.checked ? " (з картки, спишеться " + money(Math.round((quoted.amount + quoted.fee) * 1e6) / 1e6) + label + ")" : "");
@@ -362,7 +366,8 @@
     const input = {
       currency: selected,
       cardNumber: $("transferCard").value.replace(/\s+/g, ""),
-      amount: Number($("transferAmount").value.replace(/\s+/g, "").replace(",", "."))
+      amount: Number($("transferAmount").value.replace(/\s+/g, "").replace(",", ".")),
+      comment: $("transferComment").value.trim()
     };
     busy = true;
     say("Перевіряємо…");
@@ -501,6 +506,12 @@
       const when = doc.createElement("small");
       when.textContent = new Date(item.at).toLocaleString("uk-UA", { dateStyle: "short", timeStyle: "short" }) + (item.lab && !item.own ? (item.outgoing ? " · у Сховище" : " · зі Сховища") : "");
       who.append(when);
+      if (item.comment) {
+        const comment = doc.createElement("span");
+        comment.className = "transfer-comment";
+        comment.textContent = "«" + item.comment + "»";
+        who.append(comment);
+      }
       const sum = doc.createElement("strong");
       sum.className = item.outgoing ? "transfer-out" : "transfer-in";
       sum.textContent = (item.outgoing ? "−" : "+") + money(item.amount) + " " + LABELS[item.currency];

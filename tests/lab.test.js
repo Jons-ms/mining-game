@@ -352,6 +352,16 @@ test('a transfer: no fee, 25 % during a debt; what cannot be sent', () => {
   assert.doesNotMatch(send('', { bank: { ...saved, contacts: [mine, ...Array.from({ length: 5 }, (_, i) => ({ nickname: 'P' + i, currency: 'uah', cardNumber: String(i) }))] } }), /data-do="keep"/, 'but it takes one of the six places');
 });
 
+test('the comment of a transfer: a field of the form and a line of the history, never a part of the page', () => {
+  const form = vaultOf({ step: 'send', comment: 'за "обід" <img src=x>' });
+  assert.match(form, /data-comment="1" maxlength="40"[^>]* value="за &#34;обід&#34; &#60;img src=x&#62;"/);
+  assert.match(vaultOf({ step: 'send' }), /data-comment="1"[^>]* value=""/);
+  const item = { currency: 'uah', amount: 5, at: NOW - H, nickname: 'Kira_27', outgoing: true };
+  const log = (items) => vaultOf({ step: 'log' }, { bank: { items, contacts: [], pending: null } });
+  assert.match(log([{ ...item, comment: 'за <b>обід</b>' }]), /<em>«за &#60;b&#62;обід&#60;\/b&#62;»<\/em>/);
+  assert.doesNotMatch(log([item]), /<em>/);
+});
+
 test('the 10 seconds of a transfer, and what is shown after it', () => {
   const pending = { id: 't', currency: 'cryp', amount: 1000, receive: 1000, executeAt: NOW + 6500, nickname: 'Kira_27', lab: true };
   const wait = (left) => vaultOf({ step: 'wait' }, { bank: { items: [], contacts: [], pending: { ...pending, executeAt: NOW + left } } });

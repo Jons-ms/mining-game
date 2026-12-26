@@ -454,6 +454,7 @@
 .lab-amount.one > * { grid-column: 1; }
 .lab-root .lab-amount.one input { letter-spacing: 1.5px; }
 .lab-root .lab-amount.one input::placeholder { color: #8F84C8; }
+.lab-root .lab-amount.words input { letter-spacing: 0; }
 .lab-switch i { position: relative; width: 38px; height: 20px; background: #3D2F86; }
 .lab-switch i::after { content: ""; position: absolute; left: 3px; top: 3px; width: 14px; height: 14px; background: #C9C0EE; }
 [aria-checked="true"] .lab-switch i { background: #14604E; }
@@ -500,6 +501,7 @@
 .lab-op b, .lab-op small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lab-op b { font-size: 20px; font-weight: 600; line-height: 21px; }
 .lab-op small { color: #C9C0EE; font-size: 18px; line-height: 19px; }
+.lab-op em { display: block; color: #FFFFFF; font-size: 18px; font-style: normal; line-height: 19px; overflow-wrap: anywhere; }
 .lab-op strong { color: var(--t); font-size: 21px; font-weight: 600; white-space: nowrap; }
 .lab-from { display: flex; align-items: center; gap: 12px; padding: 8px; background: #17113A; }
 .lab-from i, .lab-sent i { flex: none; image-rendering: pixelated; }

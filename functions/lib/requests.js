@@ -7,11 +7,11 @@
 const crypto = require("node:crypto");
 const engine = require("./engine.js");
 const transfers = require("./transfers.js");
+const { COMMENT_MAX, cleanComment } = transfers; // the same comment as in a transfer
 
 const TTL_MS = 24 * 60 * 60 * 1000; // a request lives 24 h, then the asker is told it expired
 const MAX_PER_TARGET = 3; // active requests from one player to one player
 const MAX_ACTIVE = 6; // active requests of one player in all
-const COMMENT_MAX = 40;
 const MAX_BLOCKS = 50; // blocked players per player
 const MAX_UAH_AMOUNT = 1e9; // crypto amounts are capped by the daily transfer limit instead
 
@@ -28,12 +28,6 @@ const nameKey = (name) => "n_" + encodeURIComponent(String(name).trim().toLowerC
 const hash = (text) => crypto.createHash("sha256").update(text).digest("hex");
 const requestId = (uid, opId) => "rq" + hash(uid + "|" + opId).slice(0, 30);
 const blockKey = (owner, blocked) => "b" + hash(owner + "|" + blocked).slice(0, 20);
-
-function cleanComment(value) {
-  const text = String(value == null ? "" : value).replace(/[\u0000-\u001f\u007f\u200b-\u200f\u2028-\u202e\u2066-\u2069]/g, " ").replace(/\s+/g, " ").trim();
-  if (Array.from(text).length > COMMENT_MAX) fail("invalid-argument", "Коментар — до " + COMMENT_MAX + " символів.");
-  return text;
-}
 
 function checkAmount(currency, value) {
   const rule = transfers.ruleOf(currency);
