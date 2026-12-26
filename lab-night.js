@@ -84,14 +84,16 @@
   }
 
   // Paints the city on `canvas` (W x H) until stop(). `src`: the still picture; `still`: one frame without movement.
+  // cover(paint): from now on `paint(context, LEFT)` puts the building over every frame (the flight into the lift, lab.js).
   function start(canvas, src, still) {
     const out = canvas.getContext("2d"), over = document.createElement("canvas"), picture = new Image();
     over.width = W;
     over.height = GROUND;
     const layer = over.getContext("2d"), born = performance.now();
-    let timer = null, stopped = false;
+    let timer = null, stopped = false, building = null, last = 0;
 
     function draw(t) {
+      last = t;
       layer.clearRect(0, 0, W, GROUND);
       city(layer, t);
       out.globalAlpha = 1;
@@ -101,6 +103,7 @@
         out.globalAlpha = depth(row);
         out.drawImage(over, 0, GROUND - 1 - row, W, 1, -aside, WATER + row, W, 1);
       });
+      if (building) building(out, LEFT);
     }
     picture.onload = () => {
       if (stopped) return;
@@ -110,7 +113,7 @@
       timer = setInterval(tick, FRAME);
     };
     picture.src = src;
-    return { stop() { stopped = true; clearInterval(timer); } };
+    return { stop() { stopped = true; clearInterval(timer); }, cover(paint) { building = paint; if (last) draw(last); } };
   }
 
   const api = { start, WINDOWS, STARS, LAMPS, WAVE, W, H, GROUND, WATER };
