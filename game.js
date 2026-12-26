@@ -301,7 +301,7 @@
   }
 
   // Skins of the bank cards (card-skins.js). The save has `cardSkins` only when the server knows skins: until then neither the
-  // brush in the bank nor the banner in the shop is shown.
+  // item in the bank settings nor the banner in the shop is shown.
   const cardSkins = window.CrypCardSkins || null;
   let digitPrice = 0; // what one digit of a card's own number costs; 0 while the server does not offer it
   const skinsScreen = cardSkins ? cardSkins.createScreen(document, {
@@ -334,22 +334,19 @@
   }
 
   function closeSkins() {
-    const { currency } = skinsScreen._state();
     skinsScreen.close();
-    // The card in the bank may have been drawn anew with its skin: then its brush is another button.
-    const back = skinsOpener && skinsOpener.isConnected ? skinsOpener : document.querySelector(`#bankCards [data-currency="${currency}"] .bank-card-brush`);
-    if (back) back.focus();
+    if (skinsOpener) skinsOpener.focus();
   }
 
-  // The banner in the shop opens the first card without a skin.
-  function openSkinsFromShop() {
+  // From the bank settings: the card the player looks at (`wanted`). From the shop: the first card without a skin.
+  function openSkinsFor(wanted) {
     const open = Object.keys(cardSkins.CARDS).filter((id) => bankAccounts[id]);
     if (!open.length) {
       showPage("bank");
       showToast("Спершу відкрий картку в Банку.");
       return;
     }
-    openSkins(open.find((id) => !state.cardSkins.on[id]) || open[0]);
+    openSkins(open.includes(wanted) ? wanted : open.find((id) => !state.cardSkins.on[id]) || open[0]);
   }
 
   function newState() {
@@ -825,7 +822,7 @@
     }
     if (skinsScreen) {
       skinsScreen.render();
-      $("skinsBanner").hidden = !state.cardSkins;
+      $("skinsBanner").hidden = $("settingsSkinsButton").hidden = !state.cardSkins;
     }
     // Bitc is shown only when the server offers it.
     document.querySelectorAll(".bitc-only").forEach((node) => { node.hidden = !bitcMarketReady; });
@@ -1897,9 +1894,9 @@
     if (event.key === "Escape" && skinsScreen && skinsScreen.isOpen()) closeSkins();
   });
   if (skinsScreen) {
-    window.CrypBank.onStyle(openSkins);
     $("skinsClose").addEventListener("click", closeSkins);
-    $("skinsBanner").addEventListener("click", openSkinsFromShop);
+    $("skinsBanner").addEventListener("click", () => openSkinsFor(null));
+    $("settingsSkinsButton").addEventListener("click", () => openSkinsFor(window.CrypBank.centred()));
   }
 
   $("electricityPayButton").addEventListener("click", openElectricityPay);

@@ -16,7 +16,7 @@
    * rates, mining or the Podium.
    *
    * A skin (card-skins.js) changes only how a card looks. It is part of the player's save, so game.js hands it over with the
-   * balances; the brush on a card opens the screen where skins and a number of the player's own (card-number.js) are bought.
+   * balances; skins and a number of the player's own (card-number.js) are bought on a screen opened from the bank settings.
    *
    * Storage (Cloud Firestore), written ONLY by the Cloud Functions openBankAccount and bankTransfer (numberChange):
    *  - bankAccounts/{uid}_{currency}: { uid, currency, cardNumber, openedAt, oldNumbers? } — the player's own account.
@@ -92,8 +92,6 @@
     let bitcUnlocked = false;
     let bitcAvailable = false; // the server offers Bitc (it sends the Bitc rate)
     let skins = {}; // currency -> skin id on that card
-    let canStyle = false; // the server knows skins: the brush is shown on the open cards
-    let openStyle = null; // game.js: opens the screen "Оформлення картки" for a currency
     let drawn = null; // the cards on the page: { key, amounts: { currency: node } }
     const listeners = []; // bank-transfer.js and bank-deposit.js: told which accounts are open
 
@@ -121,14 +119,6 @@
       const number = make("div", "bank-card-number", formatCardNumber(account.cardNumber));
       card.append(top, make("div", "bank-card-chip"), balance, number, make("div", "bank-card-name", currency.name));
       return card;
-    }
-
-    function buildBrush(currency) {
-      const button = make("button", "bank-card-brush");
-      button.setAttribute("type", "button");
-      button.setAttribute("aria-label", "Оформлення картки " + currency.code);
-      button.addEventListener("click", () => openStyle(currency.id));
-      return button;
     }
 
     // The player's card as it would look with `skin` (null: without one), for the screen "Оформлення картки".
@@ -181,10 +171,9 @@
         return;
       }
       const shown = CURRENCIES.filter((currency) => !currency.needsBitc || bitcAvailable || accounts[currency.id]);
-      const brush = canStyle && Boolean(openStyle);
       // Mining changes the balances every second. When nothing else changed, only the sums are written anew: a card drawn
       // again under the finger would lose the press on its button.
-      const key = JSON.stringify([status, brush, shown.map((currency) => (accounts[currency.id]
+      const key = JSON.stringify([status, shown.map((currency) => (accounts[currency.id]
         ? [currency.id, accounts[currency.id].cardNumber, skins[currency.id]]
         : [currency.id, Boolean(opening[currency.id]), offer(currency)]))]);
       if (drawn && drawn.key === key) {
@@ -196,10 +185,7 @@
       const amounts = {};
       list.replaceChildren(...shown.map((currency) => {
         const card = accounts[currency.id] ? buildCard(currency, accounts[currency.id]) : buildEmptyCard(currency);
-        if (accounts[currency.id]) {
-          amounts[currency.id] = amountOf(card);
-          if (brush) card.append(buildBrush(currency));
-        }
+        if (accounts[currency.id]) amounts[currency.id] = amountOf(card);
         if (card.dataset) card.dataset.currency = currency.id;
         return card;
       }));
@@ -229,6 +215,11 @@
     function syncActions(list) {
       const row = doc.querySelector && doc.querySelector(".bank-actions");
       if (!row || !list.getBoundingClientRect) return;
+      const centred = centredCurrency(list);
+      row.classList.toggle("no-account", Boolean(centred && !accounts[centred]));
+    }
+    // The currency of the card in the middle of the row: the one the player looks at.
+    function centredCurrency(list) {
       const middle = list.getBoundingClientRect().left + list.clientWidth / 2;
       let best = null;
       Array.from(list.children).forEach((card) => {
@@ -236,7 +227,7 @@
         const distance = Math.abs(box.left + box.width / 2 - middle);
         if (!best || distance < best.distance) best = { distance, card };
       });
-      row.classList.toggle("no-account", Boolean(best && !accounts[best.card.dataset.currency]));
+      return best ? best.card.dataset.currency : null;
     }
     function watchCentredCard(list) {
       if (list.addEventListener && watching !== list) {
@@ -340,9 +331,8 @@
       // `skins`: currency -> skin id, or nothing while the server does not know skins yet.
       const nextSkins = {};
       CURRENCIES.forEach(({ id }) => { if (next.skins && /^[a-z]+$/.test(next.skins[id] || "")) nextSkins[id] = next.skins[id]; });
-      const skinsChanged = canStyle !== Boolean(next.skins) || JSON.stringify(skins) !== JSON.stringify(nextSkins);
+      const skinsChanged = JSON.stringify(skins) !== JSON.stringify(nextSkins);
       skins = nextSkins;
-      canStyle = Boolean(next.skins);
       balances = updated;
       hasExtraField = next.hasExtraField === true;
       bitcUnlocked = next.bitcUnlocked === true;
@@ -431,13 +421,12 @@
       bitcUnlocked = false;
       bitcAvailable = false;
       skins = {};
-      canStyle = false;
       render();
     }
 
     return {
       start, stop, setBalances, setBadge, render, openAccount, previewCard, syncCard, setCardNumber,
-      onStyle: (open) => { openStyle = open; },
+      centred: () => centredCurrency(element("bankCards")),
       subscribe: (next) => { listeners.push(next); },
       balances: () => ({ ...balances }),
       _state: () => ({ status, message, accounts: { ...accounts }, balances: { ...balances } })
