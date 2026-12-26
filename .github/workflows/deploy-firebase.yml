@@ -11,7 +11,7 @@ name: Deploy Firebase
 # The code that runs is pinned to ONE commit: the input commit_sha, a full 40-character SHA. A branch name is not
 # accepted, so the code cannot change between the owner's review and the run. The guard job refuses a SHA that is not
 # part of the history of server-migration or main in THIS repository (GitHub also serves commits from forks by SHA).
-# For deploy-functions, deploy-rules and migrate-* it also refuses a commit that is not MIN_CODE_SHA or a descendant of
+# For deploy-functions, deploy-rules, migrate-* and admin-* it also refuses a commit that is not MIN_CODE_SHA or a descendant of
 # it, so old rules, functions or migration code cannot be published by accident. The only exception is a deliberate
 # rules rollback (deploy-rules with rules_rollback = rollback, commit from main).
 #
@@ -32,6 +32,8 @@ on:
           - set-image-cleanup
           - deploy-rules
           - migrate-apply
+          - admin-dry-run
+          - admin-apply
       confirm:
         description: "Type the step name again to confirm (for example: deploy-rules)"
         type: string
@@ -42,6 +44,11 @@ on:
         required: true
       rules_rollback:
         description: "Leave empty. Only to publish OLD rules with deploy-rules: type rollback"
+        type: string
+        required: false
+        default: ""
+      nickname:
+        description: "Leave empty. Only for admin-dry-run and admin-apply: the player to make the admin account"
         type: string
         required: false
         default: ""
@@ -78,6 +85,7 @@ jobs:
           OWNER: ${{ github.repository_owner }}
           REPO: ${{ github.repository }}
           ROLLBACK: ${{ inputs.rules_rollback }}
+          NICKNAME: ${{ inputs.nickname }}
           # Oldest code the production-changing steps accept (merge of PR #15 into server-migration).
           MIN_CODE_SHA: 69a4ff98e4418ed4947538d44573c119bda3965f
         run: |
@@ -85,7 +93,11 @@ jobs:
           [ "$RUN_REF" = "refs/heads/main" ] || fail "Run this workflow from the main branch (got $RUN_REF)."
           [ "$ACTOR" = "$OWNER" ] || fail "Only the repository owner can run it."
           [ "$CONFIRM" = "$STEP" ] || fail "Confirmation does not match: type exactly '$STEP' in the 'confirm' field."
-          case "$STEP" in backup|migrate-dry-run|deploy-functions|set-image-cleanup|deploy-rules|migrate-apply) ;; *) fail "Unknown step." ;; esac
+          case "$STEP" in backup|migrate-dry-run|deploy-functions|set-image-cleanup|deploy-rules|migrate-apply|admin-dry-run|admin-apply) ;; *) fail "Unknown step." ;; esac
+          case "$STEP" in
+            admin-*) [ -n "$NICKNAME" ] || fail "Type the nickname of the player in the 'nickname' field." ;;
+            *) [ -z "$NICKNAME" ] || fail "nickname is only for admin-dry-run and admin-apply. Leave it empty." ;;
+          esac
 
           printf '%s' "$CODE_SHA" | grep -Eq '^[0-9a-f]{40}$' || fail "commit_sha must be the full 40-character lowercase hex SHA. A branch name or a short SHA is not accepted."
           git cat-file -e "${CODE_SHA}^{commit}" 2>/dev/null || fail "This commit is not in any branch of this repository."
@@ -103,7 +115,7 @@ jobs:
             WHERE="main"
           else
             case "$STEP" in
-              deploy-functions|deploy-rules|migrate-dry-run|migrate-apply)
+              deploy-functions|deploy-rules|migrate-dry-run|migrate-apply|admin-dry-run|admin-apply)
                 git merge-base --is-ancestor "$MIN_CODE_SHA" "$CODE_SHA" 2>/dev/null || fail "This commit is too old for $STEP: it must be $MIN_CODE_SHA or a descendant of it." ;;
             esac
           fi
@@ -139,6 +151,7 @@ jobs:
       STEP: ${{ inputs.action }}
       CODE_SHA: ${{ inputs.commit_sha }}
       PROJECT_ID: cryp-togame
+      NICKNAME: ${{ inputs.nickname }}
       STORAGE_BUCKET: cryp-togame-firestore-backups
       FUNCTIONS_REGION: europe-west1
       # The ONLY functions this workflow deploys. Must be exactly the Cloud Functions exported by functions/index.js:
@@ -163,21 +176,21 @@ jobs:
 
       # Dependencies and tests run BEFORE any Google credential exists, so the test code never runs with access to production.
       - name: Install dependencies
-        if: ${{ env.STEP == 'deploy-functions' || startsWith(env.STEP, 'migrate') }}
+        if: ${{ env.STEP == 'deploy-functions' || startsWith(env.STEP, 'migrate') || startsWith(env.STEP, 'admin') }}
         run: npm install --prefix functions --no-audit --no-fund --ignore-scripts
 
       - name: Run server tests before touching Firebase
-        if: ${{ env.STEP == 'deploy-functions' || startsWith(env.STEP, 'migrate') }}
+        if: ${{ env.STEP == 'deploy-functions' || startsWith(env.STEP, 'migrate') || startsWith(env.STEP, 'admin') }}
         run: npm test --prefix functions
 
-      # Migration steps use a separate account that can only read/write Firestore data;
+      # Migration and admin steps use a separate account that can only read/write Firestore data;
       # everything else uses the deploy account. Neither has a key.
       - name: Authenticate to Google Cloud (keyless)
         uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
         with:
           project_id: ${{ env.PROJECT_ID }}
           workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
-          service_account: ${{ startsWith(inputs.action, 'migrate') && vars.GCP_MIGRATOR_SA || vars.GCP_DEPLOYER_SA }}
+          service_account: ${{ (startsWith(inputs.action, 'migrate') || startsWith(inputs.action, 'admin')) && vars.GCP_MIGRATOR_SA || vars.GCP_DEPLOYER_SA }}
           create_credentials_file: true
           export_environment_variables: true
 
@@ -242,6 +255,12 @@ jobs:
             migrate-apply)
               # Checks EVERY player first; if anything is wrong it exits with code 1 before the first write.
               node scripts/migrate-players.js --apply ;;
+            admin-dry-run)
+              # Says what admin-apply would change for the player in the "nickname" field. Writes nothing.
+              node scripts/admin-account.js --nickname "$NICKNAME" ;;
+            admin-apply)
+              # Makes that player the owner's admin account (scripts/admin-account.js). The log has no UID and no balances.
+              node scripts/admin-account.js --nickname "$NICKNAME" --apply ;;
             *)
               echo "::error::Unknown step: $STEP"; exit 1 ;;
           esac

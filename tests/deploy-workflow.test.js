@@ -126,3 +126,19 @@ test('the "Error [Name]:" form of a crash is recognised too', () => {
   const error = assertStopped(deploy({ status: 1, stderr: 'Error [FirebaseAppError]: Invalid contents\n    at x (a.js:1:1)\n' }));
   assert.match(error, /Error \[FirebaseAppError\]: Invalid contents\. The lists were not compared\./);
 });
+
+test('the admin steps pass the nickname as one argument, and only admin-apply writes', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'admin-step-'));
+  try {
+    fs.writeFileSync(path.join(dir, 'node'), '#!/bin/sh\nprintf "[%s]" "$@"\n', { mode: 0o755 });
+    fs.writeFileSync(path.join(dir, 'step.sh'), runScript());
+    const step = (name) => spawnSync('bash', ['-e', path.join(dir, 'step.sh')], {
+      encoding: 'utf8', env: { PATH: `${dir}:${process.env.PATH}`, STEP: name, NICKNAME: 'A b"; $(id)', PROJECT_ID: 'test-project' }
+    }).stdout;
+    const call = '[scripts/admin-account.js][--nickname][A b"; $(id)]';
+    assert.equal(step('admin-dry-run'), call);
+    assert.equal(step('admin-apply'), `${call}[--apply]`);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
