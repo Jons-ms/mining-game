@@ -209,11 +209,12 @@ footer { color: #69758b; font-size: 10px; margin-top: 22px; justify-content: fle
 .exchange-balance-card strong { color:var(--accent); font-size:clamp(25px,4.5vw,34px); letter-spacing:-.03em; overflow-wrap:anywhere; }
 
 
-/* Екран авторизації: слово CRYP із кубів, що світяться, завширшки з форму. Картинка сама розчиняється по краях; як воно згасає і складається знову — login-lights.js. */
+/* Екран авторизації: слово CRYP із кубів, що світяться, на телефоні завширшки з форму. Картинка сама розчиняється по краях; як воно згасає і складається знову — login-lights.js. */
 .auth-screen { --line:#273044; position:fixed; inset:0; z-index:100; display:grid; grid-template-rows:1fr auto auto 1.3fr; justify-items:center; overflow:auto; background:radial-gradient(90% 55% at 50% 0,#10131b,#07090e 75%) #07090e; }
 .auth-screen[hidden] { display:none; }
 .auth-logo { grid-row:2; display:grid; grid-template-columns:minmax(0,1fr); width:100%; margin:0; overflow:hidden; }
-.auth-logo img, .auth-logo canvas { grid-area:1/1; display:block; width:min(112%,475px); height:auto; aspect-ratio:1200/510; margin:0 0 0 50%; transform:translateX(-50%); mix-blend-mode:lighten; color:var(--text); text-align:center; }
+.auth-logo picture { display:contents; }
+.auth-logo img, .auth-logo canvas { grid-area:1/1; display:block; width:min(112%,475px); height:auto; aspect-ratio:1200/510; object-fit:cover; margin:0 0 0 50%; transform:translateX(-50%); mix-blend-mode:lighten; color:var(--text); text-align:center; }
 .auth-logo canvas, .auth-logo.is-live img { opacity:0; }
 .auth-logo.is-live canvas { opacity:1; }
 .auth-card { grid-row:3; width:min(420px,100%); padding:0 20px calc(28px + env(safe-area-inset-bottom)); }
@@ -249,6 +250,13 @@ footer { color: #69758b; font-size: 10px; margin-top: 22px; justify-content: fle
   .auth-screen { grid-template:1fr / minmax(0,1fr) 380px; align-items:center; }
   .auth-logo, .auth-card { grid-row:1; }
   .auth-card { padding:20px 24px; }
+}
+/* Комп'ютер: вивіска на всю ліву частину, форма в смузі праворуч. Та сама умова стоїть біля картинки wide-on.webp в index.html. */
+@media (min-width:960px) and (min-height:521px) and (min-aspect-ratio:11/10) {
+  .auth-screen { grid-template:auto / minmax(0,1fr) clamp(400px,30vw,520px); justify-items:stretch; background:#07090e; }
+  .auth-logo { position:relative; grid-row:1; contain:size; }
+  .auth-logo img, .auth-logo canvas { position:absolute; top:50%; left:-4%; width:108%; aspect-ratio:1; object-fit:contain; margin:0; transform:translateY(-50%); }
+  .auth-card { grid-row:1; display:grid; grid-template-columns:min(380px,100%); align-content:safe center; justify-content:center; width:auto; padding:32px; border-left:1px solid var(--line); background:#0b0e16; }
 }
 .auth-account-bar { display:flex; align-items:center; gap:8px; color:var(--muted); font-size:12px; }
 .auth-account-bar button { padding:7px 10px; }
