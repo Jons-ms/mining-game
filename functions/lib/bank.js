@@ -1,5 +1,8 @@
 "use strict";
-/* CRYP BANK card numbers, generated on the server so a player can never pick or forge a number. */
+/*
+ * CRYP BANK card numbers. The server gives the first one; the player may later pay for a number of their own
+ * (lib/card-number-service.js), so any 16 digits can be a card: only the registry cardNumbers says which ones are.
+ */
 const crypto = require("node:crypto");
 
 const CURRENCIES = { uah: "9001", cryp: "9002", blue: "9003", bitc: "9004" };
@@ -15,6 +18,11 @@ const CARD_PRICES = {
   bitc: { balanceKey: "bitc", amount: 20 } // these 20 Bitc leave the game (S -= 20 in market/bitc)
 };
 
+// The player's own number: the first four digits stay, every other digit that changes costs this much.
+const DIGIT_PRICE = 50000; // UAH
+const changedDigits = (from, to) => [...to].filter((digit, index) => digit !== from[index]).length;
+
+// The last digit of a number given by the server. Nothing checks it since players choose numbers of their own.
 function luhnCheckDigit(payload) {
   let sum = 0;
   for (let index = 0; index < payload.length; index += 1) {
@@ -29,7 +37,7 @@ function luhnCheckDigit(payload) {
 }
 
 function isValidCardNumber(value) {
-  return typeof value === "string" && /^[0-9]{16}$/.test(value) && luhnCheckDigit(value.slice(0, 15)) === value[15];
+  return typeof value === "string" && /^[0-9]{16}$/.test(value);
 }
 
 // randomDigit(): integer 0-9; defaults to a cryptographic generator.
@@ -45,4 +53,4 @@ const generateLabCardNumber = (currency, randomDigit) => generateCardNumber(curr
 
 const accountId = (uid, currency) => uid + "_" + currency;
 
-module.exports = { CURRENCIES, LAB_CURRENCIES, CARD_PRICES, luhnCheckDigit, isValidCardNumber, generateCardNumber, generateLabCardNumber, accountId };
+module.exports = { CURRENCIES, LAB_CURRENCIES, CARD_PRICES, DIGIT_PRICE, changedDigits, luhnCheckDigit, isValidCardNumber, generateCardNumber, generateLabCardNumber, accountId };

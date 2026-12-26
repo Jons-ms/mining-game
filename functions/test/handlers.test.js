@@ -18,7 +18,7 @@ const ROOT = path.join(__dirname, "..", "..");
 const read = (file) => fs.readFileSync(path.join(ROOT, file), "utf8");
 const clone = (value) => JSON.parse(JSON.stringify(value));
 
-const { makeFirestore, loadFunctions, INDEXES } = require("./support/firestore.js");
+const { makeFirestore, loadFunctions, withAuth, INDEXES } = require("./support/firestore.js");
 
 const NOW = Date.UTC(2026, 10, 29, 12, 0, 0);
 let clock = NOW;
@@ -91,7 +91,7 @@ test("every function refuses a caller who is not signed in", async () => {
 test("initPlayer: a new player gets the start state; the response has the shape the browser reads", async () => {
   const { db, exports: fns } = setup();
   const response = await fns.initPlayer(as("u1"));
-  assert.deepEqual(Object.keys(response).sort(), ["bitcRate", "labOpen", "serverNow", "state"]);
+  assert.deepEqual(Object.keys(response).sort(), ["bitcRate", "digitPrice", "labOpen", "serverNow", "state"]);
   assert.equal(response.labOpen, false, "no labConfig/access: nobody sees the laboratory");
   assert.ok(response.bitcRate.price >= 600 && response.bitcRate.price <= 1400, "the Bitc rate comes with the login");
   assert.equal(response.bitcRate.at, NOW);
@@ -750,8 +750,9 @@ test("bankTransfer: refuses bad amounts, own card, another currency, unknown car
   await rejects(quote({ amount: 300000 }), "failed-precondition");
   await rejects(quote({ cardNumber: cards.u1uah }), "failed-precondition");
   await rejects(quote({ cardNumber: cards.u2blue }), "failed-precondition");
-  await rejects(quote({ cardNumber: "1234567812345678" }), "invalid-argument");
-  for (let index = 0; index < 14; index += 1) await quote({});
+  await rejects(quote({ cardNumber: "1234567812345678" }), "not-found");
+  await rejects(quote({ cardNumber: "123456781234567" }), "invalid-argument");
+  for (let index = 0; index < 13; index += 1) await quote({});
   await rejects(quote({}), "resource-exhausted");
 });
 
@@ -1219,4 +1220,94 @@ test("a card skin is bought and moved through the real gameAction, stays after o
   assert.deepEqual(later.state.cardSkins, { owned: ["fox"], on: { cryp: "fox" } });
   await fns.heartbeat(as("u1", { client: 2 }));
   assert.deepEqual(db.read("players/u1").cardSkins, { owned: ["fox"], on: { cryp: "fox" } });
+});
+
+// ---- a card number of the player's own ----
+const { DIGIT_PRICE, changedDigits } = require("../lib/bank.js");
+// `number` with other digits at the end: every one of the last `count` becomes different.
+const otherNumber = (number, count) => number.slice(0, 16 - count) + [...number.slice(16 - count)].map((digit) => (Number(digit) + 1) % 10).join("");
+const priceOf = (from, to) => changedDigits(from, to) * DIGIT_PRICE;
+
+test("card number: every changed digit costs its price; the card, the registry and the save change together", async () => {
+  const { db, call, cards } = await twoPlayers();
+  const old = cards.u1uah, number = otherNumber(old, 3);
+  assert.deepEqual((await call("u1", "numberCheck", { currency: "uah", number })).free, true);
+  const changed = await call("u1", "numberChange", { currency: "uah", number, price: 150000 });
+  assert.equal(changed.cardNumber, number);
+  assert.equal(changed.state.cash, 50000);
+  assert.equal(db.read("players/u1").cash, 50000);
+  const account = db.read("bankAccounts/u1_uah");
+  assert.deepEqual([account.uid, account.currency, account.cardNumber, account.oldNumbers], ["u1", "uah", number, [old]]);
+  assert.deepEqual([db.read("cardNumbers/" + number).uid, db.read("cardNumbers/" + number).currency], ["u1", "uah"]);
+  assert.equal(db.read("cardNumbers/" + old).uid, "u1", "the old number stays with the player");
+  // The answer was lost and the browser asks again: nothing more is taken.
+  const again = await call("u1", "numberChange", { currency: "uah", number, price: 150000 });
+  assert.deepEqual([again.cardNumber, again.state.cash, db.read("bankAccounts/u1_uah").oldNumbers.length], [number, 50000, 1]);
+});
+
+test("card number: a card of any currency is paid in UAH, and transfers find it by the new and by the old number", async () => {
+  const { db, call, cards } = await twoPlayers();
+  const old = cards.u2cryp, number = otherNumber(old, 2);
+  await call("u2", "addContact", { cardNumber: cards.u1cryp, currency: "cryp" });
+  await call("u1", "addContact", { cardNumber: old, currency: "cryp" });
+  await call("u2", "numberChange", { currency: "cryp", number, price: 100000 });
+  assert.deepEqual([db.read("players/u2").cash, db.read("players/u2").cryp], [100000, 20000]);
+  for (const cardNumber of [old, number]) {
+    const quoted = await call("u1", "quote", { currency: "cryp", amount: 5, cardNumber });
+    assert.equal(quoted.nickname, "Bob");
+    const sent = await call("u1", "create", { currency: "cryp", amount: 5, cardNumber, fee: 0, opId: opId() });
+    await call("u1", "complete", { id: sent.id });
+  }
+  assert.equal(db.read("players/u2").cryp, 20010);
+  assert.deepEqual((await call("u1", "contacts")).items.map((item) => item.cardNumber), [old], "a saved contact goes on working");
+  await rejects(call("u2", "quote", { currency: "cryp", amount: 5, cardNumber: old }), "failed-precondition"); // the player's own card
+});
+
+test("card number: a number with any last digit is a card; the first four digits, taken numbers, a wrong price and an empty purse are refused", async () => {
+  const { db, call, cards, exports: fns } = await twoPlayers();
+  const before = JSON.stringify([db.read("players/u1"), db.read("bankAccounts/u1_uah")]);
+  const change = (number, extra = {}) => call("u1", "numberChange", { currency: "uah", number, price: priceOf(cards.u1uah, number), ...extra });
+  assert.deepEqual(await call("u1", "numberCheck", { currency: "uah", number: cards.u2uah }).then(({ free, own }) => [free, own]), [false, undefined]);
+  db.put("players/u1", { ...db.read("players/u1"), cash: 900000 });
+  await rejects(change(cards.u2uah), "already-exists");
+  assert.equal(db.read("cardNumbers/" + cards.u2uah).uid, "u2");
+  db.put("players/u1", { ...db.read("players/u1"), cash: 200000 });
+  await rejects(change("9002" + cards.u1uah.slice(4)), "invalid-argument");
+  await rejects(change("3001" + cards.u1uah.slice(4)), "invalid-argument");
+  await rejects(change(cards.u1uah.slice(0, 15)), "invalid-argument");
+  await rejects(change(cards.u1uah.slice(0, 15) + "x"), "invalid-argument");
+  await rejects(change(otherNumber(cards.u1uah, 1), { currency: "euro" }), "invalid-argument");
+  await rejects(change(otherNumber(cards.u1uah, 1), { currency: "bitc" }), "invalid-argument");
+  await rejects(change(otherNumber(cards.u1uah, 1), { price: 1 }), "aborted");
+  await rejects(change(otherNumber(cards.u1uah, 1), { price: undefined }), "aborted");
+  await rejects(change(otherNumber(cards.u1uah, 5)), "failed-precondition"); // 250 000 of 200 000
+  await rejects(call("u1", "numberChange", { currency: "bitc", number: "9004000000000000", price: 0 }), "failed-precondition"); // the card is not open
+  const { updatedAt: a, ...now } = db.read("players/u1"), { updatedAt: b, ...then } = JSON.parse(before)[0]; // eslint-disable-line no-unused-vars
+  assert.deepEqual([now, db.read("bankAccounts/u1_uah")], [then, JSON.parse(before)[1]], "nothing has changed");
+  await rejects(fns.bankTransfer({ data: { action: "numberChange" } }), "unauthenticated");
+});
+
+test("card number: the player may take an old number back; a deleted account frees all of them", async () => {
+  const { db, call, cards, exports: fns } = await twoPlayers();
+  const old = cards.u1uah, number = otherNumber(old, 1);
+  await call("u1", "numberChange", { currency: "uah", number, price: 50000 });
+  await rejects(call("u2", "numberChange", { currency: "uah", number: old, price: priceOf(cards.u2uah, old) }), "already-exists");
+  assert.equal((await call("u1", "numberCheck", { currency: "uah", number: old })).own, true);
+  await call("u1", "numberChange", { currency: "uah", number: old, price: 50000 });
+  assert.deepEqual([db.read("bankAccounts/u1_uah").cardNumber, db.read("bankAccounts/u1_uah").oldNumbers], [old, [number]]);
+  assert.equal(db.read("players/u1").cash, 100000);
+  await withAuth(() => fns.deleteAccount(as("u1", { confirm: true })));
+  for (const gone of [old, number]) assert.equal(db.read("cardNumbers/" + gone), undefined, "free again");
+  assert.equal(db.read("cardNumbers/" + cards.u2uah).uid, "u2");
+});
+
+test("card number: guessing numbers is limited, and the page sends only actions the server knows", async () => {
+  const { call, cards } = await twoPlayers();
+  const number = otherNumber(cards.u1uah, 1);
+  for (let i = 0; i < 20; i += 1) await call("u1", "numberCheck", { currency: "uah", number });
+  await rejects(call("u1", "numberCheck", { currency: "uah", number }), "resource-exhausted");
+  await rejects(call("u1", "numberChange", { currency: "uah", number, price: 50000 }), "resource-exhausted");
+  const actions = [...read("game.js").matchAll(/bankCall\("([A-Za-z]+)"/g)].map((match) => match[1]);
+  assert.deepEqual(actions, ["numberCheck", "numberChange"]);
+  for (const action of actions) assert.ok(read("functions/index.js").includes(`data.action === "${action}"`), action);
 });

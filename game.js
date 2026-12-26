@@ -303,13 +303,28 @@
   // Skins of the bank cards (card-skins.js). The save has `cardSkins` only when the server knows skins: until then neither the
   // brush in the bank nor the banner in the shop is shown.
   const cardSkins = window.CrypCardSkins || null;
+  let digitPrice = 0; // what one digit of a card's own number costs; 0 while the server does not offer it
   const skinsScreen = cardSkins ? cardSkins.createScreen(document, {
-    view: () => ({ cash: state.cash, skins: state.cardSkins || null, cards: Object.keys(cardSkins.CARDS).filter((id) => bankAccounts[id]) }),
+    view: () => {
+      const cards = Object.keys(cardSkins.CARDS).filter((id) => bankAccounts[id]);
+      return { cash: state.cash, skins: state.cardSkins || null, cards, numbers: Object.fromEntries(cards.map((id) => [id, bankAccounts[id].cardNumber])), digitPrice };
+    },
     preview: (currency, skin) => window.CrypBank.previewCard(currency, skin),
-    sync: (card, currency) => { window.CrypBank.amountOf(card).textContent = window.CrypBank.balanceText(currency); },
+    sync: (card, currency, number) => window.CrypBank.syncCard(card, currency, number),
     buy: (skin, currency) => serverAction("buyCardSkin", { skin, currency }),
-    put: (skin, currency) => serverAction("setCardSkin", { skin, currency })
-  }) : null;
+    put: (skin, currency) => serverAction("setCardSkin", { skin, currency }),
+    checkNumber: (currency, number) => bankCall("numberCheck", { currency, number }),
+    changeNumber: async (currency, number, price) => {
+      const uid = currentUserUID;
+      try {
+        const answer = await bankCall("numberChange", { currency, number, price });
+        if (uid === currentUserUID) window.CrypBank.setCardNumber(currency, answer.cardNumber);
+        return "";
+      } catch (error) {
+        return error.message;
+      }
+    }
+  }, window.CrypCardNumber) : null;
   let skinsOpener = null; // where the player came from: the keyboard goes back there
 
   function openSkins(currency) {
@@ -527,7 +542,7 @@
   // the old per-currency documents for the tab (functions/lib/market-clock.js, legacyMirror).
   const CLIENT_VERSION = 2;
   // The laboratory (lab.js, lab-night.js, lab-book.js, lab.css) is loaded only when the player goes in; this version is its cache key.
-  const LAB_VERSION = "20261226-3";
+  const LAB_VERSION = "20261226-4";
   const labNumbers = window.CrypLabNumbers || null;
   let actionBusy = false;
   let stateEpoch = 0;
@@ -1208,10 +1223,10 @@
     }
   }
 
-  // One request of the laboratory's vault to the bank: transfers, whose card it is, the history. What only reads does not
-  // hold back the other actions. Throws an Error with a text for the player.
-  const BANK_READS = ["labFind", "labHistory", "contacts"];
-  async function labTransfer(action, data = {}) {
+  // One request to the bank: the vault of the laboratory (transfers, whose card it is, the history) and a card number of the
+  // player's own. What only reads does not hold back the other actions. Throws an Error with a text for the player.
+  const BANK_READS = ["labFind", "labHistory", "contacts", "numberCheck"];
+  async function bankCall(action, data = {}) {
     const functions = functionsClient();
     if (!functions || !serverReady) throw new Error("Сервер ще не підключений. Спробуй за кілька секунд.");
     const reads = BANK_READS.includes(action);
@@ -1223,7 +1238,7 @@
       if (answer.state) applyServerState(answer);
       return answer;
     } catch (error) {
-      if (!reads) console.error("Переказ Сховища не виконано:", error);
+      if (!reads) console.error("Операцію банку не виконано:", error);
       throw new Error(errorMessage(error));
     } finally {
       if (!reads) actionBusy = false;
@@ -1271,7 +1286,7 @@
       await loadLab();
       if (uid !== currentUserUID) return;
       window.CrypLab.open({
-        uid, player: () => state, accounts: () => bankAccounts, serverNow, request: labRequest, transfer: labTransfer,
+        uid, player: () => state, accounts: () => bankAccounts, serverNow, request: labRequest, transfer: bankCall,
         toShop: () => { showPage("shop"); if ($("labShop")) $("labShop").scrollIntoView(); },
         toBank: () => document.querySelector('.nav-button[data-page="bank"]').click() // like a press on the menu: the history is asked for anew
       });
@@ -1885,7 +1900,6 @@
     window.CrypBank.onStyle(openSkins);
     $("skinsClose").addEventListener("click", closeSkins);
     $("skinsBanner").addEventListener("click", openSkinsFromShop);
-    $("skinsBannerLine").textContent = cardSkins.offerLine();
   }
 
   $("electricityPayButton").addEventListener("click", openElectricityPay);
@@ -2305,6 +2319,8 @@
         // so it just stops here without applying the old player's state.
         if (isStale()) return;
         setLabOpen(Boolean(init.data && init.data.labOpen));
+        digitPrice = Number(init.data && init.data.digitPrice) || 0;
+        if (cardSkins) $("skinsBannerLine").textContent = cardSkins.offerLine(digitPrice > 0);
         applyServerState(init.data);
         serverReady = true;
         startHeartbeat();

@@ -23,7 +23,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="CRYP">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
-  <link rel="stylesheet" href="style.css?v=20261226-4">
+  <link rel="stylesheet" href="style.css?v=20261226-5">
   <script>
     // Diagnostics for login issues, including browser-native form validation.
     window.addEventListener("error", function (event) {
@@ -66,13 +66,14 @@
   <script src="bitc-chart.js?v=20261216-1" defer></script>
   <script src="electricity.js?v=20261212-5" defer></script>
   <script src="lab-numbers.js?v=20261226-2" defer></script>
-  <script src="bank.js?v=20261226-1" defer></script>
-  <script src="card-skins.js?v=20261226-1" defer></script>
+  <script src="bank.js?v=20261226-2" defer></script>
+  <script src="card-number.js?v=20261226-1" defer></script>
+  <script src="card-skins.js?v=20261226-2" defer></script>
   <script src="bank-transfer.js?v=20261226-2" defer></script>
   <script src="bank-deposit.js?v=20261226-1" defer></script>
   <script src="bank-request.js?v=20261215-1" defer></script>
   <script src="login-lights.js?v=20261226-1" defer></script>
-  <script src="game.js?v=20261226-5" defer></script>
+  <script src="game.js?v=20261226-6" defer></script>
 </head>
 <body>
 
@@ -566,9 +567,15 @@
           <div id="skinsPreview"></div>
         </div>
         <div class="skins-choice">
+          <div class="skins-tabs" id="skinsTabs" role="group" aria-label="Що змінити" hidden>
+            <button type="button" id="skinsTabSkin">Скін</button>
+            <button type="button" id="skinsTabNumber">Номер</button>
+          </div>
+          <div class="number-editor" id="numberEditor" hidden></div>
           <div class="skins-grid" id="skinsGrid" role="group" aria-label="Скіни"></div>
-          <div class="skins-panel">
+          <div class="skins-panel" id="skinsPanel">
             <div class="skins-panel-top"><strong id="skinsName"></strong><span id="skinsWhere"></span></div>
+            <p id="skinsState" role="status" hidden></p>
             <button type="button" class="primary-button" id="skinsAct"></button>
             <p id="skinsNote" role="status" aria-live="polite"></p>
           </div>
