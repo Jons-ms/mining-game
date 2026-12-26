@@ -201,11 +201,28 @@ def signs(f):
     elif f == 2:
         g.grid(13, 9, ('zzzz', '..z.', '.z..', 'zzzz'))
     else:
-        g.grid(12, 8, ('.G.G.', 'G.G.G', '.GGG.', 'GGGGG', '.G.G.'))
+        g.grid(11, 8, ('..GG.GG..', '..GG.GG..', 'GG.....GG', 'GG.GGG.GG', '..GGGGG..', '.GGGGGGG.', '.GGG.GGG.'))
     return g
 
 
-ROWS = (walk, sit, wash, sleep, glad, watch, nap, cushion, signs)
+def held(f):
+    """Lifted by the scruff: long and soft, the paws and the tail hang down and swing."""
+    g = Pose(); s = (-1, 0, 1, 0)[f]
+    g.way([(15, 18), (18 + s, 20), (20 + s * 2, 22)] if f != 1 else [(15, 18), (19, 20), (21, 21)])
+    for x, low in ((10, 23), (16, 24)):                                # the hind legs
+        g.r(x + (s if low == 23 else 0), 18, 3, low - 18, 'G'); g.r(x + (s if low == 23 else 0), low - 1, 3, 1, 'w')
+    g.r(10, 9, 9, 10, 'G'); g.oval(14.4, 17, 5, 3.6)
+    g.r(12, 11, 5, 8, 'w'); g.r(13, 18, 3, 2, 'w')
+    for y in (12, 15):
+        g.r(10, y, 1, 1, 'g'); g.r(18, y, 1, 1, 'g')
+    for x in (8, 18):                                                  # the front legs
+        g.r(x, 11, 2, 5 + (x == 8 and f == 2) + (x == 18 and f == 0), 'G'); g.r(x, 15 + (x == 8 and f == 2) + (x == 18 and f == 0), 2, 1, 'w')
+    head(g, 9, 3, 'shut' if f == 3 else 'open')
+    collar(g, 11, 10, 7)
+    return g
+
+
+ROWS = (walk, sit, wash, sleep, glad, watch, nap, cushion, signs, held)
 
 if __name__ == '__main__':
     sheet = Image.new('RGBA', (W * STEPS, H * len(ROWS)), (0, 0, 0, 0))
