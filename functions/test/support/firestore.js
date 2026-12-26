@@ -41,10 +41,17 @@ function makeFirestore() {
     }
     return result;
   };
+  // Like Firestore: a value that is undefined and an array right inside an array are refused.
+  const checkValue = (value, where) => {
+    if (value === undefined) throw new Error(`Value for argument "data" is not a valid Firestore document. Cannot use "undefined" as a Firestore value (${where}).`);
+    if (Array.isArray(value)) value.forEach((item, index) => { if (Array.isArray(item)) throw new Error(`Nested arrays are not supported (${where}).`); checkValue(item, `${where}[${index}]`); });
+    else if (isMap(value)) Object.entries(value).forEach(([key, item]) => checkValue(item, `${where}.${key}`));
+  };
   const writeCount = { value: 0 };
   const queryReads = { value: 0 };
   const apply = (writes) => {
     for (const { docPath, data, merge, remove } of writes) {
+      if (!remove) checkValue(data, docPath);
       writeCount.value += 1;
       if (remove) { docs.delete(docPath); continue; }
       docs.set(docPath, merge ? deepMerge(docs.get(docPath) || {}, clone(data)) : clone(data));

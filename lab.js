@@ -51,8 +51,11 @@
   };
   // The machines of the design floor join THINGS as "d_paint", "d_press" ... when the server sends `lab.design` (lab-studio.js).
   const isStudio = (id) => id.startsWith("d_");
+  // The places of the auction hall join THINGS as "a_bid", "a_lot" ... when the server sends `lab.market` (lab-auction.js).
+  const isHall = (id) => id.startsWith("a_");
+  const isMenu = (id) => isStudio(id) || isHall(id); // their menus are tall
   // What is there: without the studios their floor is dark, with them it has no "скоро".
-  const isThere = (id, studio) => (isStudio(id) ? Boolean(studio) : id !== "soon2" || !studio);
+  const isThere = (id, { studio, auction }) => (isStudio(id) ? Boolean(studio) : isHall(id) ? Boolean(auction) : !(id === "soon2" && studio) && !(id === "soon1" && auction));
   const SOON_ROOMS = [80, 450, 850, 1230]; // the sign "скоро" stands in every room of the dark floors
   const SERVERS = ["s1", "s2", "s3"];
   // Native pixels of building.png. Each layer is a strip: the base picture and 3 frames.
@@ -250,8 +253,9 @@
   const isSoon = (id) => id === "chip" || id.startsWith("soon");
 
   // The state of a thing on its sign: [text, look].
-  function tagOf(id, { lab, now }) {
+  function tagOf(id, { lab, now, auction }) {
     if (isSoon(id)) return ["скоро", "soon"];
+    if (isHall(id)) return auction ? auction.stateFor(id) : null;
     if (id === "multi" && !lab.multi) return ["купити", "warm"];
     const machine = id === "multi" ? lab.multi : lab.machines[id];
     if (machine) {
@@ -273,14 +277,14 @@
       return `<button type="button" class="${tone}" data-do="open" data-arg="${id}"${extra} style="left:${left}px;top:${top}px;width:${width}px;height:${height}px;--c:${color};--s:${SHADES[color]}"><span>${name}${tag ? `<span class="lab-tag ${tag[1]}">${tag[0]}</span>` : ""}</span></button>`;
     };
     const moving = c.studio && c.studio.arranging();
-    return Object.keys(THINGS).filter((id) => isThere(id, c.studio) && !(moving && isStudio(id))).map((id) => (id.startsWith("soon")
+    return Object.keys(THINGS).filter((id) => isThere(id, c) && !(moving && isStudio(id))).map((id) => (id.startsWith("soon")
       ? SOON_ROOMS.map((x, i) => plate(id, [x, WORLD.tops[THINGS[id][2]] + 16, 220, 204], i ? ' tabindex="-1" aria-hidden="true"' : "")).join("")
       : plate(id, THINGS[id][4]))).join("") + (moving ? c.studio.places() : "");
   }
 
   // The strip at the bottom: the things of this floor and the lift. The frame (what is on the screen) moves with the camera.
   function minimap(c) {
-    const dots = Object.keys(THINGS).filter((id) => THINGS[id][2] === c.ui.floor && THINGS[id][1] && isThere(id, c.studio)).map((id) => {
+    const dots = Object.keys(THINGS).filter((id) => THINGS[id][2] === c.ui.floor && THINGS[id][1] && isThere(id, c)).map((id) => {
       const tag = tagOf(id, c);
       return `<i class="${tag && ["busy", "done"].includes(tag[1]) && !SERVERS.includes(id) ? tag[1] : ""}" style="left:${(THINGS[id][1] / WORLD.width * 100).toFixed(2)}%"></i>`;
     }).join("");
@@ -288,11 +292,13 @@
   }
 
   // Over the building: the debt under the title, the cards that have stopped at the bottom (said once, on the entry).
-  function alerts({ lab, now }, note) {
+  function alerts({ lab, now, auction }, note) {
     const { debt } = live(lab, now);
     const worn = placed(lab).filter((item) => item.card.worn);
     const [title, more] = worn.length === 1 ? [`Карта ${CHIP_NAMES[worn[0].card.chip]} зупинилась`, "Їй потрібен ремонт на мультистанку."] : ["Зупинились " + count(worn.length, "карта", "карти", "карт"), "Їм потрібен ремонт на мультистанку."];
+    const news = debt > 0 || !auction ? null : auction.strip(); // the debt goes first: there is one place at the top
     return (debt > 0 ? `<button type="button" class="lab-strip" data-do="open" data-arg="meter"><span>Борг ${uah(debt)}</span><span>Сплатити →</span></button>` : "")
+      + (news ? `<button type="button" class="lab-strip news" data-do="open" data-arg="${news[1]}"><span>${news[0]}</span><span>Аукціон →</span></button>` : "")
       + (note && worn.length ? `<div class="lab-note" role="status"><div><b>${title}</b><p>${more}</p></div><button type="button" data-do="noted" aria-label="Закрити">${icon("close")}</button>${button(lab.multi ? "До мультистанка" : "Купити мультистанок · " + uah(PRICES.multi), "open", { arg: "multi", kind: "gold" })}</div>` : "");
   }
 
@@ -998,7 +1004,8 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
     }
   };
   PANELS.studio = (c) => c.studio.panel();
-  const kindOf = (id) => (id.startsWith("soon") ? "soon" : isStudio(id) ? "studio" : MACHINES.includes(id) ? "machine" : SERVERS.includes(id) ? "server" : id);
+  PANELS.auction = (c) => c.auction.panel();
+  const kindOf = (id) => (id.startsWith("soon") ? "soon" : isStudio(id) ? "studio" : isHall(id) ? "auction" : MACHINES.includes(id) ? "machine" : SERVERS.includes(id) ? "server" : id);
 
   // The whole panel of the chosen thing.
   function panel(c) {
@@ -1094,6 +1101,8 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
     let night = null; // the scene outside; null inside the laboratory
     let hurry = null; // ends the look at the building on the entry (the player touched the screen)
     let studio = null; // the design floor (lab-studio.js); null while the server does not send it
+    let auction = null; // the auction hall (lab-auction.js); null while the server does not send it
+    let asking = false, askedAt = 0, answers = 0, wonAsked = false; // the looks at the auction; the answers of the server so far
     let city = null; // what moves outside on a wide screen: { canvas, stop() }
     let wait = false; // a request is on the way
     let tries = null; // the last attempts this device kept before the server did
@@ -1104,7 +1113,7 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
     let drag = null, rider = null, scrub = null, lastView = null, signsTimer = null, moved = false, toastTimer = null, ticker = null, watcher = null, timers = [], skipped = false, leaving = null;
 
     // A card that already stands on a server (put there on another device) is no longer in the storage.
-    const context = () => ({ lab, ui, cards: cards && cards.filter((card) => !lab.field[card.id]), wait, now: host.serverNow(), player: host.player(), accounts: host.accounts(), bank, tries: triesOf, studio });
+    const context = () => ({ lab, ui, cards: cards && cards.filter((card) => !lab.field[card.id]), wait, now: host.serverNow(), player: host.player(), accounts: host.accounts(), bank, tries: triesOf, studio, auction });
     // What is open. Between two panels only the filter, the sliders, the parts on the table and the card of the vault are kept.
     const freshUi = ({ filter = "all", sliders = {}, table = {}, currency = "uah" } = {}) => ({ floor: 4, ride: null, sel: null, tab: "", step: null, result: null, pick: null, slot: null, view: null, hand: null, bill: null, paid: null, currency, to: "", who: null, sent: null, logOf: "all", amount: "", typed: false, all: false, tried: null, filter, sliders, table });
 
@@ -1172,24 +1181,28 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
       cityLife();
       if (!lab) return;
       if (studio) { Object.assign(THINGS, window.CrypLabStudio.things(studio.design().order)); ownWallets(); }
+      if (auction) Object.assign(THINGS, window.CrypLabAuction.things());
       const c = context();
       patch(el.art, art(c));
       patch(el.studio, studio ? studio.world() : "");
+      patch(el.hall, auction ? auction.world() : "");
       patch(el.plates, plates(c));
       el.plates.classList.toggle("off", Boolean(ui.sel));
       el.floors.forEach((node, floor) => {
         node.classList.toggle("on", (ui.ride ?? ui.floor) === floor);
         if (floor === 2) node.classList.toggle("dim", !studio);
+        if (floor === 1) node.classList.toggle("dim", !auction);
         node.setAttribute("aria-pressed", String(ui.floor === floor));
       });
       el.cabinButton.setAttribute("aria-label", `Ліфт, зараз: ${FLOORS[ui.floor]}. Тягни вгору або вниз`);
       patch(el.icon, bookIcon(c));
-      patch(el.made, made ? madeScreen(made) : "");
+      patch(el.made, made ? madeScreen(made) : auction ? auction.wonScreen() : "");
       const tools = studio && !ui.sel && ui.floor === 2 && ui.ride === null ? studio.low() : "";
       patch(el.low, tools + (ui.sel || isWide() || flat() || (studio && studio.arranging()) ? "" : minimap(c))); // a wide screen shows the floor whole; a phone on its side has no room
       patch(el.alerts, ui.sel ? "" : alerts(c, note));
       el.panel.hidden = !ui.sel;
-      el.panel.classList.toggle("studio", Boolean(ui.sel) && isStudio(ui.sel));
+      el.panel.classList.toggle("studio", Boolean(ui.sel) && isMenu(ui.sel));
+      el.panel.classList.toggle("hall", Boolean(ui.sel) && isHall(ui.sel));
       if (ui.sel) {
         el.panel.style.setProperty("--c", THINGS[ui.sel][3]);
         el.panel.setAttribute("aria-label", THINGS[ui.sel][0]);
@@ -1198,6 +1211,8 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
         if (opened && !calm()) el.panel.animate([{ transform: flat() ? "translateX(100%)" : "translateY(100%)" }, { transform: "none" }], { duration: 320, easing: "cubic-bezier(.3,.7,.2,1)" });
       }
       place(animated);
+      // A thing won while the player was away: its window needs the card.
+      if (auction && !cards && !wait && !wonAsked && auction.isWon()) { wonAsked = true; readCards().then(() => { if (!cards && wonAsked) wonAsked = "failed"; }); }
       if (studio && ui.floor === 2 && ui.ride === null && !cards && !wait && !looked && studio.missing()) { looked = true; readCards(); }
     }
 
@@ -1238,6 +1253,50 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
         toWorld: (x) => { const { width, height } = size(), { k, ox } = frameOf(width, height, cabinAt(ui.floor)); return (x - el.view.getBoundingClientRect().left - ox) / k + (isWide() ? 0 : camera.x); }
       });
       studio.adopt(design);
+    }
+
+    // ---- The auction hall ----
+    // What this device has already told the player: the ids of the news.
+    const newsKey = () => "crypLabNews:" + host.uid;
+    function readNews() { try { return JSON.parse(localStorage.getItem(newsKey())); } catch (error) { return null; } }
+    function keepNews(ids) { try { localStorage.setItem(newsKey(), JSON.stringify(ids)); } catch (error) { /* they are told again on the next visit */ } }
+    function openAuction(market) {
+      if (!auction && (!market || !window.CrypLabAuction)) return;
+      if (!auction) {
+        auction = window.CrypLabAuction.create({
+          kit: { uah, num, row, text, warn, none, button, sprite, digits, timeLeft, count, effectOf, statCells, speedCells },
+          open: () => (ui && ui.sel && isHall(ui.sel) ? ui.sel : null), now: () => host.serverNow(), money: () => live(lab, host.serverNow()).vault.uah, debt: () => live(lab, host.serverNow()).debt, busy: () => wait, render: () => render(), nick: () => host.player().playerName || "CRYP", loaded: () => Boolean(cards) || wonAsked === "failed", readNews, keepNews,
+          cards: () => { const repair = inRepair(lab); return (cards || []).filter((card) => !lab.field[card.id] && card.id !== repair).sort((a, b) => b.rating - a.rating || b.madeAt - a.madeAt); },
+          parts: () => lab.parts, design: () => (studio ? studio.design() : {}), goto: (id, more) => { if (auction) render(); go(id, more); }, toServer,
+          send: async (type, payload) => {
+            if (studio) await studio.flush();
+            const data = await send("market", { ...payload, do: type }), { saved = [], dropped = [] } = (data && data.result) || {};
+            if (!data) askedAt = 0; // somebody was faster: what is there now is asked for at once
+            if (cards) cards = cards.filter((card) => !dropped.includes(card.id) && !saved.some((one) => one.id === card.id)).concat(saved);
+            return data;
+          }
+        });
+        if (document.fonts && document.fonts.load) document.fonts.load('8px "Press Start 2P"', "АБВїєABC").then(() => { if (auction) { auction.fonts(); render(); } }, () => {});
+      }
+      if (auction.adopt(market, lab.news)) { cards = null; wonAsked = false; if (!wait) needCards(); }
+      if (market) askedAt = host.serverNow();
+    }
+    // The other players go on while this one looks: the auction is asked for again and again, but only while it matters. Quiet: nothing
+    // waits for the answer, and an answer older than what the player has done meanwhile is thrown away.
+    async function lookAgain() {
+      if (!auction || wait || asking || document.hidden) return;
+      const gap = auction.every();
+      if (gap === null || host.serverNow() - askedAt < gap) return;
+      const mine = session, was = answers;
+      asking = true;
+      askedAt = host.serverNow();
+      try {
+        const data = await host.request("marketLook", { rev: auction.rev() });
+        if (mine !== session || was !== answers || wait || !data.lab) return;
+        lab = { ...lab, ...data.lab };
+        openAuction(lab.market);
+        render();
+      } catch (error) { /* the next look comes by itself */ } finally { if (mine === session) asking = false; }
     }
 
     // The storage and the switchboard keep the height of their tallest tab (parts shown whole), so switching tabs or filters
@@ -1290,7 +1349,7 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
       }
       if (ui.sel) {
         // The menu of the design is tall, so its machine is not enlarged and stands in what is left above the menu.
-        const menu = isStudio(ui.sel), above = height - el.panel.offsetHeight;
+        const menu = isMenu(ui.sel), above = height - el.panel.offsetHeight;
         const [, x, floor] = THINGS[ui.sel], k = (menu ? (wide ? 1.15 : 1) : wide ? 1.35 : level ? 1.25 : 1.55) * fit;
         const y = WORLD.tops[floor] + (floor === 5 ? 150 : menu ? 116 : 140);
         // A phone on its side: the panel stands at the right, the thing is shown in the middle of what is left.
@@ -1357,8 +1416,10 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
       try {
         const data = await host.request(type, payload);
         if (mine !== session) return null;
+        answers += 1;
         lab = data.lab;
         openStudio(lab.design);
+        openAuction(lab.market);
         return data;
       } catch (error) {
         if (mine === session) toast(error.message);
@@ -1377,6 +1438,7 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
       try {
         const answer = await host.transfer(action, data);
         if (mine !== session) return null;
+        answers += 1;
         if (answer.lab && answer.lab.vault) lab = answer.lab; // in labFind it is `true`: a card of the vault
         return answer;
       } catch (error) {
@@ -1482,6 +1544,7 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
       ui = { ...freshUi(ui), floor: THINGS[id][2], sel: id, tab: id === "store" ? "raw" : id === "multi" ? "repair" : id === "meter" ? "bill" : "make", ...more };
       if (id === "vault" && bank && bank.pending) ui.step = "wait";
       if (studio && isStudio(id)) studio.enter(id.slice(2));
+      if (auction && isHall(id)) auction.enter(id.slice(2));
       render(true, opened);
       needCards();
       if (id === "vault") openVault();
@@ -1490,7 +1553,7 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
     // its height is that of its tallest tab, so the cards must be known before they are looked at.
     async function needCards() {
       const { sel, step } = ui;
-      if (cards || wait || !(sel === "store" || step === "choose" || sel === "multi" || ui.hand || (sel && isStudio(sel)))) return;
+      if (cards || wait || !(sel === "store" || step === "choose" || sel === "multi" || ui.hand || (sel && isMenu(sel)))) return;
       readCards();
     }
     async function readCards() {
@@ -1502,6 +1565,7 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
       const x = THINGS[ui.sel][1];
       if (x !== null) camera.x = x - size().width / 2;
       if (studio && isStudio(ui.sel)) studio.flush();
+      if (auction && isHall(ui.sel)) auction.leave();
       ui = { ...freshUi(ui), floor: ui.floor };
       render(true);
     }
@@ -1527,11 +1591,12 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
     const ACTS = {
       exit: () => leave(),
       studio: (arg) => studio.act(arg),
+      auction: (arg) => auction.act(arg),
       shop: () => leave(host.toShop),
       open: (id) => { if (ui.sel) shut(); else go(id); },
       shut,
       goto: (id) => go(id),
-      back: () => set(ui.step === "card" && ui.hand ? { step: null, view: null } : { step: null, view: null, slot: null, hand: null, to: "", who: null, amount: "", all: false }),
+      back: () => (isHall(ui.sel) ? auction.back() : set(ui.step === "card" && ui.hand ? { step: null, view: null } : { step: null, view: null, slot: null, hand: null, to: "", who: null, amount: "", all: false })),
       bank: () => leave(host.toBank),
       tab: (tab) => set({ tab, step: null, bill: null }),
       filter: (filter) => set({ filter }),
@@ -1705,6 +1770,7 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
 
     function onInput(event) {
       if (event.target.dataset.studio) { studio.input(event.target); return; }
+      if (event.target.dataset.auction) { auction.input(event.target); return; }
       if (event.target.dataset.number) {
         const field = event.target, to = digitsOf(field.value);
         // The spaces are put in while the caret is at the end; in the middle of the number they would throw it about.
@@ -1805,7 +1871,7 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
       if (book && ["ArrowLeft", "ArrowRight"].includes(event.key)) book.turn(event.key === "ArrowLeft" ? -1 : 1);
       if (event.key === "Escape") {
         event.preventDefault();
-        if (book) book.close(); else if (made) ACTS.madeStore(); else if (studio && studio.arranging()) { studio.stopArranging(); render(); } else if (ui && ui.sel) shut(); else if (!night || night.step !== "light") leave();
+        if (book) book.close(); else if (made) ACTS.madeStore(); else if (auction && auction.isWon()) auction.closeWon(); else if (studio && studio.arranging()) { studio.stopArranging(); render(); } else if (ui && ui.sel) shut(); else if (!night || night.step !== "light") leave();
       } else if (el && event.target === el.cabinButton && ["ArrowUp", "ArrowDown"].includes(event.key)) {
         event.preventDefault();
         ui = { ...ui, floor: Math.max(0, Math.min(5, ui.floor + (event.key === "ArrowUp" ? -1 : 1))) };
@@ -1829,7 +1895,7 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
       node.setAttribute("role", "dialog");
       node.setAttribute("aria-modal", "true");
       node.setAttribute("aria-label", "Лабораторія");
-      node.innerHTML = `<div class="lab-col"><div class="lab-night" hidden></div><div class="lab away" hidden><div class="lab-view"><div class="lab-world"><div class="lab-art"></div><div class="lab-studio-place"></div><div class="lab-plates"></div>`
+      node.innerHTML = `<div class="lab-col"><div class="lab-night" hidden></div><div class="lab away" hidden><div class="lab-view"><div class="lab-world"><div class="lab-art"></div><div class="lab-hall-place"></div><div class="lab-studio-place"></div><div class="lab-plates"></div>`
         + `<nav class="lab-shaft" aria-label="Ліфт"><img src="${ART}lift-shaft.png" alt="" draggable="false">${FLOORS.map((name, floor) => `<button type="button" class="${floor < 3 ? "dim" : ""}" data-do="floor" data-arg="${floor}" aria-label="Викликати ліфт: ${name.slice(4)}" style="top:${WORLD.tops[floor]}px"><span>${name[0]}</span></button>`).join("")}`
         + `<div class="lab-cabin"><i></i><button type="button"><img src="${ART}lift-cabin.png" alt="" draggable="false"></button></div></nav></div>`
         + `<div class="lab-signs">${FLOORS.map((name, floor) => `<span style="top:${WORLD.tops[floor] - 20}px">${name}</span>`).join("")}</div></div>`
@@ -1837,7 +1903,7 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
         + `<i class="lab-safe left" aria-hidden="true"></i><i class="lab-safe right" aria-hidden="true"></i><div class="lab-alerts"></div><div class="lab-low"></div><section class="lab-panel" hidden></section></div><div class="lab-made-place"></div><div class="lab-book-place"></div><div class="lab-toast" role="status"></div></div><div class="lab-veil" aria-hidden="true"></div>`;
       const find = (selector) => node.querySelector(selector);
       el = {
-        root: node, col: find(".lab-col"), night: find(".lab-night"), lab: find(".lab"), view: find(".lab-view"), world: find(".lab-world"), art: find(".lab-art"), studio: find(".lab-studio-place"),
+        root: node, col: find(".lab-col"), night: find(".lab-night"), lab: find(".lab"), view: find(".lab-view"), world: find(".lab-world"), art: find(".lab-art"), studio: find(".lab-studio-place"), hall: find(".lab-hall-place"),
         plates: find(".lab-plates"), shaft: find(".lab-shaft"), head: find(".lab-roofbar"), safeLeft: find(".lab-safe.left"), safeRight: find(".lab-safe.right"), floors: [...node.querySelectorAll(".lab-shaft > button")], cabin: find(".lab-cabin"), cabinButton: find(".lab-cabin button"),
         signs: find(".lab-signs"), icon: find(".lab-icon-place"), alerts: find(".lab-alerts"), low: find(".lab-low"), panel: find(".lab-panel"), made: find(".lab-made-place"), book: find(".lab-book-place"), toast: find(".lab-toast"), veil: find(".lab-veil")
       };
@@ -1886,7 +1952,7 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
       history.pushState({ crypLab: true }, "");
       window.addEventListener("popstate", out);
       document.addEventListener("keydown", onKey);
-      ticker = setInterval(() => { if (!document.hidden && !swipe) render(); if (lab) watchTransfer(); }, 1000);
+      ticker = setInterval(() => { if (!document.hidden && !swipe) render(); if (lab) { watchTransfer(); lookAgain(); } }, 1000);
       if (host.player().hasLab) enter();
       else {
         night = { step: "buy", stage: 0, lit: false, sale: true };
@@ -1937,7 +2003,7 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
       if (studio) studio.destroy();
       dropWallets();
       el.root.remove();
-      el = studio = painted = host = lab = cards = ui = night = city = bank = swipe = null;
+      el = studio = auction = painted = host = lab = cards = ui = night = city = bank = swipe = null;
     }
 
     // The button and the phone's own "back" do the same: the browser history has one entry for the laboratory.
@@ -2000,8 +2066,9 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
         if (mine !== session) return;
         const complete = await bringTries(loaded);
         if (complete.design) await pictures(["design-room", "design-body", "design-light", "design-glow"]);
+        if (complete.market) await pictures(["auction-room"]);
         if (mine === session) openStudio(complete.design);
-        if (mine === session) { lab = complete; cards = stored; note = placed(lab).some((item) => item.card.worn); }
+        if (mine === session) { lab = complete; cards = stored; note = placed(lab).some((item) => item.card.worn); openAuction(complete.market); }
       };
       const wide = !quick && isCity();
       const seen = again ? render() : dip(() => { el.root.classList.add("on"); render(); }, wide ? pictures(nightPictures(true)) : null);
@@ -2087,7 +2154,9 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
     // The laboratory that came with a heartbeat (it was settled on the server).
     function receive(next) {
       if (!el || !lab || wait) return;
+      answers += 1;
       lab = next;
+      openAuction(lab.market);
       render();
     }
 

@@ -32,6 +32,9 @@ const PRICES = {
 const MAX_RAW_KG = 100; // one purchase
 const LIGHT_PRICE = 10; // UAH per kWh
 const FUND_RATE = 0.3; // this share of every payment for the light goes to the Fund
+// The auction: the seller pays 5 % up to 50 000 UAH and 10 % of what is above it; the next bid is at least 5 % higher; a bidding lasts
+// 6, 24 or 48 hours and a bid in the last 5 minutes adds 5 more.
+const AUCTION = { feeFree: 50000, feeLow: 0.05, feeHigh: 0.1, step: 0.05, hours: [6, 24, 48], lateMs: 300000 };
 const DEBT_FEE_RATE = 0.25; // withheld from a withdrawal while there is a laboratory debt
 const TOP_UP_FREE = 100000; // UAH a day (Kyiv) without a fee
 const TOP_UP_FEE_RATE = 0.05; // of the part above TOP_UP_FREE
@@ -114,7 +117,7 @@ const speedPerMs = (chip, speed) => speed / (CHIPS[chip].per === "h" ? HOUR_MS :
 
 module.exports = {
   Q_MAX, MINUTE_MS, HOUR_MS, MACHINES, RAW, CHIP_IDS, MAX_LEVEL, SERVER_COUNT, SLOTS_PER_COLUMN, SLOTS_PER_SERVER, PRICES, MAX_RAW_KG,
-  LIGHT_PRICE, FUND_RATE, DEBT_FEE_RATE, TOP_UP_FREE, TOP_UP_FEE_RATE, MIN_AMOUNT, MAX_BILLS, ONLINE_GAP_MS, RECIPES, REPAIR_COST,
+  LIGHT_PRICE, FUND_RATE, AUCTION, DEBT_FEE_RATE, TOP_UP_FREE, TOP_UP_FEE_RATE, MIN_AMOUNT, MAX_BILLS, ONLINE_GAP_MS, RECIPES, REPAIR_COST,
   MELT_RETURN, FULL_MINUTES, REPAIR_MINUTES, MELT_MINUTES, TIME_MIN, SLIDER_MAX, HIDDEN_SLIDERS, TRIES_KEPT, CHIPS,
   fullMs, improveMs, repairMs, meltMs, successOf, meltReturn, cardStats, speedPerMs
 };

@@ -60,7 +60,8 @@
     const past = [];
     let tag = null;
     const turn = { a: 0, to: 0, held: false };
-    const painter = new Painter(() => design, host.nick);
+    let guest = null; // while the tiles are drawn: what came on the card that is open
+    const painter = new Painter(() => (guest ? { ...design, paints: { ...design.paints, ...guest.paints }, drawings: { ...design.drawings, ...guest.drawings } } : design), host.nick);
     const faces = new Map(); // the painted cards as pictures
 
     const fresh = () => ({ side: "front", trial: null, word: 0, part: "shape", sheet: "scene", light: "glow", reverse: false, draw: null, ink: "r", card: null, coin: null, shelf: false, ask: false, wipe: false, arrange: false, drag: null, hit: null });
@@ -125,8 +126,21 @@
     const cardNow = () => cards().find((card) => card.id === (open() === "show" ? design.exhibit.card : s.card)) || cards()[0];
     const isFixed = (card) => card.server !== null || Boolean(card.repair);
     const made = (id) => { if (edits.has(id)) return edits.get(id); const card = host.cards().find((item) => item.id === id); return (card && card.look) || null; };
-    const lookOf = (id) => ({ ...LOOK, ...made(id) });
-    const isMine = (group, id) => { const item = LISTS[group][id]; return !item || !item[1] || Boolean(design.own[(FAMILY[group] || group) + ":" + id]); };
+    // What came on a card that was bought on the auction: { own: ["sticker:dragon", ...], paints, drawings } or null. The player may use
+    // it on this card and on no other; it goes with the look to the painter and never to the server.
+    const cameOf = (id) => { const card = host.cards().find((item) => item.id === id); return (card && card.came) || null; };
+    const dressed = (id, look) => { const came = cameOf(id); return came ? { ...look, came } : look; };
+    const bare = ({ came, ...look }) => look;
+    const isGuest = (id) => /^x\d+$/.test(id);
+    const lookOf = (id) => dressed(id, { ...LOOK, ...made(id) });
+    const isBought = (group, id) => { const item = LISTS[group][id]; return !item || !item[1] || Boolean(design.own[(FAMILY[group] || group) + ":" + id]); };
+    const isMine = (group, id) => { if (isBought(group, id)) return true; const came = group in COIN ? null : cameOf(cardNow().id); return Boolean(came && came.own.includes((FAMILY[group] || group) + ":" + id)); };
+    // Whether everything on the look is the player's own, so that it may be put on other cards too.
+    const isOwnLook = (look) => {
+      const had = (group, id, list) => Boolean(list && list[id]) || (!isGuest(id) && isBought(group, id));
+      return (look.paint === "mix" || had("paint", look.paint, design.paints)) && ["pattern", "fan", "c1", "c2", "glow"].every((group) => had(group, look[group]))
+        && look.stickers.every((item) => had("sticker", item.id, design.drawings)) && look.texts.every((one) => had("tstyle", one.style) && had("c1", one.color));
+    };
 
     // One step back for the cards and the coin. Steps with the same `name` in a row are one step.
     function keep(name = null) {
@@ -150,7 +164,7 @@
     function change(patch) {
       const card = cardNow(), old = lookOf(card.id);
       if (isFixed(card)) return;
-      edits.set(card.id, { ...old, ...(typeof patch === "function" ? patch(old) : patch) });
+      edits.set(card.id, bare({ ...old, ...(typeof patch === "function" ? patch(old) : patch) }));
       changed(false);
     }
     // The design of a coin that is open now. An issued coin stays as it is for ever.
@@ -203,9 +217,9 @@
     // ---- The small pictures of the menu ----
     let drawnFor = null;
     function drawTiles() {
-      const room = open(), letter = coinNow().sign || coinNow().tick, key = JSON.stringify([letter, design.looks, design.paints, Object.keys(design.drawings)]);
+      const room = open(), letter = coinNow().sign || coinNow().tick, came = cameOf(cardNow().id), key = JSON.stringify([letter, design.looks, design.paints, Object.keys(design.drawings), came]);
       if (!room) return;
-      if (key !== drawnFor) { painter.tiles(letter, design.looks); drawnFor = key; }
+      if (key !== drawnFor) { guest = came; painter.tiles(letter, design.looks); guest = null; drawnFor = key; }
       if (room === "press") painter.coinTiles(s.part, coin());
       host.render();
     }
@@ -242,10 +256,10 @@
       const items = [...more.map(([id, label]) => [id, label, 0, true]), ...Object.entries(LISTS[name]).map(([id, item]) => [id, item[0], item[1], false])];
       const tone = name === "sticker" || name === "icon" ? "shelf" : name === "glow" ? "shelf glows" : "";
       return tiles(title, items.map(([id, label, price, own]) => {
-        const bought = price && isMine(name, id);
-        return { label, img: painter.imgs[family + ":" + id], tall: TALL.includes(name) || family === "sticker", on: name === "sticker" ? Boolean(t && t.group === name && t.id === id) : chosen === id, arg: [own && s.wipe ? "drop" : "pick", name + "," + id],
-          note: own ? (s.wipe ? "видалити" : "моє") : bought ? "куплено" : price ? money(price) : "безплатно", tone: own && s.wipe ? "bad" : own || bought ? "get" : price ? "gold" : "" };
-      }), tone, family === "sticker" ? `<button type="button" class="new" ${act("draw", name)}><b>+</b><span>Своя</span></button>` : "") + (more.length ? button(s.wipe ? "Готово" : "Видалити свої", "wipe", "", "lab-quiet") : "");
+        const bought = price && isMine(name, id), brought = isGuest(id) || (bought && !isBought(name, id));
+        return { label, img: painter.imgs[family + ":" + id], tall: TALL.includes(name) || family === "sticker", on: name === "sticker" ? Boolean(t && t.group === name && t.id === id) : chosen === id, arg: [own && s.wipe && !isGuest(id) ? "drop" : "pick", name + "," + id],
+          note: brought ? "з картою" : own ? (s.wipe ? "видалити" : "моє") : bought ? "куплено" : price ? money(price) : "безплатно", tone: own && s.wipe && !brought ? "bad" : own || bought ? "get" : price ? "gold" : "" };
+      }), tone, family === "sticker" ? `<button type="button" class="new" ${act("draw", name)}><b>+</b><span>Своя</span></button>` : "") + (more.some(([id]) => !isGuest(id)) ? button(s.wipe ? "Готово" : "Видалити свої", "wipe", "", "lab-quiet") : "");
     }
     const tiles = (title, items, tone = "", first = "") => `<div class="lab-tiles ${tone}"><h3>${title}</h3><div>${first}${items.map((item) => `<button type="button" ${act(...item.arg)} aria-pressed="${item.on}"><img src="${item.img || "data:,"}" alt="" class="${item.tall ? "tall" : ""}"><span>${item.label}</span><small class="${item.tone || ""}">${item.note || ""}</small></button>`).join("")}</div></div>`;
     const field = (label, name, value, max, tone = "") => `<label class="lab-field ${tone}">${label}<input type="text" autocomplete="off" data-studio="${name}" value="${plain(value)}" maxlength="${max}"></label>`;
@@ -326,16 +340,17 @@
     function panel() {
       const room = open(), painted = look(), now = coin(), card = cardNow(), part = s.part, t = s.trial;
       const [scene, kind] = preview(room);
-      const own = (list, name) => mine(list).map((id, i) => [id, `${name} ${i + 1}`]);
+      const came = cameOf(card.id) || { paints: {}, drawings: {} };
+      const own = (list, name, guests = {}) => Object.keys(guests).map((id, i) => [id, `З картою ${i + 1}`]).concat(mine(list).map((id, i) => [id, `${name} ${i + 1}`]));
       const parts = [];
       let hint = "";
       const fixed = ["paint", "neon", "plot", "grave"].includes(room) && isFixed(card);
       if (fixed) parts.push(fixedNote(card), room === "paint" ? kept(true) : "");
-      else if (room === "paint") parts.push(group("paint", "Колір корпусу", own(design.paints, "Мій")), group("pattern", "Візерунок"));
+      else if (room === "paint") parts.push(group("paint", "Колір корпусу", own(design.paints, "Мій", came.paints)), group("pattern", "Візерунок"));
       if (room === "neon" && !fixed) parts.push(...(s.light === "glow" ? [group("glow", "Сяйво навколо карти")] : s.light === "fan" ? [group("fan", "Вентилятори")] : [group("c1", "Лівий колір"), group("c2", "Правий колір")]));
       if (room === "plot" && !fixed) {
         if (lookOf(card.id).stickers.length) parts.push(button("Зняти останню наліпку", "unstick", "", "lab-quiet"));
-        parts.push(group("sticker", "Вибери наліпку", own(design.drawings, "Моя")));
+        parts.push(group("sticker", "Вибери наліпку", own(design.drawings, "Моя", came.drawings)));
         hint = "Тягни наліпку по карті, щоб поставити її де хочеш. На звороті найбільше місця.";
       }
       if (room === "grave" && !fixed) {
@@ -435,7 +450,7 @@
       },
       buy, undo,
       flip: () => { s = { ...s, side: s.side === "front" ? "back" : "front" }; host.render(); },
-      next: () => { const all = cards(), i = all.findIndex((card) => card.id === cardNow().id); tag = null; s = { ...s, card: all[(i + 1) % all.length].id, trial: null, word: 0 }; host.render(); },
+      next: () => { const all = cards(), i = all.findIndex((card) => card.id === cardNow().id); tag = null; s = { ...s, card: all[(i + 1) % all.length].id, trial: null, word: 0 }; host.render(); tilesSoon(0); },
       turn: () => { face(!s.reverse); host.render(); },
       luck: () => {
         if (locked()) return;
@@ -498,8 +513,9 @@
       stand: (id) => { const what = design.exhibit.kind === "card" ? "card" : "coin"; if (id === (what === "card" ? cardNow() : inCase()).id) return; s = { ...s, [what]: id, word: 0 }; tag = null; stand({ [what]: id }); },
       takeCard: () => host.take(cardNow().id),
       keepLook: () => {
-        const now = lookOf(cardNow().id), i = design.looks.findIndex((one) => sign(one) === sign(now));
+        const now = bare(lookOf(cardNow().id)), i = design.looks.findIndex((one) => sign(one) === sign(now));
         if (i >= 0) { host.toast(`Такий вигляд уже збережено: Вигляд ${i + 1}.`); return; }
+        if (!isOwnLook(now)) { host.toast("На карті є те, що прийшло з нею від іншого гравця. Носити це можна, а копіювати на інші карти ні."); return; }
         if (design.looks.length >= LOOKS_MAX) { host.toast(`Більше ${LOOKS_MAX} виглядів не поміститься.`); return; }
         design = { ...design, looks: [...design.looks, now] };
         s = { ...s, wipe: false };
@@ -732,12 +748,15 @@
     function cardFace(id, n = 0) {
       const mine = design && made(id);
       if (!mine) return null;
-      return cached(n + JSON.stringify([{ ...LOOK, ...mine }, design.paints[mine.paint]]), () => cropped({ ...LOOK, ...mine }, n * 0.09));
+      const look = lookOf(id);
+      return cached(n + JSON.stringify([look, design.paints[mine.paint]]), () => cropped(look, n * 0.09));
     }
     // The same card in its slot on a server. `step`: of the fans; 4 only when the light around the card moves.
     function slotFace(id, step = 0) {
       const mine = design && made(id);
-      return mine && (step < 4 || painter.moves(mine)) ? cached(`slot${step}` + JSON.stringify([mine, design.paints[mine.paint]]), () => url(painter.mini({ ...LOOK, ...mine }, step))) : null;
+      if (!mine || (step === 4 && !painter.moves(mine))) return null;
+      const look = lookOf(id);
+      return cached(`slot${step}` + JSON.stringify([look, design.paints[mine.paint]]), () => url(painter.mini(look, step)));
     }
     const coinOf = (id) => design.coins.find((one) => one.id === id) || design.coins[0];
     const coinFace = (id, stand = false) => { const one = coinOf(id); return cached("coin" + stand + JSON.stringify([one, design.metals, design.drawings[one.icon]]), () => url(painter.coinSheet({ ...one, fx: "none" }, 1, 0, stand))); };

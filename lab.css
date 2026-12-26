@@ -155,6 +155,8 @@
 /* The debt under the title and the cards that have stopped. */
 .lab-root .lab-strip { position: absolute; left: 0; top: calc(80px + var(--safe-top)); display: flex; align-items: center; justify-content: space-between; width: 100%; height: 44px; padding: 0 16px; border-top: 2px solid #FF4860; border-bottom: 2px solid #FF4860; background: #4A0A22; color: #FFFFFF; font-size: 21px; font-weight: 600; }
 .lab-strip span:last-child { color: #FFC2CC; }
+.lab-root .lab-strip.news { border-color: #D45CFF; background: #35106A; }
+.lab-strip.news span:last-child { color: #E9C4FF; }
 .lab-note { position: absolute; left: 16px; right: 16px; max-width: 448px; margin: 0 auto; bottom: calc(60px + var(--safe-bottom)); display: grid; grid-template-columns: minmax(0, 1fr) 44px; gap: 10px 12px; padding: 12px; background: #0C0822; border: 2px solid #FBBF24; box-shadow: 4px 4px 0 #92400E; }
 .lab-note b { display: block; font-size: 22px; font-weight: 600; line-height: 23px; }
 .lab-note p { color: #C9C0EE; font-size: 18px; line-height: 19px; }
@@ -691,6 +693,7 @@
 .lab-book .tiles button { display: grid; grid-template-columns: 46px 1fr; align-items: center; gap: 8px; padding: 6px 6px; background: #DCD2F7; box-shadow: inset 0 0 0 2px #211A4E; color: #211A4E; font-size: 19px; line-height: 20px; text-align: left; }
 .lab-book .tiles button > span { height: 40px; }
 .lab-book .tiles b { font-weight: 600; }
+.lab-book .tiles button:last-child:nth-child(odd) { grid-column: 1 / -1; }
 .lab-book .raw { flex: 1 1 200px; display: grid; grid-template-columns: 1fr 1fr; grid-auto-rows: minmax(94px, 1fr); gap: 8px; max-height: 280px; }
 .lab-book .raw .paper { display: flex; flex-direction: column; gap: 5px; padding: 7px; font-size: 19px; line-height: 20px; text-align: center; }
 .lab-book .raw .paper > span:first-child { flex: 1; min-height: 0; position: relative; }
@@ -731,6 +734,7 @@
 .lab-book .servers { --cols: 56px 1fr 1fr; }
 .lab-book .light { --cols: 42px 50px 1fr 1fr 50px; }
 .lab-book .fees { --cols: 1fr 84px; }
+.lab-book .bids { --cols: 1fr 1fr 1fr; }
 
 /* A short message of the laboratory itself: server errors and small news. */
 .lab-toast { position: absolute; left: 16px; right: 16px; max-width: 448px; margin: 0 auto; bottom: calc(64px + var(--safe-bottom)); z-index: 5; text-align: center; pointer-events: none; }
@@ -898,3 +902,100 @@
 .lab-root.flat .lab-note { bottom: calc(16px + var(--safe-bottom)); }
 .lab-root.flat .lab-panel { left: auto; right: 0; top: 0; width: min(55%, 440px); max-height: none; min-height: 0 !important; padding: calc(12px + var(--safe-top)) calc(16px + var(--safe-right)) 0 16px; border-top: 0; border-left: 3px solid var(--c); box-shadow: -10px 0 30px rgba(10, 7, 34, .8); }
 .lab-root.flat .lab-panel .lab-body { margin-right: calc(-16px - var(--safe-right)); padding-right: calc(16px + var(--safe-right)); }
+
+/* ---- The auction hall (lab-auction.js). The picture: docs/lab/mockups/auction/auction.py ---- */
+.lab-hall { position: absolute; left: 32px; top: 392px; width: 1472px; height: 232px; overflow: hidden; pointer-events: none; }
+.lab-hall .hall { position: absolute; left: 0; top: 0; width: 1472px; height: 232px; background: url(assets/lab/auction-room.png?v=6) 0 0/1472px 928px; image-rendering: pixelated; }
+.lab-hall .screen { position: absolute; display: flex; align-items: center; justify-content: center; }
+.lab-hall .screen > span { color: #A99CF0; font-size: 22px; font-weight: 600; }
+.lab-hall .screen[data-key] { animation: lab-lot-on .36s steps(6, end); }
+@keyframes lab-lot-on { from { opacity: 0; clip-path: inset(48% 0); } to { opacity: 1; clip-path: inset(0); } }
+/* The hologram: the thing floats, a line of light runs over it. */
+.lab-hall .screen .lab-thing { filter: drop-shadow(0 0 9px var(--c)); }
+.lab-hall .screen .lab-thing, .lab-hall .mini { animation: lab-float 2.8s steps(7, end) infinite alternate; }
+.lab-hall .mini:nth-of-type(2n) { animation-delay: -1.6s; }
+@keyframes lab-float { from { transform: translateY(3px); } to { transform: translateY(-4px); } }
+.lab-hall .screen[data-key]::after { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 14px; background: linear-gradient(transparent, rgba(155, 243, 255, .55), transparent); mix-blend-mode: plus-lighter; animation: lab-scan 3.6s steps(36, end) infinite; }
+@keyframes lab-scan { from { transform: translateY(-14px); opacity: 1; } 45% { transform: translateY(112px); opacity: 1; } 46%, 100% { transform: translateY(112px); opacity: 0; } }
+/* Three beams over the arena. */
+.lab-hall .beams { position: absolute; left: 870px; top: 32px; width: 602px; height: 200px; overflow: hidden; mix-blend-mode: plus-lighter; }
+.lab-hall .beams i { position: absolute; left: 40px; top: -6px; width: 110px; height: 260px; transform-origin: 50% 0; background: linear-gradient(rgba(255, 79, 168, .75), rgba(255, 79, 168, 0) 68%); clip-path: polygon(46% 0, 54% 0, 100% 100%, 0 100%); animation: lab-beam 4.6s steps(34, end) infinite alternate; }
+.lab-hall .beams i:nth-child(2) { left: 246px; background: linear-gradient(rgba(63, 224, 255, .7), rgba(63, 224, 255, 0) 68%); animation-duration: 5.8s; animation-delay: -2s; }
+.lab-hall .beams i:nth-child(3) { left: 446px; background: linear-gradient(rgba(167, 107, 255, .85), rgba(167, 107, 255, 0) 68%); animation-duration: 5.2s; animation-delay: -3.4s; }
+@keyframes lab-beam { from { transform: rotate(-38deg); } to { transform: rotate(38deg); } }
+.lab-hall .mini { position: absolute; width: 124px; height: 90px; background-size: 100% 100%; image-rendering: pixelated; }
+.lab-hall .worn, .lab-thing.worn { filter: grayscale(1) brightness(.75); }
+.lab-hall .plate { position: absolute; display: flex; align-items: center; justify-content: center; overflow: hidden; color: #9BF3FF; font-size: 16px; line-height: 18px; white-space: nowrap; text-shadow: 0 0 6px rgba(63, 224, 255, .8); }
+.lab-hall .plate b { font-weight: 600; }
+.lab-hall .plate.big { justify-content: space-between; padding: 0 8px; color: #FFD25E; font-size: 21px; line-height: 22px; text-shadow: 0 0 7px rgba(251, 191, 36, .85); }
+.lab-hall .plate.big span { font-size: 18px; }
+.lab-hall > .hit { position: absolute; left: 864px; top: 0; width: 608px; height: 232px; opacity: 0; background: radial-gradient(closest-side, #FFF7D6, transparent); mix-blend-mode: plus-lighter; animation: lab-hit .7s steps(7); }
+.lab-thing { display: flex; flex: none; align-items: center; justify-content: center; width: calc(101px * var(--k)); height: calc(54px * var(--k)); }
+.lab-thing i { flex: none; image-rendering: pixelated; }
+
+.lab-panel.hall { height: min(582px, calc(100% - 236px - var(--safe-top))); }
+.lab-panel.hall .lab-head p { overflow: hidden; text-overflow: ellipsis; }
+.lab-panel.hall .lab-foot { display: flex; flex-direction: column; gap: 10px; margin: 0 -16px; padding: 10px 16px calc(18px + var(--safe-bottom)); background: #0C0822; }
+.lab-panel.hall .lab-body:has(+ .lab-foot) { padding-bottom: 6px; }
+.lab-panel.hall .lab-main { gap: 8px; }
+.lab-panel.hall .lab-row { padding: 8px 12px; }
+.lab-panel.hall h3 { margin-top: 4px; color: #C9C0EE; }
+.lab-root .lab-halls button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 52px; font-size: 18px; line-height: 19px; }
+.lab-halls svg { stroke: var(--c); }
+.lab-halls [aria-pressed="true"] svg { stroke: #0C0822; }
+.lab-seg { display: grid; grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; gap: 6px; }
+.lab-root .lab-seg button { display: flex; align-items: center; justify-content: center; min-height: 44px; background: #17113A; box-shadow: inset 0 0 0 2px #3B2F86; color: #D9D2F7; font-size: 19px; font-weight: 600; line-height: 20px; }
+.lab-root .lab-seg button[aria-pressed="true"] { background: #3B2F86; box-shadow: inset 0 0 0 2px #FFFFFF; color: #FFFFFF; }
+.lab-seg b { font-weight: 600; white-space: nowrap; }
+
+/* One thing in a list. */
+.lab-lots { display: flex; flex-direction: column; gap: 6px; }
+.lab-root .lab-lot { flex: none; display: grid; grid-template-columns: 101px minmax(0, 1fr) auto; align-items: center; gap: 10px; width: 100%; min-height: 66px; padding: 5px 12px 5px 8px; background: #17113A; box-shadow: inset 3px 0 0 var(--c); text-align: left; }
+.lab-lot b { display: block; color: var(--c); font-size: 20px; font-weight: 600; line-height: 21px; }
+.lab-lot em { display: block; font-size: 20px; font-style: normal; font-weight: 600; line-height: 20px; }
+.lab-lot small { display: block; overflow: hidden; color: #C9C0EE; font-size: 17px; font-weight: 500; line-height: 18px; text-overflow: ellipsis; white-space: nowrap; }
+.lab-lot strong { font-size: 22px; font-weight: 600; line-height: 23px; text-align: right; white-space: nowrap; }
+.lab-lot strong small { margin-top: 3px; }
+.lab-lot .lead { color: #7BEFA6; }
+.lab-lot .lost { color: #FF9CAB; }
+.lab-lot .worn { color: #FDE68A; }
+.lab-root .lab-lot.pick { grid-template-columns: 101px minmax(0, 1fr); }
+.lab-root .lab-lot.pick[aria-pressed="true"] { background: #2A2160; box-shadow: inset 0 0 0 2px #FFFFFF; }
+.lab-make { display: grid; grid-template-columns: 1fr 1fr 1.3fr; gap: 10px; }
+.lab-root .lab-make button { min-height: 50px; background: var(--c); box-shadow: 4px 4px 0 color-mix(in srgb, var(--c) 45%, #0C0822); color: #0C0822; font-size: 20px; font-weight: 600; line-height: 21px; white-space: nowrap; }
+.lab-price { display: flex; align-items: center; justify-content: space-between; padding: 12px; background: #0B2C48; box-shadow: inset 0 0 0 2px #3FE0FF; color: #A5F3FC; font-size: 20px; }
+.lab-price b { color: #FFFFFF; font-size: 34px; font-weight: 600; line-height: 35px; }
+.lab-cells .gives { margin-top: 3px; font-size: 20px; line-height: 20px; }
+.lab-bids { display: flex; flex-direction: column; gap: 4px; }
+.lab-bids div { display: grid; grid-template-columns: minmax(0, 1fr) auto 104px; gap: 10px; padding: 7px 12px; background: #17113A; }
+.lab-bids b { font-weight: 600; }
+.lab-bids small { color: #C9C0EE; font-size: 17px; text-align: right; white-space: nowrap; }
+.lab-bids .me { background: #0F2E2A; color: #7BEFA6; }
+.lab-root .lab-lead { padding: 10px 12px; background: #0F2E2A; color: #B6F7CC; font-size: 19px; line-height: 20px; }
+.lab-news { display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 12px; background: #0F2E2A; box-shadow: inset 0 0 0 2px #4ADE80; }
+.lab-news.outbid { background: #4A0A22; box-shadow: inset 0 0 0 2px #FF4860; }
+.lab-news.removed, .lab-news.unsold { background: #2E1F08; box-shadow: inset 0 0 0 2px #FBBF24; }
+.lab-news > div { flex: 1; min-width: 0; }
+.lab-news b { display: block; font-size: 20px; font-weight: 600; line-height: 21px; }
+.lab-news b small { margin-left: 4px; color: #C9C0EE; font-size: 17px; font-weight: 500; }
+.lab-news p { font-size: 18px; line-height: 19px; }
+.lab-root .lab-news button { flex: none; display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; background: rgba(12, 8, 34, .55); }
+
+/* The orders are the tiles of the board. */
+.lab-orders { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 10px; padding: 4px 2px 2px; }
+.lab-root .lab-order { position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px; min-height: 150px; padding: 12px 8px 10px; background: linear-gradient(color-mix(in srgb, var(--c) 34%, #120A3E), #120A3E 62%); box-shadow: inset 0 0 0 2px var(--c), 0 0 14px color-mix(in srgb, var(--c) 45%, transparent); color: #FFFFFF; line-height: 20px; text-align: center; }
+.lab-order .glow { display: flex; align-items: center; justify-content: center; height: 40px; margin-bottom: 2px; filter: drop-shadow(0 0 7px var(--c)); }
+.lab-order b { font-size: 21px; font-weight: 600; line-height: 22px; }
+.lab-order small { color: #D9D2F7; font-size: 17px; font-weight: 500; line-height: 18px; }
+.lab-order .who { color: var(--c); }
+.lab-order strong { margin-top: auto; padding-top: 4px; color: #FFD25E; font-size: 25px; font-weight: 600; line-height: 26px; text-shadow: 0 0 9px rgba(251, 191, 36, .55); }
+.lab-order em { position: absolute; right: -2px; top: 8px; padding: 2px 6px; background: #4ADE80; box-shadow: 0 0 12px rgba(74, 222, 128, .7); color: #06281C; font-size: 16px; font-style: normal; font-weight: 700; line-height: 17px; }
+.lab-order.big { align-self: center; width: 220px; margin-top: 4px; }
+.lab-root .lab-seg.parts button { min-height: 50px; }
+.lab-won .lab-made-top .card { width: 303px; height: 162px; }
+@media (max-width: 345px) { .lab-root .lab-lot { grid-template-columns: 76px minmax(0, 1fr) auto; gap: 6px; } .lab-lot .lab-thing { zoom: .75; } }
+.lab-root.flat .lab-panel.hall .lab-foot { margin: 0; padding: 0; background: none; }
+.lab-won .card { animation: lab-won .5s cubic-bezier(.2, .7, .3, 1) backwards; }
+.lab-won .txt { animation: lab-won-in .34s .35s ease-out backwards; }
+@keyframes lab-won { from { opacity: 0; transform: scale(.4); } 60% { opacity: 1; transform: scale(1.12); } }
+@keyframes lab-won-in { from { opacity: 0; } }

@@ -73,9 +73,47 @@ function thing(design, group, id, made = {}) {
 }
 const mixOf = (value, usual) => (value === undefined ? usual.slice() : Array.isArray(value) && value.length === 2 ? [whole(value[0], 0, 359), whole(value[1], 15, 85)] : broken());
 
-// The look of a card, rebuilt from what the browser has sent; null takes the paint off.
-function checkLook(design, look) {
+// What came on a card that was bought from another player: { own: ["sticker:dragon", ...] paid templates, paints, drawings: the
+// colours and drawings the other player had made, under names of their own (x1, x2 ...) }. All of it may be used on this card only.
+function withCame(design, came) {
+  if (!isObject(came)) return design;
+  const bought = Object.fromEntries((Array.isArray(came.own) ? came.own : []).map((key) => [key, true]));
+  return { ...design, own: { ...design.own, ...bought }, paints: { ...design.paints, ...came.paints }, drawings: { ...design.drawings, ...came.drawings } };
+}
+
+/*
+ * A card leaves its owner (the auction): the look as the next one gets it, { look, came }. The paid templates that are on it are
+ * noted, the colours and drawings an owner has made are put into the card: the next one has none of them. What is not on the
+ * card any more does not go with it, so `came` never grows from owner to owner.
+ */
+function packLook(design, look, before) {
+  if (!isObject(look)) return null;
+  const old = isObject(before) ? before : {}, bought = new Set(), came = { paints: {}, drawings: {} };
+  let last = 0;
+  const use = (group, id) => { if (own(PRICES[group], id) && PRICES[group][id] > 0) bought.add(`${group}:${id}`); return id; };
+  const take = (list, id) => {
+    const made = { ...design[list], ...old[list] };
+    if (!own(made, id)) return id;
+    const known = Object.keys(came[list]).find((key) => JSON.stringify(came[list][key]) === JSON.stringify(made[id]));
+    if (known) return known;
+    last += 1;
+    came[list][`x${last}`] = made[id];
+    return `x${last}`;
+  };
+  const packed = {
+    ...look, paint: use("paint", take("paints", look.paint)), pattern: use("pattern", look.pattern), fan: use("fan", look.fan), c1: use("light", look.c1), c2: use("light", look.c2), glow: use("glow", look.glow),
+    stickers: (look.stickers || []).map((item) => ({ ...item, id: use("sticker", take("drawings", item.id)) })),
+    texts: (look.texts || []).map((one) => ({ ...one, style: use("tstyle", one.style), color: use("light", one.color) }))
+  };
+  return { look: packed, came: { own: [...bought].sort(), ...came } };
+}
+// Whether packLook() needs the design of the owner: only when the card has something the owner has made.
+const hasMade = (look) => isObject(look) && (/^own\d+$/.test(look.paint) || (look.stickers || []).some((item) => /^my\d+$/.test(item.id)));
+
+// The look of a card, rebuilt from what the browser has sent; null takes the paint off. `came`: what came with this card.
+function checkLook(mine, look, came = null) {
   if (look === null) return null;
+  const design = withCame(mine, came);
   if (!isObject(look)) broken();
   const side = (value) => (value === "front" || value === "back" ? value : broken());
   const clean = {
@@ -170,4 +208,4 @@ function priceOf(design, { group, id }) {
   return PRICES[group][id];
 }
 
-module.exports = { PRICES, MAX, LETTERS, ROOMS, COIN, normalizeDesign, saveDesign, checkLook, priceOf };
+module.exports = { PRICES, MAX, LETTERS, ROOMS, COIN, normalizeDesign, saveDesign, checkLook, packLook, hasMade, priceOf };

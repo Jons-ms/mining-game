@@ -31,6 +31,9 @@
   const MAX_RAW_KG = 100;
   const LIGHT_PRICE = 10;
   const FUND_RATE = 0.3;
+  // The auction: the seller pays 5 % up to 50 000 UAH and 10 % of what is above it; the next bid is at least 5 % higher; a bidding lasts
+  // 6, 24 or 48 hours and a bid in the last 5 minutes adds 5 more.
+  const AUCTION = { feeFree: 50000, feeLow: 0.05, feeHigh: 0.1, step: 0.05, hours: [6, 24, 48], lateMs: 300000 };
   const DEBT_FEE_RATE = 0.25;
   const TOP_UP_FREE = 100000;
   const TOP_UP_FEE_RATE = 0.05;
@@ -113,7 +116,7 @@
   }
 
   return {
-    Q_MAX, MINUTE_MS, HOUR_MS, MACHINES, RAW, CHIP_IDS, MAX_LEVEL, SLOTS_PER_COLUMN, PRICES, MAX_RAW_KG, LIGHT_PRICE, FUND_RATE, DEBT_FEE_RATE,
+    Q_MAX, MINUTE_MS, HOUR_MS, MACHINES, RAW, CHIP_IDS, MAX_LEVEL, SLOTS_PER_COLUMN, PRICES, MAX_RAW_KG, LIGHT_PRICE, FUND_RATE, AUCTION, DEBT_FEE_RATE,
     TOP_UP_FREE, TOP_UP_FEE_RATE, MIN_TRANSFER, CONTACTS_KEPT, COMMENT_MAX, OTHER_BANK_FEE_RATE, OTHER_BANK_FREE, RECIPES, REPAIR_COST, MELT_RETURN, FULL_MINUTES, REPAIR_MINUTES, MELT_MINUTES, TIME_MIN, SLIDER_MAX, TRIES_KEPT, CHIPS,
     round, improveMs, meltReturn, speedPerMs, cardStats, topUpPrice, RAW_NAMES, CHIP_NAMES, SPRITES, spriteStyle
   };

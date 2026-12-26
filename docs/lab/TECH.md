@@ -78,7 +78,28 @@ Card = { id, chip, parts: [q mem, cool, power, board, firm], limitMs, workedMs, 
 
 Таємниць тут немає, але браузер отримує документ лише через `labAction`. Його читають тільки `state`, `buy` і дії `design*`; у відповідях інших дій поля `lab.design` немає.
 
-Вигляд карти — поле `look` у самій карті (на складі, на сервері, в ремонті): `{ paint, pattern, fan, c1, c2, glow, mix?, stickers: [{ id, x, y, side }], texts: [{ v, style, size, color, x, y, side, turn }] }`. Свої кольори й малюнки (`own1`, `my1`) карта називає за ключем із документа дизайну: **Аукціон під час продажу має вписати їх у карту**, бо в нового власника їх немає.
+Вигляд карти — поле `look` у самій карті (на складі, на сервері, в ремонті): `{ paint, pattern, fan, c1, c2, glow, mix?, stickers: [{ id, x, y, side }], texts: [{ v, style, size, color, x, y, side, turn }] }`. Свої кольори й малюнки (`own1`, `my1`) карта називає за ключем із документа дизайну. У нового власника їх немає, тому під час продажу `packLook()` (`lab-design.js`) вписує їх у саму карту: поле `came: { own: ["sticker:dragon"], paints: { x1: "#5ad85a" }, drawings: { x2: ["r..", ".r."] } }`, а в `look` стоять уже `x1`, `x2`. `own` — платні шаблони, які є на карті. `checkLook(design, look, came)` дозволяє все це лише на цій карті; `came` щоразу збирається наново з того, що є на карті, тож не росте від власника до власника. Коли річ повертається продавцеві, карта та сама, що була.
+
+### `labMarket/main` — Аукціон
+
+Увесь ринок в одному документі, тож глянути на нього — одне читання.
+
+```js
+{
+  schema: 1, rev: 41,                    // grows with every change
+  lots: [{ id, mode: "bid" | "lot", uid, nick, item, start | price, startedAt, endsAt?, n: 3, bidders: [uid],
+           bids: [{ uid, nick, amount, at }] }],   // the last 4 bids; n: how many there were
+  orders: [{ id, uid, nick, want: { type: "card", chip, min } | { type: "part", part, min }, price, at }]
+}
+// item: { type: "part", part, q } | { type: "card", card: the whole card with limitMs and workedMs, pack: { look, came } | null }
+```
+
+- Чисті правила — `functions/lib/lab-market.js`, робота з Firestore — `lab-service.js` (`trade`, `look`, `openBoard`, `leaveBoard`).
+- Річ на продажу є лише тут, на складі продавця її вже немає. Гроші провідної ставки й замовлень теж лежать тут.
+- Гроші й речі рухаються **однією транзакцією** між ринком і лабораторіями. Лабораторію того, хто діє, дораховуємо; чужу — ні: у неї лише додаються ₴, деталь, карта й новина (`merge`), як у переказах. Якщо чужої лабораторії вже немає, її частину пропускаємо.
+- **Планувальника немає.** Закінчені торги закриває перший, хто гляне на ринок після `endsAt`: `openBoard()` на вході в лабораторію й під час `marketLook`, `trade()` перед кожною дією.
+- Браузер отримує лише `publicBoard()`: без `uid`, `limitMs` і точних `workedMs` (є `workedH`, цілі години). Поле `mine` — своє, `was` — чи ставив гравець на цю річ.
+- `labs/{uid}.news` — останні 20 новин `{ id, at, kind: "won" | "sold" | "unsold" | "outbid" | "brought" | "removed", item, ... }`. Що вже прочитано, пам'ятає пристрій (`localStorage`, `crypLabNews:<uid>`).
 
 ### Картки Сховища й перекази
 
@@ -106,7 +127,7 @@ Card = { id, chip, parts: [q mem, cool, power, board, firm], limitMs, workedMs, 
 
 ### Правила Firestore
 
-Додати явну заборону `read, write` для `labs/{uid}`, `labs/{uid}/cards/{cardId}`, `labConfig/{docId}`.
+Явна заборона `read, write` для `labs/{uid}`, `labs/{uid}/cards/{cardId}`, `labs/{uid}/design/{docId}`, `labConfig/{docId}`, `labMarket/{docId}`.
 
 ## 3. Дорахунок часу — найважливіше місце
 
@@ -167,6 +188,8 @@ Card = { id, chip, parts: [q mem, cool, power, board, firm], limitMs, workedMs, 
 | `designBuy` | `{ group, id }` | шаблон платний і ще не куплений, вистачає ₴ у звичайному банку |
 | `designSave` | `{ design }` | усе, крім покупок і виглядів карт. Кожне поле збирається наново; невідоме, некуплене чи поза межами — помилка. Монети з `issued` лишаються такими, як на сервері |
 | `designCard` | `{ cardId, look }` | карта лежить на складі (не на сервері й не в ремонті); `look: null` знімає фарбу. `result: { card }` |
+| `market` | `{ do: "bid", id, amount }`, `"buy"`, `"drop"`, `"undo"` з `{ id }`, `"sell"` з `{ mode, price, hours?, cardId }` або `{ mode, price, hours?, part, q }`, `"order"` з `{ want, price }`, `"give"` з `{ id, cardId }` або `{ id, part, q }` | Аукціон (RULES.md, розділ 13). `result: { saved: [карти, що прийшли на склад], dropped: [id карт, що пішли], item? }` |
+| `marketLook` | `{ rev }` | лише подивитись, без записів. Якщо `rev` той самий, відповідь — `{ result: { same: true } }` |
 | `bookOpened` | | |
 | `bringTries` | `{ tries: { mem: [[q, час, a, b, c], ...] } }` | спроби, які пристрій зберігав до 24.12.2026, стають у кінець списку. Їх лише показують, тому не перевіряємо |
 
@@ -209,6 +232,7 @@ Card = { id, chip, parts: [q mem, cool, power, board, firm], limitMs, workedMs, 
 - Кнопка блокується, поки дія виконується. Подвійне натискання не купує двічі.
 - Останні спроби — з сервера (`lab.tries`). Старий список пристрою (`localStorage`, ключ з `uid`) переїжджає на сервер один раз, під час входу (`bringTries`).
 - Дизайн зберігається у фоні: поки гравець малює, не частіше ніж раз на 30 с, а також коли він закриває меню, виходить, ховає гру, ставить карту на сервер або віддає в ремонт (`designSave`, потім `designCard` для кожної зміненої карти). Ці дві дії не блокують інших. Незбережене через збій лишається в браузері й іде з наступною зміною.
+- Ціна Аукціону у Firestore (рахує `functions/test/lab-market.test.js`): вхід у лабораторію +1 читання; ставка, купівля, продаж, замовлення — 3–5 читань і 3–6 записів. Поки меню Аукціону відкрите, гра питає ринок раз на 10 с: 1 читання, якщо нічого не змінилось, 2 — якщо змінилось, записів немає. Поки меню закрите, але в гравця є свої речі, ставки чи замовлення, — раз на хвилину; інакше й коли вкладка прихована — ніколи.
 - Ціна дизайну у Firestore: вхід у лабораторію +1 читання; якщо у вітрині карта зі складу, перший приїзд на поверх читає список складу (раз за вхід); `designSave` і `designBuy` — 3 читання й 3 записи; `designCard` — 4 читання й 3 записи. Без змін запитів немає: heartbeat документ дизайну не читає, слухачів немає.
 - Вкладка прихована → heartbeat зупиняється, як зараз; для лабораторії це «гравець вийшов».
 

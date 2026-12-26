@@ -23,6 +23,7 @@ const CURRENCIES = {
   bitc: { balanceKey: "bitc", digits: 6, label: "Bitc" }
 };
 const MAX_OPS = 30;
+const MAX_NEWS = 20; // what happened on the auction without the player (lab-market.js)
 const MAX_DAYS = 14; // the totals of a day stay this long for the history of the vault
 const SETTLE_EVERY_MS = 10 * MINUTE_MS; // a heartbeat stores the laboratory at least this often while cards mine
 const DAY_TOTALS = [...CHIP_IDS, "light"];
@@ -59,7 +60,8 @@ function normalizeCard(card) {
     workedMs: count(card.workedMs),
     worn: card.worn === true,
     madeAt: count(card.madeAt),
-    ...(card.look && typeof card.look === "object" ? { look: card.look } : {}) // how the player has painted it (lab-design.js)
+    ...(card.look && typeof card.look === "object" ? { look: card.look } : {}), // how the player has painted it (lab-design.js)
+    ...(card.came && typeof card.came === "object" ? { came: card.came } : {}) // the templates that came with it from another player
   };
 }
 
@@ -118,6 +120,7 @@ function normalizeLab(saved) {
     dRate: amountOf(lab.dRate),
     topUp: { day: String((lab.topUp && lab.topUp.day) || ""), uah: roundCash(amountOf(lab.topUp && lab.topUp.uah)) },
     bookOpened: lab.bookOpened === true,
+    news: Array.isArray(lab.news) ? lab.news.slice(-MAX_NEWS) : [],
     secret: lab.secret || {},
     ops: Array.isArray(lab.ops) ? lab.ops.map(String).slice(-MAX_OPS) : []
   };
@@ -491,7 +494,7 @@ const ACTIONS = {
   designCard(lab, state, { look }, ctx) {
     if (Object.keys(lab.field).includes(ctx.cardId)) fail("failed-precondition", "Спершу забери карту із сервера на склад.");
     const card = storedCard(lab, ctx);
-    const clean = designs.checkLook(ctx.design, look);
+    const clean = designs.checkLook(ctx.design, look, card.came);
     if (clean) card.look = clean; else delete card.look;
     ctx.save(card);
     return { card: publicCard(card) };
@@ -580,7 +583,7 @@ function neededCardId(lab, action) {
 
 // `repairFrom`-`repairTo` is the whole interval of the board, never the time left, so the breakdown cannot be computed.
 function publicCard(card) {
-  return { id: card.id, chip: card.chip, parts: card.parts.slice(), ...statsOf(card), worn: card.worn, madeAt: card.madeAt, ...(card.look ? { look: card.look } : {}) };
+  return { id: card.id, chip: card.chip, parts: card.parts.slice(), ...statsOf(card), worn: card.worn, madeAt: card.madeAt, ...(card.look ? { look: card.look } : {}), ...(card.came ? { came: card.came } : {}) };
 }
 
 function publicJob(job) {
@@ -602,11 +605,11 @@ function publicLab(lab) {
     field: Object.fromEntries(Object.entries(lab.field).map(([id, card]) => [id, publicCard(card)])),
     vault: lab.vault, numbers: lab.numbers, days: lab.days, fund: lab.fund,
     electricity: { meterHour, meterKwMs, autoPay, bills, debt, prepaid },
-    topUp: lab.topUp, bookOpened: lab.bookOpened
+    topUp: lab.topUp, bookOpened: lab.bookOpened, news: lab.news
   });
 }
 
 module.exports = {
-  ACTION_TYPES, CURRENCIES, SETTLE_EVERY_MS, newLab, normalizeLab, normalizeCard, settleLab, settleDue, bitcRatePerHour, lightOwed,
+  ACTION_TYPES, CURRENCIES, MAX_OPS, MAX_NEWS, SETTLE_EVERY_MS, addPart, takePart, storedCard, newLab, normalizeLab, normalizeCard, settleLab, settleDue, bitcRatePerHour, lightOwed,
   topUpPrice, wholeOf, checkAction, isRead, isMoney, needsDesign, applyLabAction, neededCardId, publicCard, publicLab
 };
