@@ -5,26 +5,37 @@
  *
  * Kept in the player's save: `cardSkins: { owned: [skin ids], on: { currency: skin id } }`. The browser shows the same
  * list from card-skins.js (a test compares the two), but the price is always taken from here.
- * A skin that players may have bought must stay in this list: normalize() drops the ids it does not know.
+ * A skin that players may have bought must stay in this list: normalize() drops the ids it does not know. `retired: true`
+ * takes a skin off sale: nobody can buy it, those who have it go on using it.
  */
 const { CURRENCIES } = require("./bank.js");
 
 const PRICE = 60000; // UAH
 const SKINS = [
+  { id: "blackhole", name: "Чорна діра", price: PRICE },
+  { id: "dragon", name: "Дракон", price: PRICE },
+  { id: "neon", name: "Неон", price: PRICE },
+  { id: "gate", name: "Брама", price: PRICE },
+  { id: "lava", name: "Лава", price: PRICE },
+  { id: "aurora", name: "Сяйво", price: PRICE },
+  { id: "jelly", name: "Медуза", price: PRICE },
+  { id: "crystal", name: "Аметист", price: PRICE },
+  { id: "mercury", name: "Ртуть", price: PRICE },
   { id: "banknote", name: "Купюра CRYP", price: PRICE },
   { id: "dawn", name: "Світанок", price: PRICE },
   { id: "liberty", name: "Свобода", price: PRICE },
   { id: "zone", name: "Зона", price: PRICE },
   { id: "gasmask", name: "Протигаз", price: PRICE },
-  { id: "team", name: "Команда", price: PRICE },
   { id: "flight", name: "Політ", price: PRICE },
   { id: "web", name: "Павутина", price: PRICE },
   { id: "storm", name: "Гроза", price: PRICE },
   { id: "kyiv", name: "Київ", price: PRICE },
-  { id: "maidan", name: "Майдан", price: PRICE },
-  { id: "voxel", name: "Кубосвіт", price: PRICE },
   { id: "carpathians", name: "Карпати", price: PRICE },
-  { id: "fox", name: "Лис", price: PRICE }
+  // not sold any more; those who bought one keep it
+  { id: "team", name: "Команда", price: PRICE, retired: true },
+  { id: "maidan", name: "Майдан", price: PRICE, retired: true },
+  { id: "voxel", name: "Кубосвіт", price: PRICE, retired: true },
+  { id: "fox", name: "Лис", price: PRICE, retired: true }
 ];
 
 const skinById = (id) => SKINS.find((skin) => skin.id === id) || null;

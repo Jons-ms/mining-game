@@ -439,6 +439,15 @@ footer { color: #69758b; font-size: 10px; margin-top: 22px; justify-content: fle
 .bank-card-skin.bank-card-cryp { --badge: #80f0bd; --badge-ink: #04261a; }
 .bank-card-skin.bank-card-blue { --badge: #2bc4ff; --badge-ink: #04203a; }
 .bank-card-skin.bank-card-bitc { --badge: #f39a2c; --badge-ink: #2a1604; }
+.bank-card.skin-blackhole { --skin: url("assets/skins/blackhole.webp"); --skin-small: url("assets/skins/blackhole-s.webp"); --tone: 8, 5, 10; --glow: rgba(255, 140, 50, .36); }
+.bank-card.skin-dragon { --skin: url("assets/skins/dragon.webp"); --skin-small: url("assets/skins/dragon-s.webp"); --tone: 14, 10, 10; --glow: rgba(255, 120, 30, .36); }
+.bank-card.skin-neon { --skin: url("assets/skins/neon.webp"); --skin-small: url("assets/skins/neon-s.webp"); --tone: 8, 8, 24; --glow: rgba(255, 60, 170, .38); }
+.bank-card.skin-gate { --skin: url("assets/skins/gate.webp"); --skin-small: url("assets/skins/gate-s.webp"); --tone: 30, 4, 16; --glow: rgba(255, 80, 40, .38); }
+.bank-card.skin-lava { --skin: url("assets/skins/lava.webp"); --skin-small: url("assets/skins/lava-s.webp"); --tone: 14, 6, 6; --glow: rgba(255, 100, 20, .42); }
+.bank-card.skin-aurora { --skin: url("assets/skins/aurora.webp"); --skin-small: url("assets/skins/aurora-s.webp"); --tone: 2, 24, 34; --glow: rgba(50, 235, 180, .34); }
+.bank-card.skin-jelly { --skin: url("assets/skins/jelly.webp"); --skin-small: url("assets/skins/jelly-s.webp"); --tone: 2, 8, 36; --glow: rgba(60, 190, 255, .36); }
+.bank-card.skin-crystal { --skin: url("assets/skins/crystal.webp"); --skin-small: url("assets/skins/crystal-s.webp"); --tone: 12, 4, 30; --glow: rgba(180, 80, 255, .42); }
+.bank-card.skin-mercury { --skin: url("assets/skins/mercury.webp"); --skin-small: url("assets/skins/mercury-s.webp"); --tone: 6, 8, 26; --glow: rgba(130, 130, 255, .34); }
 .bank-card.skin-banknote { --skin: url("assets/skins/banknote.webp"); --skin-small: url("assets/skins/banknote-s.webp"); --glow: rgba(140, 205, 95, .35); }
 .bank-card.skin-dawn { --skin: url("assets/skins/dawn.webp"); --skin-small: url("assets/skins/dawn-s.webp"); --tone: 34, 14, 48; --glow: rgba(215, 95, 160, .38); }
 .bank-card.skin-liberty { --skin: url("assets/skins/liberty.webp"); --skin-small: url("assets/skins/liberty-s.webp"); --tone: 52, 18, 58; --glow: rgba(245, 140, 90, .35); }
@@ -519,7 +528,7 @@ body.skins-open .toast { z-index: 70; }
   #skinsPreview { position: static; margin: 0; padding: 0; background: none; }
   #skinsPreview .bank-card { box-shadow: 0 10px 24px var(--glow); }
   .skins-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px 12px; }
-  .skins-panel { bottom: 24px; margin: auto 0 24px; padding: 16px; border: 1px solid var(--border); border-radius: 16px; box-shadow: 0 -12px 28px var(--bg); }
+  .skins-panel { bottom: 24px; margin: auto 0 24px; padding: 16px; border: 1px solid var(--border); border-radius: 16px; box-shadow: 0 42px 0 var(--bg), 0 -12px 28px var(--bg); } /* the first shadow hides the list under the panel */
 }
 /* a phone on its side: the card scrolls away, or it would cover the list */
 @media (max-height: 560px) and (max-width: 899px) { #skinsPreview { position: static; } }

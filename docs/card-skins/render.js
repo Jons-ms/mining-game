@@ -10,7 +10,9 @@ const { chromium } = require("playwright");
 const OUT = path.join(__dirname, "..", "..", "assets", "skins");
 const DRAWINGS = { // skin id -> the name of its drawing in scenes*.js
   banknote: "bill", dawn: "car", liberty: "torch", zone: "zone", gasmask: "mask", team: "team", flight: "flight", web: "web",
-  storm: "storm", kyiv: "kyiv", maidan: "square", voxel: "cubeland", carpathians: "karpat", fox: "fox"
+  storm: "storm", kyiv: "kyiv", maidan: "square", voxel: "cubeland", carpathians: "karpat", fox: "fox",
+  blackhole: "blackhole", dragon: "dragon", neon: "neon", gate: "gate", lava: "lava", aurora: "aurora", jelly: "jelly",
+  crystal: "crystal", mercury: "mercury"
 };
 
 (async () => {

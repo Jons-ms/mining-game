@@ -275,45 +275,52 @@ test("only real actions are accepted: names from Object.prototype are rejected b
 // ---- skins of the bank cards ----
 test("a skin is bought once for its server price and stands on the chosen card", () => {
   const rich = { ...E.newState(T0), cash: 130000 };
-  const bought = E.applyAction(rich, act("buyCardSkin", { skin: "fox", currency: "uah", price: 1 }), ctxAt(T0)).state;
+  const bought = E.applyAction(rich, act("buyCardSkin", { skin: "storm", currency: "uah", price: 1 }), ctxAt(T0)).state;
   assert.equal(bought.cash, 70000, "the price in the payload is ignored");
-  assert.deepEqual(bought.cardSkins, { owned: ["fox"], on: { uah: "fox" } });
-  assert.throws(() => E.applyAction(bought, act("buyCardSkin", { skin: "fox", currency: "cryp" }), ctxAt(T0)), (e) => e.code === "failed-precondition");
+  assert.deepEqual(bought.cardSkins, { owned: ["storm"], on: { uah: "storm" } });
+  assert.throws(() => E.applyAction(bought, act("buyCardSkin", { skin: "storm", currency: "cryp" }), ctxAt(T0)), (e) => e.code === "failed-precondition");
   const second = E.applyAction(bought, act("buyCardSkin", { skin: "dawn", currency: "uah" }), ctxAt(T0)).state;
   assert.equal(second.cash, 10000);
   assert.deepEqual(second.cardSkins.on, { uah: "dawn" }, "a new skin replaces the old one, which stays owned");
-  assert.deepEqual([...second.cardSkins.owned].sort(), ["dawn", "fox"]);
+  assert.deepEqual([...second.cardSkins.owned].sort(), ["dawn", "storm"]);
   assert.throws(() => E.applyAction(second, act("buyCardSkin", { skin: "web", currency: "uah" }), ctxAt(T0)), (e) => e.code === "failed-precondition", "not enough money");
   assert.equal(second.cash, 10000);
 });
 
 test("a repeated purchase request (same opId) takes the money once", () => {
-  const action = act("buyCardSkin", { skin: "fox", currency: "uah" });
+  const action = act("buyCardSkin", { skin: "storm", currency: "uah" });
   const first = E.applyAction({ ...E.newState(T0), cash: 200000 }, action, ctxAt(T0)).state;
   const again = E.applyAction(first, action, ctxAt(T0 + 1000)).state;
   assert.equal(again.cash, 140000);
 });
 
 test("one skin stands on one card; moving and taking off are free", () => {
-  const start = { ...E.newState(T0), cash: 0, cardSkins: { owned: ["dawn", "fox"], on: { uah: "fox", cryp: "dawn" } } };
+  const start = { ...E.newState(T0), cash: 0, cardSkins: { owned: ["dawn", "storm"], on: { uah: "storm", cryp: "dawn" } } };
   const put = (state, currency, skin) => E.applyAction(state, act("setCardSkin", { currency, skin }), ctxAt(T0)).state;
-  const moved = put(start, "cryp", "fox");
-  assert.deepEqual(moved.cardSkins, { owned: ["dawn", "fox"], on: { cryp: "fox" } });
+  const moved = put(start, "cryp", "storm");
+  assert.deepEqual(moved.cardSkins, { owned: ["dawn", "storm"], on: { cryp: "storm" } });
   const off = put(moved, "cryp", null);
-  assert.deepEqual(off.cardSkins, { owned: ["dawn", "fox"], on: {} });
+  assert.deepEqual(off.cardSkins, { owned: ["dawn", "storm"], on: {} });
   assert.equal(off.cash, 0);
   assert.throws(() => put(start, "uah", "web"), (e) => e.code === "failed-precondition", "not bought");
   assert.throws(() => put(start, "uah", undefined), (e) => e.code === "failed-precondition");
-  assert.throws(() => put(start, "euro", "fox"), (e) => e.code === "invalid-argument");
-  assert.throws(() => put(start, "constructor", "fox"), (e) => e.code === "invalid-argument");
+  assert.throws(() => put(start, "euro", "storm"), (e) => e.code === "invalid-argument");
+  assert.throws(() => put(start, "constructor", "storm"), (e) => e.code === "invalid-argument");
   assert.throws(() => E.applyAction({ ...start, cash: 90000 }, act("buyCardSkin", { skin: "nope", currency: "uah" }), ctxAt(T0)), (e) => e.code === "invalid-argument");
   assert.throws(() => E.applyAction({ ...start, cash: 90000 }, act("buyCardSkin", { skin: "web", currency: "toString" }), ctxAt(T0)), (e) => e.code === "invalid-argument");
 });
 
+test("a skin taken off sale cannot be bought, but the one who has it goes on using it", () => {
+  assert.throws(() => E.applyAction({ ...E.newState(T0), cash: 90000 }, act("buyCardSkin", { skin: "fox", currency: "uah" }), ctxAt(T0)), (e) => e.code === "failed-precondition" && /більше не продається/.test(e.message));
+  const old = E.normalizeState({ ...E.newState(T0), cardSkins: { owned: ["fox"], on: { uah: "fox" } } }, T0);
+  assert.deepEqual(old.cardSkins, { owned: ["fox"], on: { uah: "fox" } });
+  assert.deepEqual(E.applyAction(old, act("setCardSkin", { currency: "cryp", skin: "fox" }), ctxAt(T0)).state.cardSkins.on, { cryp: "fox" });
+});
+
 test("saved skins survive normalizeState; broken or foreign values do not", () => {
   const load = (cardSkins) => E.normalizeState({ ...E.newState(T0), cardSkins }, T0).cardSkins;
-  assert.deepEqual(load({ owned: ["fox", "kyiv"], on: { blue: "kyiv" } }), { owned: ["kyiv", "fox"], on: { blue: "kyiv" } });
+  assert.deepEqual(load({ owned: ["kyiv", "storm"], on: { blue: "kyiv" } }), { owned: ["storm", "kyiv"], on: { blue: "kyiv" } });
   assert.deepEqual(load(undefined), { owned: [], on: {} }, "a save made before skins");
-  assert.deepEqual(load({ owned: ["fox", "fox", "nope", 5], on: { uah: "fox", cryp: "fox", blue: "web", euro: "fox" } }), { owned: ["fox"], on: { uah: "fox" } });
-  assert.deepEqual(load({ owned: "fox", on: "uah" }), { owned: [], on: {} });
+  assert.deepEqual(load({ owned: ["storm", "storm", "nope", 5], on: { uah: "storm", cryp: "storm", blue: "web", euro: "storm" } }), { owned: ["storm"], on: { uah: "storm" } });
+  assert.deepEqual(load({ owned: "storm", on: "uah" }), { owned: [], on: {} });
 });

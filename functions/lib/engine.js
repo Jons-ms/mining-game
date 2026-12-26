@@ -583,6 +583,7 @@ const ACTIONS = {
     if (!skin) throw new GameError("invalid-argument", "Невідомий скін.");
     if (!cardSkins.isCard(payload.currency)) throw new GameError("invalid-argument", "Невідома картка.");
     if (state.cardSkins.owned.includes(skin.id)) throw new GameError("failed-precondition", "Цей скін уже твій.");
+    if (skin.retired) throw new GameError("failed-precondition", "Цей скін більше не продається.");
     if (state.cash < skin.price) throw new GameError("failed-precondition", "Недостатньо гривень для цього скіна.");
     state.cash = roundCash(state.cash - skin.price);
     state.cardSkins = cardSkins.put({ owned: state.cardSkins.owned.concat(skin.id), on: state.cardSkins.on }, payload.currency, skin.id);

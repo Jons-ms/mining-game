@@ -168,4 +168,4 @@ function board(){const c=document.createElement('canvas');c.width=W*SS;c.height=
  g=x.createLinearGradient(0,0,560,0);g.addColorStop(0,'rgba(2,14,20,.62)');g.addColorStop(1,'rgba(2,14,20,0)');x.fillStyle=g;x.fillRect(0,0,W,H);
  return c;}
 window.make=(name)=>{const s=name==='board'?board():gl(name);const c=document.createElement('canvas');c.width=W;c.height=H;const x=c.getContext('2d');x.imageSmoothingQuality='high';x.drawImage(s,0,0,W,H);return c.toDataURL('image/webp',.88);};
-</script><script src="scenes1.js"></script><script src="scenes2.js"></script><script src="scenes3.js"></script><script src="scenes4.js"></script></body>
+</script><script src="scenes1.js"></script><script src="scenes2.js"></script><script src="scenes3.js"></script><script src="scenes4.js"></script><script src="scenes5.js"></script><script src="scenes6.js"></script></body>
