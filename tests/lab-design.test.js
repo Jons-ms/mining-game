@@ -50,7 +50,7 @@ test('the browser stops at the limits of the server', () => {
 });
 
 test('the lab loads the drawing before the floor, and all its pictures are there', () => {
-  assert.match(read('game.js'), /lab-paint\.js\?v=" \+ LAB_VERSION \}\)\.then\(\(\) => add\("script", \{ src: "lab-studio\.js/);
+  assert.match(read('game.js'), /lab-paint\.js\?v=" \+ LAB_VERSION \}\)\.then\(\(\) => Promise\.all\(\["lab-studio\.js", "lab-auction\.js"\]/);
   const css = read('lab.css');
   for (const name of ['room', 'body', 'light', 'glow', 'skins']) {
     assert.ok(fs.existsSync(path.join(root, `assets/lab/design-${name}.png`)), name);

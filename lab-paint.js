@@ -376,12 +376,13 @@ class Painter {
   // After the fonts have come: everything with letters is drawn again.
   reset() { this.masks = {}; this.coins = new Map(); this.done = {}; }
   metalsOf(coin) { const [h, light] = coin.mix || [200, 52], l = light / 100; return { ...this.data().metals, mix: [hsl(h, .9, .94), hsl(h, .85, Math.min(.86, l + .2)), hsl(h, .72, l), hsl(h, .7, l * .66), hsl(h, .72, l * .36)] }; }
-  paintOf({ paint, mix: own = [280, 52] }) { return paint === 'mix' ? hsl(own[0], .62, own[1] / 100) : hex(this.data().paints[paint] || (PAINTS[paint] || PAINTS.violet)[2]); }
+  // `came`: the colours and drawings that came on this card from another player (the auction); they belong to the card.
+  paintOf({ paint, mix: own = [280, 52], came }) { return paint === 'mix' ? hsl(own[0], .62, own[1] / 100) : hex((came && came.paints[paint]) || this.data().paints[paint] || (PAINTS[paint] || PAINTS.violet)[2]); }
   // The first letter or digit of the short name.
   // The letter of a coin: the player's own one, or the first of the short name.
   signLetter(tick) { return [...(tick || '')].find((v) => STROKES[v]) || [...(tick || 'C')][0]; }
-  rowsOf(id, tick, t = 0) {
-    if (id !== 'letter' && id !== 'crypto') { const all = STICKERS[id] && STICKERS[id].slice(2); return all ? all[Math.floor(t / .45) % all.length].split('|') : this.data().drawings[id] || ['.']; }
+  rowsOf(id, tick, t = 0, came = null) {
+    if (id !== 'letter' && id !== 'crypto') { const all = STICKERS[id] && STICKERS[id].slice(2); return all ? all[Math.floor(t / .45) % all.length].split('|') : (came && came.drawings[id]) || this.data().drawings[id] || ['.']; }
     const sign = this.signLetter(tick), rows = drawn(sign, 11, 12, 3) || SIGNS[sign] || trim(lettersOf(sign, 'L'));
     if (id === 'letter') return rows;
     const w = rows[0].length, m = w / 2 - .5, bar = Array.from({ length: w }, (v, x) => (Math.abs(x - m) > .9 && Math.abs(x - m) < 3 ? 'L' : '.'));
@@ -459,7 +460,7 @@ class Painter {
       for (const [x, y] of dots) { const px = X0 + x, py = Y0 + y; if (inside(px, py)) S.put(px, py, one.style === 'neon' ? mix(light(x), WHITE, .65) : one.style === 'flat' ? light(x) : one.style === 'gold' ? mix([255, 244, 180], [226, 146, 30], (y + h / 2) / h) : [24, 15, 62]); }
       if (index === chosen) { const a = Math.ceil(w / 2) + 2, b = Math.ceil(h / 2) + 2, step = Math.floor(t * 5); for (let x = -a; x <= a; x++) for (const y of [-b, b]) if ((x + step + 400) % 4 < 2) S.put(X0 + x, Y0 + y, WHITE); for (let y = -b; y <= b; y++) for (const x of [-a, a]) if ((y + step + 400) % 4 < 2) S.put(X0 + x, Y0 + y, WHITE); }
     });
-    look.stickers.forEach((item) => { if (item.side === side) this.sticker(S, this.rowsOf(item.id, '', t), item.x + X, item.y + Y); });
+    look.stickers.forEach((item) => { if (item.side === side) this.sticker(S, this.rowsOf(item.id, '', t, look.came), item.x + X, item.y + Y); });
     if (look.glow === 'glitch' && hash(Math.floor(t * 7), 1) < .34) for (let n = 0; n < 3; n++) { // pieces of it slip aside
       const at = 8 + Math.floor(hash(Math.floor(t * 7), n + 2) * 40), by = (Math.floor(hash(n, Math.floor(t * 7)) * 9) - 4) * 4;
       for (let y = at; y < at + 2 + n * 2; y++) { const row = S.d.slice(y * 468, y * 468 + 468); for (let x = 0; x < 468; x++) S.d[y * 468 + x] = row[(x - by + 468) % 468]; }
@@ -495,7 +496,7 @@ class Painter {
     }
     this.miniText(look, put);
     look.stickers.filter((item) => item.side === 'front').forEach((item) => {
-      const rows = this.tiny(item.id), h = rows.length, w = rows[0].length, x0 = Math.round(2 + (item.x - 9) / 90 * W - w / 2), y0 = Math.round((item.y - 4) / 43 * H - h / 2), at = (x, y) => rows[y] && rows[y][x] && rows[y][x] !== '.';
+      const rows = this.tiny(item.id, look.came), h = rows.length, w = rows[0].length, x0 = Math.round(2 + (item.x - 9) / 90 * W - w / 2), y0 = Math.round((item.y - 4) / 43 * H - h / 2), at = (x, y) => rows[y] && rows[y][x] && rows[y][x] !== '.';
       for (let y = -1; y <= h; y++) for (let x = -1; x <= w; x++) if (at(x, y)) put(x0 + x, y0 + y, hex(PAL[rows[y][x]])); else if (at(x - 1, y) || at(x + 1, y) || at(x, y - 1) || at(x, y + 1)) put(x0 + x, y0 + y, DARK);
     });
     for (let y = 0; y < 19; y++) for (let x = 0; x < 2; x++) put(x, y, !x && ((y > 3 && y < 7) || (y > 8 && y < 12)) ? DARK : [225, 219, 255]);
@@ -515,9 +516,9 @@ class Painter {
     return c;
   }
   // A sticker for that card: its own small drawing, or the big one made smaller. The bought ones may be a little larger.
-  tiny(id) {
+  tiny(id, came) {
     if (TINY[id]) return TINY[id].split('|');
-    const rows = this.rowsOf(id), most = STICKERS[id] && STICKERS[id][1] ? 10 : 7, h0 = rows.length, w0 = rows[0].length, k = Math.min(1, most / Math.max(h0, w0)), w = Math.max(1, Math.round(w0 * k)), h = Math.max(1, Math.round(h0 * k));
+    const rows = this.rowsOf(id, '', 0, came), most = STICKERS[id] && STICKERS[id][1] ? 10 : 7, h0 = rows.length, w0 = rows[0].length, k = Math.min(1, most / Math.max(h0, w0)), w = Math.max(1, Math.round(w0 * k)), h = Math.max(1, Math.round(h0 * k));
     return Array.from({ length: h }, (_, y) => Array.from({ length: w }, (__, x) => {
       const inks = {}; let full = 0;
       for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) { const ink = rows[Math.floor((y + (j + .5) / 4) / h * h0)][Math.floor((x + (i + .5) / 4) / w * w0)]; if (ink !== '.') { full += 1; inks[ink] = (inks[ink] || 0) + 1; } }

@@ -33,7 +33,7 @@ test('the reference book: every page has its own id, the contents lead to pages 
   const ids = guide.pages.map((page) => page.id);
   assert.equal(new Set(ids).size, ids.length);
   const targets = [...book.pageHtml('guide', 1).matchAll(/data-go="guide:(\w+)"/g)].map((match) => book.pageOf(match[1]));
-  assert.equal(targets.length, 12);
+  assert.equal(targets.length, 13);
   assert.ok(targets.every((n) => n > 1));
   for (let n = 2; n < ids.length; n += 1) assert.ok(text(book.pageHtml('guide', n)).startsWith(`${guide.pages[n].section} ${n} ${guide.pages[n].title}`), ids[n]);
 });

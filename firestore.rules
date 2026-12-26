@@ -85,6 +85,10 @@ service cloud.firestore {
     match /labConfig/{docId} {
       allow read, write: if false;
     }
+    // The auction of the laboratory: one document with the things, the bids and the orders of all players, with their UIDs.
+    match /labMarket/{docId} {
+      allow read, write: if false;
+    }
 
   }
 }

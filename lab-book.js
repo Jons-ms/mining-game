@@ -110,7 +110,7 @@
     { tone: "pink", title: "Як усе пов’язано", more: "vault", body: links()
       + p(`У лабораторії свій банк — ${b("Сховище")}. Купуєш ти все зі звичайного Банку, а монети й гроші на світло лежать на картках Сховища.`)
       + `<p class="note"><b>Запам’ятай</b>Тримай у Сховищі трохи ₴, щоб було чим платити за світло.</p>` },
-    { tone: "violet", title: "Як ходити будівлею", more: "floors", body: `<div class="lift"><div class="paper">${picture("lift", "Ліфт")}</div><ul>${floor("3–5", "Верхні поверхи", "відкриються згодом", "#544A8C")}${floor(2, "Поле", "сервери з картами", "#0B6388")}${floor(1, "Майстерня", "станки і стіл", "#5A3FC0")}${floor("П", "Підвал", "склад, Сховище, Щитова", "#8A4B00")}</ul></div>`
+    { tone: "violet", title: "Як ходити будівлею", more: "floors", body: `<div class="lift"><div class="paper">${picture("lift", "Ліфт")}</div><ul>${floor("3–5", "Верхні поверхи", "Дизайн, Аукціон, згодом Ринок монет", "#A8326E")}${floor(2, "Поле", "сервери з картами", "#0B6388")}${floor(1, "Майстерня", "станки і стіл", "#5A3FC0")}${floor("П", "Підвал", "склад, Сховище, Щитова", "#8A4B00")}</ul></div>`
       + p(`${b("Гортай убік")}, щоб побачити весь поверх. ${b("Тягни жовтий ліфт")}, щоб змінити поверх. ${b("Натисни на річ")}, щоб відкрити її.`)
       + `<p class="note"><b>Запам’ятай</b>Зелений квадрат на смужці внизу: деталь готова.</p>` },
     story("brown", "Сировина й чип", view(drawing(190, 84, "Мідь, алюміній, пластик, кремній і три чипи", sprite("cu", 4, 12) + sprite("al", 56, 3) + sprite("pl", 109, 0) + sprite("si", 154, 1) + sprite("ch_cryp", 34, 46) + sprite("ch_blue", 79, 46) + sprite("ch_bitc", 124, 46))),
@@ -156,11 +156,15 @@
   };
   const EXAMPLE = [80, 90, 50, 40, 40];
   const example = EXAMPLE.reduce((total, value) => total + value, 0);
-  const TILES = [["raw", "cu", "Сировина"], ["recipes", "store", "Рецепти"], ["chips", "p_chip", "Чипи"], ["machine", "board", "Станки"], ["sliders", "p_firm", "Повзунки"], ["mem", "p_mem", "П’ять деталей"], ["rating", "card", "Карта"], ["servers", "server", "Сервери"], ["light", "meter", "Світло"], ["repair", "multi", "Ремонт"], ["vault", "vault", "Сховище"], ["floors", "lift", "Поверхи"]];
+  const TILES = [["raw", "cu", "Сировина"], ["recipes", "store", "Рецепти"], ["chips", "p_chip", "Чипи"], ["machine", "board", "Станки"], ["sliders", "p_firm", "Повзунки"], ["mem", "p_mem", "П’ять деталей"], ["rating", "card", "Карта"], ["servers", "server", "Сервери"], ["light", "meter", "Світло"], ["repair", "multi", "Ремонт"], ["vault", "vault", "Сховище"], ["auction", "hammer", "Аукціон"], ["floors", "lift", "Поверхи"]];
+
+  // The hammer of the auction is not on the sheet of pictures.
+  const HAMMER = `<svg class="pic" viewBox="0 0 20 20" aria-hidden="true" shape-rendering="crispEdges">${[[2, 3, 14, 8, "#211A4E"], [3, 4, 12, 6, "#FFB52E"], [3, 4, 12, 2, "#FFF1C2"], [5, 4, 1, 6, "#C27B00"], [12, 4, 1, 6, "#C27B00"], [8, 11, 3, 8, "#211A4E"], [9, 11, 1, 7, "#D6307F"], [2, 17, 5, 2, "#211A4E"]].map(([x, y, width, height, fill]) => `<rect x="${x}" y="${y}" width="${width}" height="${height}" fill="${fill}"/>`).join("")}</svg>`;
+  const auctionFee = (price) => N.round(Math.min(price, N.AUCTION.feeFree) * N.AUCTION.feeLow + Math.max(0, price - N.AUCTION.feeFree) * N.AUCTION.feeHigh, 2);
 
   const GUIDE = [
     { id: "cover", title: "Довідник" },
-    { id: "contents", title: "Зміст", tone: "violet", body: `<div class="tiles">${TILES.map(([id, name, title]) => `<button type="button" data-go="guide:${id}"><span>${picture(name)}</span><b>${title}</b></button>`).join("")}</div>` },
+    { id: "contents", title: "Зміст", tone: "violet", body: `<div class="tiles">${TILES.map(([id, name, title]) => `<button type="button" data-go="guide:${id}"><span>${name === "hammer" ? HAMMER : picture(name)}</span><b>${title}</b></button>`).join("")}</div>` },
 
     sheet("raw", "brown", "Сировина", "Чотири матеріали",
       `<div class="raw">${RAW.map((item) => `<div class="paper"><span>${picture(item)}</span><span>${b(RAW_NAMES[item])}<br>${uah(PRICES.raw[item])} за кг</span></div>`).join("")}</div>`,
@@ -234,8 +238,15 @@
     sheet("fund", "pink", "Сховище", "Фонд", view(picture("fund", "Фонд")),
       p(`Щоразу, коли ти платиш за світло лабораторії, ${b(percent(N.FUND_RATE))} цієї суми повертається у твій Фонд.`),
       dots("Поки що він лише накопичується, зняти гроші не можна.", "Знадобиться, коли з’являться власні монети гравців.")),
+    sheet("auction", "pink", "Аукціон", "Три способи торгувати",
+      `<ul class="floors">${floor(1, "Торги", `ціна росте, річ забирає найбільша ставка; тривають ${N.AUCTION.hours.join(", ")} год`, "#A86400")}${floor(2, "Лот", "тверда ціна, купують одразу", "#1C7FA6")}${floor(3, "Замовлення", "пишеш, що шукаєш і скільки платиш", "#D6307F")}</ul>`,
+      dots("Продають карти й окремі деталі зі складу. Карту із сервера спершу зніми.", "Покупець бачить усі відсотки й скільки годин карта відпрацювала після ремонту.", "Лот і замовлення висять, доки їх не виконають або власник не зніме.", "Усі гроші йдуть через Сховище. Під час боргу можна лише продавати.", "Дизайн переходить разом із картою.")),
+    sheet("bids", "pink", "Аукціон", "Ставки й комісія",
+      table("bids", ["Ціна", "Комісія", "Продавцю"], [20000, 50000, 100000, 300000].map((price) => [uah(price), uah(auctionFee(price)), uah(price - auctionFee(price))])),
+      dots(`Комісію платить продавець: ${percent(N.AUCTION.feeLow)} до ${uah(N.AUCTION.feeFree)} і ${percent(N.AUCTION.feeHigh)} з того, що вище.`, `Нова ставка — щонайменше на ${percent(N.AUCTION.step)} більша. Її гроші одразу переходять зі Сховища в Аукціон.`, "Перебили — гроші одразу повертаються. Забрати ставку самому не можна.",
+        `Ставка в останні ${N.AUCTION.lateMs / N.MINUTE_MS} хв додає ще ${N.AUCTION.lateMs / N.MINUTE_MS} хв.`, "Зняти річ із торгів можна, доки немає ставок.")),
     sheet("floors", "green", "Будівля", "Поверхи",
-      `<ul class="floors">${floor(5, "Ринок монет", "скоро: торгівля монетами гравців", "#544A8C")}${floor(4, "Аукціон", "скоро: продаж карт іншим гравцям", "#544A8C")}${floor(3, "Дизайн", "вигляд карт і власних монет", "#A8326E")}${floor(2, "Поле", "сервери 1–3", "#0B6388")}${floor(1, "Майстерня", "5 станків, мультистанок, стіл", "#5A3FC0")}${floor("П", "Підвал", "склад, Сховище, Щитова, Фонд", "#8A4B00")}</ul>`,
+      `<ul class="floors">${floor(5, "Ринок монет", "скоро: торгівля монетами гравців", "#544A8C")}${floor(4, "Аукціон", "торгівля картами й деталями", "#8A2FC0")}${floor(3, "Дизайн", "вигляд карт і власних монет", "#A8326E")}${floor(2, "Поле", "сервери 1–3", "#0B6388")}${floor(1, "Майстерня", "5 станків, мультистанок, стіл", "#5A3FC0")}${floor("П", "Підвал", "склад, Сховище, Щитова, Фонд", "#8A4B00")}</ul>`,
       dots("За нові поверхи доплачувати не треба.", "Станок «Чип» запрацює, коли з’являться власні монети гравців."))
   ];
 
