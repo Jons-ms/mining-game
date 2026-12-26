@@ -1003,7 +1003,10 @@
 
 /* ---- The market of coins (lab-exchange.js): the quiet floor. The picture: docs/lab/mockups/market/market.py ---- */
 .lab-hall.fair { top: 160px; }
-.lab-hall.fair .hall { background-image: url(assets/lab/market-room.png?v=2); animation-duration: 5.2s; }
+.lab-hall.fair .hall { animation-duration: 5.2s; }
+.lab-hall .views > div { position: absolute; inset: 0; }
+.lab-hall .views > .gone { opacity: 0; animation: lab-gone 7.5s linear; } /* the morning, the day, the evening and the night turn into each other */
+@keyframes lab-gone { from { opacity: 1; } }
 .lab-hall.fair .lab-f2 { animation-delay: 1.3s; }
 .lab-hall.fair .lab-f3 { animation-delay: 2.6s; }
 .lab-hall .spin { position: absolute; width: 128px; height: 128px; background-size: 3072px 128px; image-rendering: pixelated; filter: drop-shadow(0 0 9px rgba(255, 240, 220, .6)); animation: lab-spin 8s steps(24, end) infinite; }

@@ -59,7 +59,8 @@ test('the hall: dark without the market, four places with it', () => {
   const value = { lab: engine.publicLab(engine.newLab(NOW, () => 50)), now: NOW, ui: { floor: 1 }, studio: null };
   assert.equal((lab.plates(value).match(/Аукціон/g) || []).length, 4);
   assert.deepEqual(Object.keys(auction.things()), ['a_bid', 'a_lot', 'a_order', 'a_mine']);
-  assert.match(read('lab.css'), /assets\/lab\/auction-room\.png\?v=\d+/);
+  const [, shown] = read('lab.css').match(/assets\/lab\/auction-room(\.png\?v=\d+)\)/), [, loaded] = read('lab.js').match(/pictures\(\["auction-room"\], \(name\) => ART \+ name \+ "([^"]+)"\)/);
+  assert.equal(loaded, shown, 'lab.js loads the picture beforehand at the address lab.css shows it from');
   assert.ok(fs.existsSync(path.join(root, 'assets/lab/auction-room.png')));
 });
 
