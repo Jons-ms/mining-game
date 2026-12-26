@@ -3,7 +3,7 @@
   /*
    * CRYP BANK deposits (browser). The server (bankDeposit) checks and moves everything; this file shows the form, the
    * rules screen («Підписую» only after the whole text was scrolled; nothing about the signature is stored), the
-   * player's deposits with «Зняти достроково» / «Забрати», the badge with matured deposits and the closed deposits in
+   * player's deposits with «Зняти достроково» / «Забрати», the badges with matured deposits and the closed deposits in
    * the bank's operation history. The rates here are only for the preview: the server fixes the real ones.
    * Phone: swipe to a card, then «Депозит» under the cards. Computer: «Депозит» next to «Переказ коштів».
    */
@@ -97,7 +97,14 @@
   }
 
   function renderBadge() {
-    bank.setBadge("deposits", data.items.filter((item) => item.maturesAt <= now()).length);
+    const matured = data.items.filter((item) => item.maturesAt <= now()).length;
+    bank.setBadge("deposits", matured);
+    // The way to «Забрати»: the menu "Банк" -> «Депозит» -> «Наявні депозити». Each step shows the same number.
+    ["depositSwipeBadge", "depositOpenBadge", "depositListBadge"].forEach((id) => {
+      $(id).hidden = matured === 0;
+      $(id).textContent = matured ? String(matured) : "";
+      $(id).setAttribute("aria-label", "Завершених депозитів: " + matured);
+    });
   }
 
   function renderList() {
