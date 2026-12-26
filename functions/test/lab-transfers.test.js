@@ -320,6 +320,29 @@ test("each bank shows its own part of the history; a transfer to oneself stands 
   assert.deepEqual(await read("u3", "history"), [{ outgoing: false, amount: 5, nickname: "Ann", lab: true }]);
 });
 
+test("a comment: both sides see it in the history of their bank, spaces cleaned; none is left out", async () => {
+  const { db, call, cards, fromBank, fromVault } = await setup();
+  const step = async (sent) => { if (sent.status === "pending") await call("u1", "complete", { id: sent.id }); clock += 60000; };
+  await step(await fromBank("u2", "cryp", 1, { comment: "  за   обід\n" }));
+  await step(await fromBank("u2-lab", "cryp", 2, { comment: "<b>x</b>" }));
+  await step(await fromBank("u1-lab", "cryp", 3, { comment: "на світло" }));
+  await step(await fromVault("u2", "cryp", 4, { comment: "зі Сховища" }));
+  await step(await fromVault("u2", "cryp", 5, { comment: "   " }));
+  const read = async (uid, action) => (await call(uid, action)).items.map((item) => [item.amount, item.comment]);
+  assert.deepEqual(await read("u1", "history"), [[3, "на світло"], [2, "<b>x</b>"], [1, "за обід"]]);
+  assert.deepEqual(await read("u1", "labHistory"), [[5, undefined], [4, "зі Сховища"], [3, "на світло"]]);
+  assert.deepEqual(await read("u2", "history"), [[5, undefined], [4, "зі Сховища"], [1, "за обід"]]);
+  assert.deepEqual(await read("u2", "labHistory"), [[2, "<b>x</b>"]]);
+  const input = { currency: "cryp", amount: 1, cardNumber: cards["u2-cryp"] };
+  assert.equal((await call("u1", "quote", { ...input, comment: " за  обід " })).comment, "за обід");
+  assert.equal("comment" in (await call("u1", "quote", input)), false);
+  const long = { ...input, comment: "ї".repeat(41) }, before = db.read("players/u1").cryp;
+  await rejects(call("u1", "quote", long), "invalid-argument", /до 40 символів/);
+  await rejects(call("u1", "create", { ...long, fee: 0, opId: opId() }), "invalid-argument", /до 40 символів/);
+  await rejects(call("u1", "labCreate", { ...long, fee: 0, opId: opId() }), "invalid-argument", /до 40 символів/);
+  assert.equal(db.read("players/u1").cryp, before, "nothing has moved");
+});
+
 test("a waiting transfer is shown only by the bank it leaves, with the recipient", async () => {
   const { call, fromVault } = await setup();
   const sent = await fromVault("u2-lab", "blue", 7);

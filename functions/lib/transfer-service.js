@@ -3,9 +3,10 @@
  * CRYP BANK transfers: Firestore side (db and FieldValue are passed in). Collections, closed to the browser by the
  * default "deny" of firestore.rules:
  *  - transfers/{senderUid}_{opId}: { from, to, currency, amount, fee, receive, day, status, createdAt, executeAt, doneAt,
- *    feeFromCard?, charged? }
+ *    feeFromCard?, charged?, comment? }
  *    feeFromCard: the sender paid the fee from the card on top of the amount, so receive = amount and charged =
  *    amount + fee is what left the card (and what a cancel returns). Without it charged = amount.
+ *    comment: the sender's words, up to 40 characters; both sides see it in the history (absent: none).
  *    status: pending -> done | cancelled. The fixed id makes a repeated "create" harmless.
  *    fromBank / toBank: "lab" when that side is the vault, the bank of the laboratory (absent: the ordinary bank).
  *  - transferLimits/{uid}: { day, uah, cryp, blue, pending, windowStart, lookups }
@@ -126,6 +127,7 @@ function createService(db, FieldValue) {
   }
 
   async function quote(uid, original) {
+    const comment = rules.cleanComment(original.comment);
     await countLookup(uid);
     const { input } = await fromRequest((ref) => ref.get(), uid, original);
     const found = await inspect((ref) => ref.get(), uid, input);
@@ -136,7 +138,7 @@ function createService(db, FieldValue) {
     const feeFromCardPossible = found.fee > 0 && rules.addBalance(input.currency, found.amount, found.fee) <= available;
     return {
       nickname: found.nickname, amount: found.amount, fee: found.fee, receive: found.receive, feeFromCardPossible, debtFee: found.debtFee,
-      ...(found.toBank === LAB ? { lab: true } : {}), ...(found.own ? { own: true } : {})
+      ...(comment ? { comment } : {}), ...(found.toBank === LAB ? { lab: true } : {}), ...(found.own ? { own: true } : {})
     };
   }
 
@@ -159,6 +161,7 @@ function createService(db, FieldValue) {
     if (side === LAB) await labs.checkAccess(uid);
     const opId = String(original.opId || "");
     if (!/^[A-Za-z0-9_-]{8,64}$/.test(opId)) fail("invalid-argument", "Відсутній ідентифікатор операції.");
+    const comment = rules.cleanComment(original.comment);
     const id = uid + "_" + opId;
     await countLookup(uid);
     const loaded = await labs.ready();
@@ -201,7 +204,7 @@ function createService(db, FieldValue) {
       transaction.set(player(uid), { ...state, serverManaged: true, schema: 2, updatedAt: FieldValue.serverTimestamp() });
       transaction.set(transferRef(id), {
         from: uid, to: found.to, currency: input.currency, amount: found.amount, fee: found.fee, receive, charged,
-        ...(feeFromCard ? { feeFromCard: true } : {}), day: found.day, status, createdAt: nowMs, executeAt, ...(found.own ? { doneAt: nowMs } : {}), ...(request ? { requestId: request.id } : {}),
+        ...(feeFromCard ? { feeFromCard: true } : {}), ...(comment ? { comment } : {}), day: found.day, status, createdAt: nowMs, executeAt, ...(found.own ? { doneAt: nowMs } : {}), ...(request ? { requestId: request.id } : {}),
         ...(side === LAB ? { fromBank: LAB } : {}), ...(found.toBank === LAB ? { toBank: LAB } : {})
       });
       if (request) transaction.set(requestRef(request.id), { status: "paying", transferId: id }, { merge: true });
@@ -349,7 +352,7 @@ function createService(db, FieldValue) {
     }
     const items = done.map(({ item, entry }) => ({
       outgoing: entry.outgoing, currency: item.currency, amount: entry.outgoing ? item.amount : item.receive, nickname: names.get(item.from === uid ? item.to : item.from), at: item.createdAt,
-      ...(entry.other === LAB ? { lab: true } : {}), ...(entry.own ? { own: true } : {})
+      ...(item.comment ? { comment: item.comment } : {}), ...(entry.other === LAB ? { lab: true } : {}), ...(entry.own ? { own: true } : {})
     })).filter((item) => item.nickname !== null);
     const waiting = rows(waitingList).find((item) => sideOf(item.fromBank) === side);
     if (!waiting) return { items, pending: null };

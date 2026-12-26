@@ -19,6 +19,7 @@ const HOLD_MS = 10000; // the sender may cancel during this time
 const GRACE_MS = 2000; // network delay allowed to a "cancel" pressed at the last moment
 const LOOKUPS_PER_MINUTE = 20; // card-number lookups per player, against guessing numbers
 const MAX_CONTACTS_PER_CARD = 6; // saved recipients per card (one per currency account), контакти в переказі
+const COMMENT_MAX = 40; // the comment of a transfer or of a money request
 
 const kyivDate = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Kyiv", year: "numeric", month: "2-digit", day: "2-digit" });
 const dayKey = (nowMs) => kyivDate.format(new Date(nowMs));
@@ -41,6 +42,12 @@ function checkAmount(currency, value) {
   if (!Number.isFinite(amount) || amount < MIN_AMOUNT) fail("invalid-argument", "Мінімальна сума переказу: 0,01.");
   if (Math.abs(engine.round(amount, digits) - amount) > 1e-9) fail("invalid-argument", `Не більше ${digits} знаків після коми.`);
   return amount;
+}
+
+function cleanComment(value) {
+  const text = String(value == null ? "" : value).replace(/[\u0000-\u001f\u007f\u200b-\u200f\u2028-\u202e\u2066-\u2069]/g, " ").replace(/\s+/g, " ").trim();
+  if (Array.from(text).length > COMMENT_MAX) fail("invalid-argument", "Коментар — до " + COMMENT_MAX + " символів.");
+  return text;
 }
 
 // Checks the amount against the minimum and the daily limit. Returns { amount, fee, receive, debtFee }.
@@ -70,4 +77,4 @@ function vaultPrice(currency, value, inDebt) {
 
 const addBalance = (currency, balance, delta) => engine.round((Number(balance) || 0) + delta, RULES[currency].digits);
 
-module.exports = { RULES, FEE_RATE, OTHER_BANK_FEE_RATE, DEBT_FEE_RATE, MIN_AMOUNT, HOLD_MS, GRACE_MS, LOOKUPS_PER_MINUTE, MAX_CONTACTS_PER_CARD, dayKey, ruleOf, usedToday, checkAmount, price, vaultPrice, addBalance };
+module.exports = { RULES, FEE_RATE, OTHER_BANK_FEE_RATE, DEBT_FEE_RATE, MIN_AMOUNT, HOLD_MS, GRACE_MS, LOOKUPS_PER_MINUTE, MAX_CONTACTS_PER_CARD, COMMENT_MAX, dayKey, ruleOf, usedToday, cleanComment, checkAmount, price, vaultPrice, addBalance };
