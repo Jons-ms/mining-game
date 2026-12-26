@@ -19,7 +19,7 @@ const rules = require("./lab-rules.js");
 const lab = require("./lab-engine.js");
 const designs = require("./lab-design.js");
 
-const { MACHINES, CHIP_IDS, HOUR_MS, Q_MAX } = rules;
+const { CRAFT, CHIP_IDS, HOUR_MS, Q_MAX } = rules;
 const { GameError, roundCash } = engine;
 const RULES = {
   ...rules.AUCTION, // the fee, the step, the hours: the browser has the same ones
@@ -55,13 +55,13 @@ const sumOf = (value) => (Number.isInteger(value) && value >= 1 && value <= RULE
 const idOf = (value) => (typeof value === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(value) ? value : fail("invalid-argument", GONE));
 function thingOf({ cardId, part, q }) {
   if (cardId !== undefined) return { cardId: idOf(cardId) };
-  if (!MACHINES.includes(part) || !Number.isInteger(q) || q < 0 || q > Q_MAX) fail("invalid-argument", "Невірна деталь.");
+  if (!CRAFT.includes(part) || !Number.isInteger(q) || q < 0 || q > Q_MAX) fail("invalid-argument", "Невірна деталь.");
   return { part, q };
 }
 function wantOf(want) {
   if (!isObject(want) || !Number.isInteger(want.min) || want.min < 0 || want.min > 100) fail("invalid-argument", "Невірне замовлення.");
   if (want.type === "card" && CHIP_IDS.includes(want.chip)) return { type: "card", chip: want.chip, min: want.min };
-  if (want.type === "part" && MACHINES.includes(want.part)) return { type: "part", part: want.part, min: want.min };
+  if (want.type === "part" && CRAFT.includes(want.part)) return { type: "part", part: want.part, min: want.min };
   return fail("invalid-argument", "Невірне замовлення.");
 }
 const REQUESTS = {
@@ -151,6 +151,7 @@ function takeThing(value, request, ctx) {
     return { type: "part", part: request.part, q: request.q };
   }
   const card = lab.storedCard(value, ctx);
+  if (card.chipQ !== undefined) fail("failed-precondition", "Карту з чипом власної монети не продають: монету майнить лише її творець.");
   if (own(value.field, card.id)) fail("failed-precondition", "Спершу забери карту із сервера на склад.");
   ctx.drop(card.id);
   return { type: "card", card, pack: designs.packLook(designs.normalizeDesign(ctx.design), card.look, card.came) };

@@ -60,7 +60,7 @@ test("a new player gets everything except Bitc; other players stay as they are",
   }
   assert.equal(db.read("bankAccounts/u1_uah").cardNumber, "9001000000000001");
   const value = lab.normalizeLab(db.read("labs/u1"));
-  assert.deepEqual([...Object.values(value.machines), value.multi].map(({ level }) => level), Array(6).fill(5));
+  assert.deepEqual([...Object.values(value.machines), value.multi].map(({ level }) => level), Array(7).fill(5));
   assert.deepEqual(value.vault, { ...GIFT.vault, bitc: 0 });
   assert.deepEqual(value.parts.firm, { 180: 1, 312: 1, 400: 1 });
   assert.ok(Object.values(value.secret).every((places) => places.length === 3));

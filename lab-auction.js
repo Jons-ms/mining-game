@@ -28,7 +28,7 @@
   const { step: STEP, feeFree: FREE, feeLow: LOW, feeHigh: HIGH, lateMs: LATE_MS, hours: HOURS } = N.AUCTION;
   const CASES = [281, 337, 393];
   const COINS = { cryp: ["CRYP", PINK, "pink"], blue: ["Blue", CYAN, "cyan"], bitc: ["Bitc", "#FFAD3D", "gold"] };
-  const PARTS = { mem: ["Пам’ять", PINK, "пам’ять"], cool: ["Охолодження", CYAN, "охолодження"], power: ["Живлення", GOLD, "живлення"], board: ["Плата", GREEN, "плату"], firm: ["Прошивка", "#A48BFF", "прошивку"] };
+  const PARTS = { mem: ["Пам’ять", PINK, "пам’ять"], cool: ["Охолодження", CYAN, "охолодження"], power: ["Живлення", GOLD, "живлення"], board: ["Плата", GREEN, "плату"], firm: ["Прошивка", "#A48BFF", "прошивку"], chip: ["Чип монети", "#A99CF0", "чип"] };
 
   // 5 % up to 50 000, 10 % only from what is above it. Paid by the seller.
   const feeOf = (price) => N.round(Math.min(price, FREE) * LOW + Math.max(0, price - FREE) * HIGH, 2);
@@ -128,8 +128,10 @@
     const fixed = () => market.lots.filter((lot) => lot.mode === "lot").sort((a, b) => b.startedAt - a.startedAt);
     const lotNow = () => market.lots.find((lot) => lot.id === s.view) || null;
     const orderNow = () => market.orders.find((order) => order.id === s.view) || null;
-    const stored = () => host.cards().map((card) => ({ type: "card", card }))
-      .concat(N.MACHINES.flatMap((part) => Object.entries(host.parts()[part]).filter(([, n]) => n > 0).map(([q, n]) => ({ type: "part", part, q: Number(q), n })).sort((a, b) => b.q - a.q)));
+    // The chips of own coins are sold only before they are bound to a coin.
+    const crafted = () => (host.coins && host.coins() ? N.CRAFT : N.MACHINES);
+    const stored = () => host.cards().filter((card) => !card.chipQ).map((card) => ({ type: "card", card }))
+      .concat(crafted().flatMap((part) => Object.entries(host.parts()[part]).filter(([, n]) => n > 0).map(([q, n]) => ({ type: "part", part, q: Number(q), n })).sort((a, b) => b.q - a.q)));
     const keyOf = (item) => (isCard(item) ? "card:" + item.card.id : `part:${item.part}:${item.q}`);
     const inside = () => N.round(market.lots.reduce((sum, lot) => { const last = lastOf(lot); return sum + (last && last.mine ? last.amount : 0); }, 0) + market.orders.reduce((sum, order) => sum + (order.mine ? order.price : 0), 0), 2);
     const shown = (item) => s.filter === "all" || (s.filter === "card") === isCard(item);
@@ -192,7 +194,7 @@
 
     // Everything about the thing: the buyer sees all of it.
     function facts(item) {
-      if (!isCard(item)) return `<div class="lab-cells two"><div><span>Вдалість</span><b>${percent(item.q)}</b></div><div><span>Що дає карті</span><small class="gives">${effectOf(item.part, item.q)}</small></div></div>`;
+      if (!isCard(item)) return `<div class="lab-cells two"><div><span>Вдалість</span><b>${percent(item.q)}</b></div><div><span>Що дає карті</span><small class="gives">${effectOf(item.part, item.part === "chip" ? "new:" + item.q : item.q)}</small></div></div>`;
       const { card } = item;
       const bars = N.MACHINES.map((type, i) => `<div><span>${PARTS[type][0]}</span><i><u style="width:${card.parts[i] / 4}%;background:${PARTS[type][1]}"></u></i><b>${percent(card.parts[i])}</b></div>`).join("");
       return statCells([["Рейтинг", card.rating, (v) => num(v, 1), "%"], ...speedCells(card.chip, card)]) + `<div class="lab-bars">${bars}</div>`
@@ -248,7 +250,7 @@
     function orderForm() {
       const { want } = s, price = sumOf(s.sum), good = price >= 1 && able(price), view = { title: "Нове замовлення", sub: purse(), back: true };
       const picks = want.type === "card" ? choice("Валюта карти", N.CHIP_IDS.map((chip) => [chip, COINS[chip][0]]), want.chip, "wantChip")
-        : `<div class="lab-seg parts" role="group" aria-label="Деталь">${N.MACHINES.map((part) => `<button type="button" ${act("wantPart", part)} aria-pressed="${want.part === part}" aria-label="${PARTS[part][0]}">${sprite("p_" + part)}</button>`).join("")}</div>`;
+        : `<div class="lab-seg parts" role="group" aria-label="Деталь">${crafted().map((part) => `<button type="button" ${act("wantPart", part)} aria-pressed="${want.part === part}" aria-label="${PARTS[part][0]}">${sprite("p_" + part)}</button>`).join("")}</div>`;
       return { ...view, body: `<div class="lab-main">${note({ want, price: good ? price : 0, mine: true }, true)}${choice("Що шукаєш", [["card", "Карту"], ["part", "Деталь"]], want.type, "wantType")}${picks}`
         + `<label class="lab-slide" style="--c:${PINK}"><span>${want.type === "card" ? "Кожна деталь від" : "Вдалість від"}</span><b>${want.min} %</b><input type="range" min="0" max="100" step="5" value="${want.min}" data-auction="min"></label>${field("Скільки платиш, ₴", s.sum)}${text("Гроші одразу перейдуть зі Сховища в Аукціон. Замовлення висить, доки його не виконають або ти його не знімеш.")}</div>`,
         foot: (debt() || price > host.money() ? short(price) : "") + go(good ? `Замовити за ${uah(price)}` : "Замовити", "order", "", { off: !good }) };

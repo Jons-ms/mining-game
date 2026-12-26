@@ -539,7 +539,7 @@
   // the old per-currency documents for the tab (functions/lib/market-clock.js, legacyMirror).
   const CLIENT_VERSION = 2;
   // The laboratory (lab.js, lab-night.js, lab-book.js, lab.css) is loaded only when the player goes in; this version is its cache key.
-  const LAB_VERSION = "20261226-4";
+  const LAB_VERSION = "20261226-5";
   const labNumbers = window.CrypLabNumbers || null;
   let actionBusy = false;
   let stateEpoch = 0;
@@ -1189,7 +1189,7 @@
     labLoading = Promise.all([
       add("link", { rel: "stylesheet", href: "lab.css?v=" + LAB_VERSION }),
       add("script", { src: "lab.js?v=" + LAB_VERSION }),
-      add("script", { src: "lab-paint.js?v=" + LAB_VERSION }).then(() => Promise.all(["lab-studio.js", "lab-auction.js"].map((name) => add("script", { src: name + "?v=" + LAB_VERSION })))),
+      add("script", { src: "lab-paint.js?v=" + LAB_VERSION }).then(() => Promise.all(["lab-studio.js", "lab-auction.js", "lab-exchange.js"].map((name) => add("script", { src: name + "?v=" + LAB_VERSION })))),
       add("script", { src: "lab-night.js?v=" + LAB_VERSION }),
       add("script", { src: "lab-book.js?v=" + LAB_VERSION })
     ]).catch((error) => { labLoading = null; throw error; });
@@ -1199,8 +1199,8 @@
   // One request of the laboratory. Throws an Error with a text for the player.
   // What the design floor saves goes in the background and holds nothing back.
   const LAB_SAVES = ["designSave", "designCard"];
-  // The auction is looked at again and again while it is open. It changes nothing, so a heartbeat in flight stays good.
-  const LAB_LOOKS = ["marketLook"];
+  // The auction and the market of coins are looked at again and again while they are open. It changes nothing, so a heartbeat in flight stays good.
+  const LAB_LOOKS = ["marketLook", "coinsLook"];
   async function labRequest(type, payload = {}) {
     const functions = functionsClient();
     if (!functions || !serverReady) throw new Error("Сервер ще не підключений. Спробуй за кілька секунд.");

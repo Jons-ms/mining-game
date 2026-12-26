@@ -59,7 +59,7 @@ test("the fee: 5 % up to 50 000, 10 % only from what is above it", () => {
 test("a request is rebuilt field by field; what makes no sense is refused", () => {
   assert.deepEqual(market.checkRequest({ do: "sell", mode: "bid", price: 5, hours: 6, part: "mem", q: 400, uid: "x" }), { do: "sell", mode: "bid", price: 5, hours: 6, part: "mem", q: 400 });
   for (const bad of [null, {}, { do: "constructor" }, { do: "bid", id: "a", amount: 1.5 }, { do: "bid", id: "a", amount: -5 }, { do: "bid", id: "a/b", amount: 5 }, { do: "bid", id: "a", amount: 1e12 }, { do: "sell", mode: "bid", price: 5, hours: 7, part: "mem", q: 1 },
-    { do: "sell", mode: "lot", price: 5, part: "chip", q: 1 }, { do: "sell", mode: "lot", price: 5, part: "mem", q: 401 }, { do: "order", want: { type: "card", chip: "x", min: 5 }, price: 5 }, { do: "order", want: { type: "part", part: "mem", min: 101 }, price: 5 }, { do: "order", want: null, price: 5 }]) {
+    { do: "sell", mode: "lot", price: 5, part: "bitc", q: 1 }, { do: "sell", mode: "lot", price: 5, part: "mem", q: 401 }, { do: "order", want: { type: "card", chip: "x", min: 5 }, price: 5 }, { do: "order", want: { type: "part", part: "mem", min: 101 }, price: 5 }, { do: "order", want: null, price: 5 }]) {
     assert.throws(() => market.checkRequest(bad), engine.GameError, JSON.stringify(bad));
   }
 });
@@ -289,5 +289,5 @@ test("how often Firestore is asked: looking again costs one read and no write", 
   assert.deepEqual(note("nothing new", await cost(() => call("ann", "marketLook", { rev }))).result, { same: true });
   clock = NOW + 6 * H;
   note("hammer", await cost(() => call("ann", "marketLook")));
-  assert.deepEqual(table, { enter: [4, 1], sell: [4, 4], buy: [4, 5], "sell again": [4, 4], "first bid": [3, 3], "higher bid": [4, 4], look: [2, 0], "nothing new": [1, 0], hammer: [6, 4] });
+  assert.deepEqual(table, { enter: [5, 1], sell: [4, 4], buy: [4, 5], "sell again": [4, 4], "first bid": [3, 3], "higher bid": [4, 4], look: [2, 0], "nothing new": [1, 0], hammer: [6, 4] });
 });

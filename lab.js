@@ -20,14 +20,15 @@
   const ART = "assets/lab/";
   // The building and its layers are one drawing: a new one gets a new number, so that the browser never mixes it with an old piece.
   const partOf = (name) => `${ART}${name}.png?v=2`;
-  const { MACHINES, RAW, CHIP_IDS, PRICES, RAW_NAMES, CHIP_NAMES } = N;
+  const { MACHINES, CRAFT, RAW, CHIP_IDS, PRICES, RAW_NAMES, isOwnChip } = N;
+  const CHIP_NAMES = { ...N.CHIP_NAMES }; // the own coins of the player join it as "own:c2" ... (ownWallets)
 
   // ---- The building, in screen pixels (assets/lab/layout.json, already x2) ----
   const WORLD = { width: 1606, height: 1740, lift: 1508, tops: [160, 392, 624, 856, 1088, 1336] };
   const FLOORS = ["5 · Ринок монет", "4 · Аукціон", "3 · Дизайн", "2 · Поле лабораторії", "1 · Майстерня", "П · Підвал"];
   const FIELD_FLOOR = 3;
   const PINK = "#FF4FA8", CYAN = "#3FE0FF", GOLD = "#FBBF24", GREEN = "#4ADE80", VIOLET = "#8B6CFF", QUIET = "#6D5FD0";
-  const SHADES = { [PINK]: "#B8237A", [CYAN]: "#1689B8", [GOLD]: "#92400E", [GREEN]: "#14604E", [VIOLET]: "#4C3A9A", [QUIET]: "#2A2160", "#FF9B7D": "#A8432C", "#A78BFA": "#4C3A9A", "#FFE3A8": "#8A6A2A" };
+  const SHADES = { [PINK]: "#B8237A", [CYAN]: "#1689B8", [GOLD]: "#92400E", [GREEN]: "#14604E", [VIOLET]: "#4C3A9A", [QUIET]: "#2A2160", "#FF9B7D": "#A8432C", "#A99CF0": "#4C3A9A", "#A78BFA": "#4C3A9A", "#FFE3A8": "#8A6A2A", "#FFC59A": "#8A4A5E", "#9BD8FF": "#2F5C9E", "#C9A8FF": "#4F2F9E" };
   // Every thing the player can press: [name, centre x, floor (0 is the top one), colour, box of the button].
   const THINGS = {
     mem: ["Пам’ять", 124, 4, PINK, [33, 1104, 182, 204]],
@@ -35,7 +36,7 @@
     power: ["Живлення", 492, 4, GOLD, [401, 1104, 182, 204]],
     board: ["Плата", 676, 4, GREEN, [585, 1104, 182, 204]],
     firm: ["Прошивка", 860, 4, VIOLET, [769, 1104, 182, 204]],
-    chip: ["Чип", 1044, 4, QUIET, [953, 1104, 182, 204]],
+    chip: ["Чип", 1044, 4, "#A99CF0", [953, 1104, 182, 204]],
     multi: ["Мультистанок", 1228, 4, GOLD, [1137, 1104, 182, 204]],
     table: ["Стіл збирання", 1412, 4, CYAN, [1321, 1104, 182, 204]],
     s1: ["Сервер 1", 1388, 3, CYAN, [1290, 872, 196, 204]],
@@ -53,14 +54,17 @@
   const isStudio = (id) => id.startsWith("d_");
   // The places of the auction hall join THINGS as "a_bid", "a_lot" ... when the server sends `lab.market` (lab-auction.js).
   const isHall = (id) => id.startsWith("a_");
-  const isMenu = (id) => isStudio(id) || isHall(id); // their menus are tall
+  // The places of the market of coins join THINGS as "m_rates" ... when the server sends `lab.coins` (lab-exchange.js).
+  const isFair = (id) => id.startsWith("m_");
+  const isMenu = (id) => isStudio(id) || isHall(id) || isFair(id); // their menus are tall
   // What is there: without the studios their floor is dark, with them it has no "скоро".
-  const isThere = (id, { studio, auction }) => (isStudio(id) ? Boolean(studio) : isHall(id) ? Boolean(auction) : !(id === "soon2" && studio) && !(id === "soon1" && auction));
+  const isThere = (id, { studio, auction, exchange }) => (isStudio(id) ? Boolean(studio) : isHall(id) ? Boolean(auction) : isFair(id) ? Boolean(exchange) : !(id === "soon2" && studio) && !(id === "soon1" && auction) && !(id === "soon0" && exchange));
   const SOON_ROOMS = [80, 450, 850, 1230]; // the sign "скоро" stands in every room of the dark floors
   const SERVERS = ["s1", "s2", "s3"];
   // Native pixels of building.png. Each layer is a strip: the base picture and 3 frames.
   const LAYERS = {
-    mem: [34, 617, 56, 6], multi: [502, 531, 190, 134], store: [661, 698, 92, 86], fund: [287, 665, 93, 150], meter: [380, 665, 120, 143], vault: [500, 665, 167, 125]
+    mem: [34, 617, 56, 6], multi: [502, 531, 190, 134], store: [661, 698, 92, 86], fund: [287, 665, 93, 150], meter: [380, 665, 120, 143], vault: [500, 665, 167, 125],
+    chip: [414, 544, 214, 124] // over the light of the multi-machine: one strip without it, another with it
   };
   const RACKS = [[649, 451], [433, 451], [187, 451]];
   // Every server has its own look, server-1.png ... server-3.png (drawn by docs/lab/mockups/servers/servers.py): the first row is the rack
@@ -101,13 +105,13 @@
   const RAW_COLORS = { cu: "#E08A4A", al: "#B9C6E8", pl: PINK, si: "#6FD6E8" };
   // [name, picture, colour, "choose ...", "improving of ..."]
   const PARTS = {
-    chip: ["Чип", "p_chip", "#A99CF0", "чип", ""], mem: ["Пам’ять", "p_mem", PINK, "пам’ять", "пам’яті"], cool: ["Охолодження", "p_cool", CYAN, "охолодження", "охолодження"],
+    chip: ["Чип", "p_chip", "#A99CF0", "чип", "чипа"], mem: ["Пам’ять", "p_mem", PINK, "пам’ять", "пам’яті"], cool: ["Охолодження", "p_cool", CYAN, "охолодження", "охолодження"],
     power: ["Живлення", "p_power", GOLD, "живлення", "живлення"], board: ["Плата", "p_board", GREEN, "плату", "плати"], firm: ["Прошивка", "p_firm", "#A48BFF", "прошивку", "прошивки"]
   };
   const SLIDERS = {
     mem: ["Частота калібрування", "Тиск преса", "Синхронізація шин"], cool: ["В’язкість пасти", "Кут лопатей", "Щільність радіатора"],
     power: ["Напруга пайки", "Фаза струму", "Пульсація струму"], firm: ["Глибина компіляції", "Ключ шифрування", "Рівень оптимізації"],
-    board: ["Товщина шару", "Температура печі", "Кількість шарів"]
+    board: ["Товщина шару", "Температура печі", "Кількість шарів"], chip: ["Фокус променя", "Чистота пластини", "Глибина травлення"]
   };
   const START_SLIDERS = [50, 50, 50, 50];
   const PART_TYPES = ["chip"].concat(MACHINES);
@@ -126,7 +130,7 @@
   // A typed sum: spaces and a comma are fine. NaN when it is not a number.
   const typed = (value) => (/^\d+([.,]\d*)?$/.test(value.replace(/[\s\u00a0\u202f]/g, "")) ? Number(value.replace(/[\s\u00a0\u202f]/g, "").replace(",", ".")) : NaN);
   const kyivDay = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Kiev", year: "numeric", month: "2-digit", day: "2-digit" }); // like the server's dayKey
-  const speedOf = (chip, speed) => num(speed, chip === "bitc" ? 1 : 3);
+  const speedOf = (chip, speed) => num(speed, chip === "bitc" || isOwnChip(chip) ? 1 : 3);
   const unitOf = (chip) => `${COINS[chip][0]}/${COINS[chip][2]}`;
   const clock = (ms) => new Date(ms).toLocaleTimeString("uk-UA", { timeZone: "Europe/Kiev", hour: "2-digit", minute: "2-digit" });
   const timeLeft = (ms) => (ms > N.MINUTE_MS ? Math.ceil(ms / N.MINUTE_MS) + " хв" : Math.max(1, Math.ceil(ms / 1000)) + " с");
@@ -171,8 +175,10 @@
     const debt = N.round(known + sum(late), 2);
     const working = debt > 0 ? [] : placed(lab).filter((item) => !item.card.worn);
     const ms = Math.max(0, now - lab.settledAt);
+    // The wallets, and under "own:c2" the own coins that wait for their next batch: what the server has counted already and what has come since.
     const vault = { ...lab.vault };
-    working.forEach(({ card }) => { vault[card.chip] += N.speedPerMs(card.chip, card.speed) * ms; });
+    Object.entries(lab.mined || {}).forEach(([id, n]) => { vault["own:" + id] = n; });
+    working.forEach(({ card }) => { vault[card.chip] = (vault[card.chip] || 0) + N.speedPerMs(card.chip, card.speed) * ms; });
     return {
       vault, debt, due, unpaid: sum(due), owed: N.round(debt + sum(due), 2), autoPay, prepaid, working,
       dueAt: due.length ? Math.min(...due.map((bill) => bill.dueAt)) : null,
@@ -182,7 +188,26 @@
   }
 
   const hasParts = (lab, type) => Object.values(lab.parts[type]).some((n) => n > 0);
-  const isStoreEmpty = (lab, cards) => !RAW.some((item) => lab.raw[item]) && !CHIP_IDS.some((chip) => lab.chips[chip]) && !MACHINES.some((type) => hasParts(lab, type)) && !(cards && cards.length);
+  // The chip machine works when there is a market of coins; before that it stands switched off.
+  const hasCoins = (lab) => Boolean(lab && lab.coins);
+  // The market of coins comes only with some of the answers; between them the last one stays.
+  const withCoins = (next, before) => (next.coins || !hasCoins(before) ? next : { ...next, coins: before.coins });
+  const craftOf = (lab) => (hasCoins(lab) && lab.parts.chip ? CRAFT : MACHINES);
+  // A chip on the table and in the storage: "bitc"; "own:c2:320" is bound to the coin c2 and has 80 %; "new:320" belongs to no coin yet.
+  const chipOf = (value) => { const [kind, coin, q] = String(value).split(":"); return kind === "own" ? { id: `own:${coin}`, q: Number(q) } : { id: String(value), q: 0 }; };
+  const boundOf = (lab) => Object.entries(lab.bound || {}).flatMap(([coin, chips]) => Object.entries(chips).map(([q, n]) => ({ type: "chip", value: `own:${coin}:${q}`, n }))).filter((pile) => pile.n > 0 && COINS[chipOf(pile.value).id]).sort((a, b) => chipOf(b.value).q - chipOf(a.value).q);
+  const freshOf = (lab) => (hasCoins(lab) ? Object.entries(lab.parts.chip || {}).map(([q, n]) => ({ type: "chip", value: "new:" + q, n })).filter((pile) => pile.n > 0).sort((a, b) => b.value.slice(4) - a.value.slice(4)) : []);
+  // The picture of a chip; a bound one carries its coin.
+  const chipPicture = (value) => (String(value).startsWith("new:") ? sprite("p_chip") : isOwnChip(chipOf(value).id) ? `<i class="lab-own-chip" aria-hidden="true">${sprite("p_chip")}${painted ? `<img alt="" src="${painted.coinFace(chipOf(value).id.slice(4))}">` : ""}</i>` : sprite("ch_" + value));
+  // The cards of own coins look on a server like those of the nearest of the three colours.
+  function kindOfCard(card) {
+    if (card.worn) return "worn";
+    if (!isOwnChip(card.chip)) return card.chip;
+    const parse = (colour) => [1, 3, 5].map((i) => parseInt(colour.slice(i, i + 2), 16)), own = parse((COINS[card.chip] || COINS.bitc)[1]);
+    const far = (chip) => parse(COINS[chip][1]).reduce((sum, value, i) => sum + (value - own[i]) ** 2, 0);
+    return CHIP_IDS.reduce((best, chip) => (far(chip) < far(best) ? chip : best));
+  }
+  const isStoreEmpty = (lab, cards) => !RAW.some((item) => lab.raw[item]) && !CHIP_IDS.some((chip) => lab.chips[chip]) && !craftOf(lab).some((type) => hasParts(lab, type)) && !boundOf(lab).length && !(cards && cards.length);
 
   // ---- The picture ----
 
@@ -195,12 +220,12 @@
     const picture = (x) => ["building", "building-f1", "building-f2", "building-f3"].map((name, i) => `<img alt="" draggable="false" class="${FRAMES[i]}" src="${partOf(name)}" style="left:${x}px">`).join("");
     const box = (x, y, w, h, style, inner = "", tone = "") => `<span class="${tone}" style="left:${x * 2}px;top:${y * 2}px;width:${w * 2}px;height:${h * 2}px;${style}">${inner}</span>`;
     const shown = {
-      mem: Boolean(lab.machines.mem.job) || hasParts(lab, "mem"), multi: Boolean(lab.multi), store: !isStoreEmpty(lab, cards),
+      chip: hasCoins(lab), mem: Boolean(lab.machines.mem.job) || hasParts(lab, "mem"), multi: Boolean(lab.multi), store: !isStoreEmpty(lab, cards),
       fund: lab.fund > 0, meter: working.length > 0, vault: Object.values(vault).some((value) => value > 0)
     };
     let html = picture(0);
     Object.entries(LAYERS).forEach(([name, [x, y, w, h]]) => {
-      if (shown[name]) html += box(x, y, w, h, "", FRAMES.map((tone, i) => `<i class="${tone}" style="background:url(${partOf(name)}) ${-i * w * 2}px 0/${w * 8}px ${h * 2}px"></i>`).join(""));
+      if (shown[name]) html += box(x, y, w, h, "", FRAMES.map((tone, i) => `<i class="${tone}" style="background:url(${partOf(name === "chip" && lab.multi ? "chip-multi" : name)}) ${-i * w * 2}px 0/${w * 8}px ${h * 2}px"></i>`).join(""));
     });
     lab.servers.forEach((server, s) => {
       if (!server) return;
@@ -208,7 +233,7 @@
       const tile = (left, top, w, h, sheetX, sheetY, tone = "", style = "") => box(left, top, w, h, `background:url(${ART}server-${s + 1}.png?v=2) ${-sheetX * 2}px ${-sheetY * 2}px/2604px 728px${style}`, "", tone);
       const kinds = server.slots.map((id, slot) => {
         const card = id && lab.field[id];
-        return slot >= server.columns * N.SLOTS_PER_COLUMN ? "shut" : !card ? "" : card.worn ? "worn" : card.chip;
+        return slot >= server.columns * N.SLOTS_PER_COLUMN ? "shut" : !card ? "" : kindOfCard(card);
       });
       const rack = (n) => tile(0, 0, rackW, rackH, n * rackW, 0);
       // `column` of the sheet: what stands there; a coin has 3 more steps and its light, 3 columns on each; the sparks begin at 18.
@@ -250,12 +275,13 @@
   }
 
   // The dark floors, and the chip machine: it makes only chips of the players' own coins, and there are none yet.
-  const isSoon = (id) => id === "chip" || id.startsWith("soon");
+  const isSoon = (id, lab) => (id === "chip" && !hasCoins(lab)) || id.startsWith("soon");
 
   // The state of a thing on its sign: [text, look].
-  function tagOf(id, { lab, now, auction }) {
-    if (isSoon(id)) return ["скоро", "soon"];
+  function tagOf(id, { lab, now, auction, exchange }) {
+    if (isSoon(id, lab)) return ["скоро", "soon"];
     if (isHall(id)) return auction ? auction.stateFor(id) : null;
+    if (isFair(id)) return exchange ? exchange.stateFor(id) : null;
     if (id === "multi" && !lab.multi) return ["купити", "warm"];
     const machine = id === "multi" ? lab.multi : lab.machines[id];
     if (machine) {
@@ -273,7 +299,7 @@
     const plate = (id, [left, top, width, height], extra = "") => {
       const [name, , floor, color] = THINGS[id];
       const tag = tagOf(id, c);
-      const tone = isSoon(id) ? "soon" : floor === 5 ? "low" : "";
+      const tone = isSoon(id, c.lab) ? "soon" : floor === 5 ? "low" : "";
       return `<button type="button" class="${tone}" data-do="open" data-arg="${id}"${extra} style="left:${left}px;top:${top}px;width:${width}px;height:${height}px;--c:${color};--s:${SHADES[color]}"><span>${name}${tag ? `<span class="lab-tag ${tag[1]}">${tag[0]}</span>` : ""}</span></button>`;
     };
     const moving = c.studio && c.studio.arranging();
@@ -292,13 +318,13 @@
   }
 
   // Over the building: the debt under the title, the cards that have stopped at the bottom (said once, on the entry).
-  function alerts({ lab, now, auction }, note) {
+  function alerts({ lab, now, auction, exchange }, note) {
     const { debt } = live(lab, now);
     const worn = placed(lab).filter((item) => item.card.worn);
-    const [title, more] = worn.length === 1 ? [`Карта ${CHIP_NAMES[worn[0].card.chip]} зупинилась`, "Їй потрібен ремонт на мультистанку."] : ["Зупинились " + count(worn.length, "карта", "карти", "карт"), "Їм потрібен ремонт на мультистанку."];
-    const news = debt > 0 || !auction ? null : auction.strip(); // the debt goes first: there is one place at the top
+    const [title, more] = worn.length === 1 ? [`Карта ${CHIP_NAMES[worn[0].card.chip] || ""} зупинилась`, "Їй потрібен ремонт на мультистанку."] : ["Зупинились " + count(worn.length, "карта", "карти", "карт"), "Їм потрібен ремонт на мультистанку."];
+    const news = debt > 0 ? null : (auction && auction.strip()) || (exchange && exchange.strip()); // the debt goes first: there is one place at the top
     return (debt > 0 ? `<button type="button" class="lab-strip" data-do="open" data-arg="meter"><span>Борг ${uah(debt)}</span><span>Сплатити →</span></button>` : "")
-      + (news ? `<button type="button" class="lab-strip news" data-do="open" data-arg="${news[1]}"><span>${news[0]}</span><span>Аукціон →</span></button>` : "")
+      + (news ? `<button type="button" class="lab-strip news" data-do="open" data-arg="${news[1]}"><span>${news[0]}</span><span>${isFair(news[1]) ? "Ринок монет" : "Аукціон"} →</span></button>` : "")
       + (note && worn.length ? `<div class="lab-note" role="status"><div><b>${title}</b><p>${more}</p></div><button type="button" data-do="noted" aria-label="Закрити">${icon("close")}</button>${button(lab.multi ? "До мультистанка" : "Купити мультистанок · " + uah(PRICES.multi), "open", { arg: "multi", kind: "gold" })}</div>` : "");
   }
 
@@ -313,11 +339,14 @@
 
   // What a part gives to a card. `chip`: the card already has this chip.
   function effectOf(type, value, chip) {
+    if (type === "chip" && String(value).startsWith("new:")) return Number(value.slice(4)) ? `до ${num(value.slice(4) / 4, 1)} монет за годину` : "спершу покращ його";
+    if (type === "chip" && isOwnChip(chipOf(value).id)) return `до ${num(chipOf(value).q / 4, 1)} монет за годину`;
     if (type === "chip") {
       const { min, max, per } = N.CHIPS[value];
       return `від ${num(min, 3)} до ${num(max, 3)} за ${per === "s" ? "секунду" : "годину"}`;
     }
     const share = value / N.Q_MAX;
+    if (type === "mem" && chip && isOwnChip(chipOf(chip).id)) return `візьме ${num(50 + 50 * share, 1)} % монет чипа`;
     if (type === "mem" && chip) return `до ${speedOf(chip, N.CHIPS[chip].min + (N.CHIPS[chip].max - N.CHIPS[chip].min) * share)} ${unitOf(chip)}`;
     if (type === "mem") return value ? `приріст швидкості ${percent(value)}` : "найменша швидкість";
     if (type === "cool") return value ? `тримає пам’ять до ${percent(value)}` : "пам’ять не дасть приросту";
@@ -327,20 +356,22 @@
   }
 
   // The same parts lie in one pile. Chips first, then the strongest: [{ type, value, n }].
-  const pilesOf = (lab, type) => (type === "chip" ? CHIP_IDS.map((chip) => ({ type, value: chip, n: lab.chips[chip] }))
+  const pilesOf = (lab, type) => (type === "chip" ? boundOf(lab).concat(CHIP_IDS.map((chip) => ({ type, value: chip, n: lab.chips[chip] })))
     : Object.keys(lab.parts[type]).map(Number).sort((a, b) => b - a).map((q) => ({ type, value: q, n: lab.parts[type][q] }))).filter((pile) => pile.n > 0);
 
   // One pile. With `act` it is a button (the part is being chosen).
   function pileRow({ type, value, n }, { act = "", chip = "" } = {}) {
     const isChip = type === "chip";
     const [name, picture, color] = PARTS[type];
-    const inner = `${sprite(isChip ? "ch_" + value : picture)}<span><b>${isChip ? "Чип " + CHIP_NAMES[value] : name}</b><small>${effectOf(type, value, chip)}</small></span><strong class="${value ? "" : "zero"}">${isChip ? "" : percent(value)}<em>× ${n}</em></strong>`;
-    const style = `style="--c:${isChip ? COINS[value][1] : color}"`;
+    const { id, q } = isChip ? chipOf(value) : {}, made = isChip && value.startsWith("new:"), share = made ? Number(value.slice(4)) : q;
+    const inner = `${isChip ? chipPicture(value) : sprite(picture)}<span><b>${made ? "Твій чип" : isChip ? "Чип " + CHIP_NAMES[id] : name}</b><small>${effectOf(type, value, chip)}</small></span><strong class="${value && value !== "new:0" ? "" : "zero"}">${isChip ? (made || q ? percent(share) : "") : percent(value)}<em>× ${n}</em></strong>`;
+    const style = `style="--c:${isChip && !made ? COINS[id][1] : color}"`;
     return act ? `<button type="button" class="lab-part" data-do="${act}" data-arg="${type}:${value}" ${style}>${inner}</button>` : `<div class="lab-part" ${style}>${inner}</div>`;
   }
   // What an improved part does for a card, in one line of the result.
   function gainOf(type, q) {
     const share = q / N.Q_MAX;
+    if (type === "chip") return ["Монет за годину", "до " + num(q / 4, 1)];
     if (type === "mem") return ["Приріст швидкості", percent(q)];
     if (type === "cool") return ["Тримає пам’ять", "до " + percent(q)];
     if (type === "power") return ["Споживання карти", `−${num(share * 50, 1)} %`];
@@ -427,7 +458,7 @@
   const cardCells = (card) => statCells([...speedCells(card.chip, card), ["До ремонту", card, () => (card.worn ? "0" : `${num(card.repairFrom)}–${num(card.repairTo)}`), "год"]]);
   const throttle = (mem, cool) => warn(`Тротлінг: пам’ять ${percent(mem)} працює як ${percent(cool)}, бо охолодження слабше.`, "slim");
   // Parts lying on the table: only those that are still in the storage.
-  const onTable = (lab, table) => Object.fromEntries(Object.entries(table).filter(([type, value]) => (type === "chip" ? lab.chips[value] : lab.parts[type][value]) > 0));
+  const onTable = (lab, table) => Object.fromEntries(Object.entries(table).filter(([type, value]) => (type !== "chip" ? lab.parts[type][value] : isOwnChip(chipOf(value).id) ? ((lab.bound || {})[chipOf(value).id.slice(4)] || {})[chipOf(value).q] : lab.chips[value]) > 0));
   // Raw materials a melted part gives back: [[item, grams]].
   const backTo = (part) => Object.entries(N.meltReturn(part)).filter(([, count]) => count);
   const inRepair = ({ multi }) => (multi && multi.job && multi.job.cardId) || null;
@@ -454,7 +485,7 @@
 
   // The card in its slot, cut out of the picture of its server (42 x 29 native pixels); its fans turn while it mines.
   function slotPicture(server, slot, card, turning) {
-    const top = 9 + LOWER(server, slot), kind = SLOT_KINDS.indexOf(card.worn ? "worn" : card.chip);
+    const top = 9 + LOWER(server, slot), kind = SLOT_KINDS.indexOf(kindOfCard(card));
     const own = (n) => { const face = painted && !card.worn && painted.slotFace(card.id, n); return face ? `<i style="background:url(${face}) -20px -18px/124px 90px"></i>` : ""; };
     return `<i class="pic" aria-hidden="true">${FRAMES.slice(0, turning && !card.worn ? 4 : 1).map((tone, n) => `<i class="${tone}" style="background:url(${ART}server-${server + 1}.png?v=2) ${-((kind + n * 3) * SLOT_TILE[0] + 10) * 2}px ${-(RACK_TILE[1] + slot * SLOT_TILE[1] + top) * 2}px/2604px 728px">${own(n)}</i>`).join("")}${turning && !card.worn ? `<i class="lab-f0">${own(4)}</i>` : ""}</i>`;
   }
@@ -468,7 +499,8 @@
     // The fans of a card that mines turn here too (card-fans.png: 3 more places of the blades).
     const blades = (i) => (painted && painted.cardFace(id, i + 1) ? `url(${painted.cardFace(id, i + 1)}) 0 0/202px 108px` : `url(${ART}card-fans.png) ${-i * 202}px 0/606px 108px`);
     const fans = spot && !card.worn && live(c.lab, c.now).debt <= 0 ? FRAMES.slice(1).map((tone, i) => `<i class="${tone}" style="background:${blades(i)}"></i>`).join("") : "";
-    const bars = MACHINES.map((type, i) => `<div><span>${PARTS[type][0]}</span><i><u style="width:${card.parts[i] / 4}%;background:${PARTS[type][2]}"></u></i><b>${percent(card.parts[i])}</b></div>`).join("");
+    const bar = (type, q) => `<div><span>${PARTS[type][0]}</span><i><u style="width:${q / 4}%;background:${PARTS[type][2]}"></u></i><b>${percent(q)}</b></div>`;
+    const bars = (card.chipQ ? bar("chip", card.chipQ) : "") + MACHINES.map((type, i) => bar(type, card.parts[i])).join("");
     return { title: "Карта " + CHIP_NAMES[card.chip], sub: spot ? "Стоїть на сервері " + (spot.server + 1) : repair ? "У ремонті на мультистанку" : "Лежить на складі", back: true,
       body: main(`<div class="lab-face ${card.worn ? "worn" : ""}" style="--c:${COINS[card.chip][1]}"><div class="lab-fans">${cardPicture(card, 2)}${fans}</div><span>Рейтинг<b>${num(card.rating, 1)} %</b></span></div>`, cardCells(card), `<div class="lab-bars">${bars}</div>`,
         card.worn && !repair ? warn("Карта зупинилась: плата зношена. Після ремонту рейтинг не зміниться.") + button("Відремонтувати", "fix", { arg: id, wait: c.wait }) : card.throttled ? throttle(card.parts[0], card.parts[1]) : "",
@@ -478,7 +510,7 @@
   // The new card: six parts fly together, a flash, and it is there.
   const MADE_PARTS = [["chip", 24, 120], ["mem", 168, 84], ["cool", 306, 124], ["power", 26, 470], ["board", 172, 512], ["firm", 304, 468]];
   function madeScreen(card) {
-    const parts = MADE_PARTS.map(([type, x, y]) => `<span class="part" style="left:${x}px;top:${y}px">${sprite(type === "chip" ? "ch_" + card.chip : PARTS[type][1])}</span>`).join("");
+    const parts = MADE_PARTS.map(([type, x, y]) => `<span class="part" style="left:${x}px;top:${y}px">${type === "chip" ? chipPicture(card.chip) : sprite(PARTS[type][1])}</span>`).join("");
     return `<div class="lab-made" role="dialog" aria-label="Карта готова" style="--c:${COINS[card.chip][1]}"><div class="lab-made-top"><i class="ray"></i><i class="shade"></i><div class="txt"><h2>КАРТА ГОТОВА</h2><p>майнить ${CHIP_NAMES[card.chip]}</p></div>`
       + `<div class="card">${sprite("card", 3)}</div>${parts}</div><i class="flash"></i><div class="lab-made-low txt"><div class="lab-rating">Рейтинг<b>${num(card.rating, 1)} %</b></div>${cardCells(card)}`
       + `${button("Поставити на сервер", "madePut")}${button("На склад", "madeStore", { kind: "sec" })}</div></div>`;
@@ -663,11 +695,12 @@
   function vaultHome(c, state) {
     const { lab, ui, now, bank } = c, { currency } = ui, { vault } = state;
     const today = todayOf(lab, vault, now), rows = historyOf(c, vault, currency).slice(0, 3);
-    const rate = state.working.filter(({ card }) => card.chip === currency).reduce((sum, { card }) => sum + card.speed * (N.CHIPS[card.chip].per === "s" ? 3600 : 1), 0);
+    const rate = state.working.filter(({ card }) => card.chip === currency).reduce((sum, { card }) => sum + N.speedPerMs(card.chip, card.speed) * N.HOUR_MS, 0);
+    const issued = isOwn(currency) && hasCoins(lab) ? lab.coins.coins.find((coin) => coin.mine && "own:" + coin.id === currency) : null; // an own coin: its batch on the market
     const cell = (name, value, tone = "") => `<div><span>${name}</span><b class="${tone}">${value}</b></div>`;
     const came = ((bank && bank.items) || []).filter((item) => !item.outgoing && item.currency === "uah" && kyivDay.format(new Date(item.at)) === kyivDay.format(new Date(now))).reduce((sum, item) => sum + item.amount, 0);
     const facts = currency === "uah" ? cell("Світло за сьогодні", today.light > 0 ? "−" + uah(today.light) : uah(0), "warm") + cell("Надійшло сьогодні", !bank || !bank.items ? "…" : came > 0 ? "+" + uah(came) : uah(0), "get")
-      : cell("Намайнено сьогодні", "+" + coins(today[currency] || 0), "get") + cell("Майнить зараз", `${num(rate, 1)} / год`);
+      : (isOwn(currency) ? cell("Чекають на Ринку", num(issued && issued.closing ? issued.closing.mine : 0)) : cell("Намайнено сьогодні", "+" + coins(today[currency] || 0), "get")) + cell("Майнить зараз", `${num(rate, 1)} / год`);
     return { sub: "Банк лабораторії", body: main(
       `<div class="lab-bank"><div class="track" style="transform:translateX(${-walletIds().indexOf(currency) * CARD_STEP}px)">${walletIds().map((id) => bankCard(id, vault, lab.numbers, id === currency)).join("")}</div></div>`,
       `<div class="lab-dots" role="group" aria-label="Картки">${walletIds().map((id) => `<button type="button" data-do="currency" data-arg="${id}" aria-pressed="${id === currency}" aria-label="${WALLETS[id][0]}" style="--c:${WALLETS[id][1]}"><i></i></button>`).join("")}</div>`,
@@ -746,25 +779,52 @@
     ui.sent.receive < ui.sent.amount ? row("Отримано після комісії", moneyOf(ui.sent.currency, ui.sent.receive)) : "", row("Лишилось на картці", walletMoney(ui.sent.currency, vault[ui.sent.currency])),
     button("Гаразд", "sentOk", { kind: "ok" })) });
 
+  // The multi-machine writes a coin into a chip: two places, a chip and a coin, and what comes of them.
+  function bindView(c, view) {
+    const { lab, ui, wait, studio } = c, chips = freshOf(lab).filter((pile) => pile.value !== "new:0"), all = studio ? studio.design().coins : [];
+    const named = (one) => String(one.name).trim() && String(one.tick).trim(), full = all.filter((one) => one.issued).length >= 5;
+    const coins = all.filter((one) => named(one) && (one.issued || !full)), q = chips.some((pile) => pile.value === "new:" + ui.bindQ) ? ui.bindQ : chips.length ? Number(chips[0].value.slice(4)) : null;
+    const coin = coins.find((one) => one.id === ui.bindTo) || (coins.length === 1 ? coins[0] : null) || (coins.filter((one) => !one.issued).length === 1 ? coins.find((one) => !one.issued) : null);
+    if (ui.step === "bindChip") return { ...view, tabs: null, title: "Обери чип", sub: "Найсильніші зверху", back: true, body: main(list("bind-chip", chips.map((pile) => pileRow(pile, { act: "bindChip" })))) };
+    if (ui.step === "bindCoin") {
+      const line = (one) => `<button type="button" class="lab-part" data-do="bindCoin" data-arg="${one.id}" style="--c:${GOLD}"><img class="coin" alt="" src="${studio.coinFace(one.id)}"><span><b>${plain(one.name)}</b><small>${one.issued ? "вже має чип" : "ще без чипа"}</small></span><strong>${plain(one.tick)}</strong></button>`;
+      return { ...view, tabs: null, title: "Обери монету", sub: "Її вигляд після прив’язки не змінити", back: true, body: main(list("bind-coin", coins.map(line)), full ? text("Одночасно можна мати до 5 монет.") : "") };
+    }
+    if (ui.step === "bindSure" && q && coin) {
+      return { ...view, tabs: null, title: "Прив’язати назавжди?", sub: "", back: true, body: main(row("Чип", percent(q)), row("Монета", plain(coin.name)), row("Карта дасть", `до ${num(q / 4, 1)} ${plain(coin.tick)} за годину`, "good"),
+        text(`Чип майнитиме лише цю монету, і продати його вже не можна.${coin.issued ? "" : " Назва й вигляд монети теж лишаться назавжди."}`), pair(button("Назад", "back", { kind: "sec", wait }), button("Прив’язати", "bind", { arg: `${q}:${coin.id}`, wait }))) };
+    }
+    const place = (act, has, picture, label, note) => `<button type="button" class="${has ? "has" : ""}" data-do="step" data-arg="${act}"${has === null ? " disabled" : ""}>${picture}<b>${label}</b><small>${note}</small></button>`;
+    const places = `<div class="lab-bind">${chips.length ? place("bindChip", true, chipPicture("new:" + q), "Чип " + percent(q), chips.length > 1 ? "змінити" : "твій чип") : place("bindChip", null, "<i>?</i>", "Чип", "ще немає")}<i class="plus" aria-hidden="true">+</i>`
+      + `${coin ? place("bindCoin", true, `<img class="coin" alt="" src="${studio.coinFace(coin.id)}">`, plain(coin.name), coins.length > 1 ? "змінити" : plain(coin.tick)) : place("bindCoin", coins.length ? false : null, "<i>?</i>", "Монета", coins.length ? "обери" : "ще немає")}</div>`;
+    const next = !chips.length ? button(lab.parts.chip[0] ? "Спершу покращ чип" : "Спершу зроби чип", "goto", { arg: lab.parts.chip[0] ? "chip:up" : "chip:make" })
+      : !coins.length ? button("Спершу намалюй монету", "goto", { arg: "d_press" }) : button("Прив’язати", "step", { arg: "bindSure", off: !coin });
+    return { ...view, body: main(text("Поєднай свій чип зі своєю монетою, і карта з ним почне її майнити."), places, coin && q ? row("Карта дасть", `до ${num(q / 4, 1)} ${plain(coin.tick)} за годину`, "good") : "", row("Ціна", "безкоштовно, одразу")), foot: next };
+  }
+
   const PANELS = {
     machine(c) {
       const { lab, ui, wait } = c;
-      const id = ui.sel, machine = lab.machines[id], color = THINGS[id][3];
+      const id = ui.sel, machine = lab.machines[id], color = THINGS[id][3], isChip = id === "chip", thing = isChip ? "чип" : "деталь";
       const view = { title: "Станок: " + THINGS[id][0].toLowerCase(), sub: machineSub(machine, jobOf(machine, c.now)) };
       if (ui.result) {
         const { kind, q } = ui.result;
+        if (isChip) {
+          return { ...view, body: kind === "make" ? main("<h3>Чип готовий</h3>", text("Він простий, 0 %. Тепер покращ його: що більша вдалість, то більше монет за годину."), button("Покращити чип", "goto", { arg: "chip:up" }), button("Потім", "shut", { kind: "sec" }))
+            : main(bigResult("Вдалість чипа", percent(q)), row(...gainOf(id, q), "good"), text("Чип на складі. Прив’яжи його до своєї монети або продай на Аукціоні."), q ? button("Прив’язати до монети", "goto", { arg: "multi:bind" }) : "", button("На склад", "shut", { kind: "sec" })) };
+        }
         const end = kind === "make" ? text("Проста деталь уже на складі. Її можна один раз покращити.") : row(...gainOf(id, q), "good") + text("Деталь уже на складі. Відсоток лишається назавжди.");
         return { ...view, body: main(bigResult("Вдалість деталі", percent(q)), end, button("Гаразд", "shut")) };
       }
       const work = working(c, id, machine, {
-        busy: "Станок зайнятий: одночасно він робить лише одну деталь. Коли закінчить, на табличці з’явиться «Готово».",
-        ready: "Деталь чекає в станку. Забери її, щоб побачити результат і звільнити станок."
+        busy: `Станок зайнятий: одночасно він робить лише ${isChip ? "один чип" : "одну деталь"}. Коли закінчить, на табличці з’явиться «Готово».`,
+        ready: isChip ? "Чип чекає в станку. Забери його, щоб побачити результат." : "Деталь чекає в станку. Забери її, щоб побачити результат і звільнити станок."
       });
       if (work) return { ...view, body: work };
       const full = N.FULL_MINUTES[machine.level - 1];
       const tries = c.tries(id), sliders = slidersOf(ui, tries);
       const timeOf = (value) => minutes(N.improveMs(machine.level, value));
-      if (ui.step === "make") return { ...view, body: askStart(c, "Виготовити деталь?", full + " хв", "make") };
+      if (ui.step === "make") return { ...view, body: askStart(c, `Виготовити ${thing}?`, full + " хв", "make") };
       if (ui.step === "improve") return { ...view, body: askStart(c, "Почати покращення?", timeOf(sliders[0]), "improve") };
       if (ui.step === "level") return { ...view, body: confirm(c, `Покращити станок до рівня ${machine.level + 1}?`, PRICES.levels[machine.level], "Покращити", "upgrade", id) };
       view.tabs = [["make", "Виготовити"], ["up", "Покращити"], ["level", "Рівень"]];
@@ -772,9 +832,9 @@
         const recipe = RAW.filter((item) => N.RECIPES[id][item]);
         const enough = (item) => lab.raw[item] >= N.RECIPES[id][item];
         const cells = recipe.map((item) => `<div style="--c:${RAW_COLORS[item]}"><span>${RAW_NAMES[item]}</span><b>${grams(N.RECIPES[id][item])}</b><small class="${enough(item) ? "" : "short"}">є ${grams(lab.raw[item])}</small></div>`).join("");
-        const next = recipe.every(enough) ? button("Виготовити деталь", "step", { arg: "make" })
+        const next = recipe.every(enough) ? button("Виготовити " + thing, "step", { arg: "make" })
           : text(`${RAW.some((item) => lab.raw[item]) ? "Сировини не вистачає." : "Сировини ще немає."} Її продають у Магазині, у розділі «Лабораторія».`) + button("Купити сировину в Магазині", "shop", { kind: "sec" });
-        return { ...view, body: main(`<div class="lab-cells">${cells}</div>`, row("Час", full + " хв"), row("Вийде", "проста деталь, 0 %"), next) };
+        return { ...view, body: main(isChip ? text("Чип вирішує, скільки твоїх монет за годину майнитиме карта. 1 % вдалості — 1 монета.") : "", `<div class="lab-cells">${cells}</div>`, row("Час", full + " хв"), row("Вийде", isChip ? "простий чип, 0 %" : "проста деталь, 0 %"), next) };
       }
       if (ui.tab === "up") {
         const simple = lab.parts[id][0] || 0;
@@ -786,12 +846,12 @@
         }).join("");
         return { ...view, body: main(triesBox(tries, sliders, ui.tried, { names, write, wait }),
           `<div class="lab-slides">${sliderRows}${best ? '<p class="lab-text lab-best-key"><i class="lab-best" aria-hidden="true"></i>так стояли повзунки в найкращій спробі</p>' : ""}</div>`,
-          row("Деталь зі складу", simple ? `проста, 0 % × ${simple}` : "немає простих деталей")),
-          foot: simple ? button("Почати покращення", "step", { arg: "improve" }) : button("Спершу виготов деталь", "tab", { arg: "make", kind: "sec" }) };
+          row(isChip ? "Чип зі складу" : "Деталь зі складу", simple ? `${isChip ? "простий" : "проста"}, 0 % × ${simple}` : isChip ? "немає простих чипів" : "немає простих деталей")),
+          foot: simple ? button("Почати покращення", "step", { arg: "improve" }) : button("Спершу виготов " + thing, "tab", { arg: "make", kind: "sec" }) };
       }
       const last = machine.level === N.MAX_LEVEL;
       return { ...view, body: main(levelCells(machine.level, N.FULL_MINUTES), row("Повний час роботи", last ? full + " хв" : `${full} хв → ${N.FULL_MINUTES[machine.level]} хв`, "good"),
-        text("Рівень лише пришвидшує станок. На вдалість деталі він не впливає."), last ? none("Найвищий рівень") : offer(c, "Покращити станок", PRICES.levels[machine.level], "level")) };
+        text(`Рівень лише пришвидшує станок. На вдалість ${isChip ? "чипа" : "деталі"} він не впливає.`), last ? none("Найвищий рівень") : offer(c, "Покращити станок", PRICES.levels[machine.level], "level")) };
     },
 
     soon: () => ({ sub: "Поверх ще закритий", body: main(text("Поверх уже є в будівлі, але світло тут увімкнеться, коли вийде його система. Окремо платити за нього не треба.")) }),
@@ -806,9 +866,10 @@
         return { ...view, body: main(...RAW.map((item) => `<div class="lab-raw" style="--c:${RAW_COLORS[item]}"><i></i><span>${RAW_NAMES[item]}</span><b>${grams(lab.raw[item])}</b></div>`), button("Купити в Магазині", "shop", { kind: "sec" })) };
       }
       if (ui.tab === "parts") {
-        if (!PART_TYPES.some((type) => pilesOf(lab, type).length)) return { ...view, body: main(none("Тут лежатимуть чипи з Магазину й деталі, які ти забереш зі станків.", "big")) };
+        const stored = (type) => (type === "chip" ? freshOf(lab) : []).concat(pilesOf(lab, type));
+        if (!PART_TYPES.some((type) => stored(type).length)) return { ...view, body: main(none("Тут лежатимуть чипи з Магазину й деталі, які ти забереш зі станків.", "big")) };
         const filters = ["all"].concat(PART_TYPES).map((type) => `<button type="button" data-do="filter" data-arg="${type}" aria-label="${type === "all" ? "Усі деталі" : PARTS[type][0]}" aria-pressed="${ui.filter === type}">${type === "all" ? "Усі" : sprite(PARTS[type][1])}</button>`).join("");
-        const piles = (ui.filter === "all" ? PART_TYPES : [ui.filter]).flatMap((type) => pilesOf(lab, type));
+        const piles = (ui.filter === "all" ? PART_TYPES : [ui.filter]).flatMap(stored);
         return { ...view, body: main(`<div class="lab-filter" role="group" aria-label="Показати">${filters}</div>`, list("parts-" + ui.filter, piles.map((pile) => pileRow(pile)))) };
       }
       if (ui.step === "card") return { ...cardView(c, ui.view), tabs: null };
@@ -825,8 +886,8 @@
           : none(`На складі такої деталі немає. Її роблять на станку «${PARTS[type][0]}».`) + button("До станка", "goto", { arg: type, kind: "sec" });
         return { title: "Обери " + PARTS[type][3], sub: "Зі складу, найсильніші зверху", back: true, body: main(piles.length ? list("pick-" + type, piles.map((pile) => pileRow(pile, { act: "choose", chip: chosen.chip }))) : missing) };
       }
-      const stats = N.cardStats(chosen.chip, MACHINES.map((part) => chosen[part]));
-      const numbers = statCells([["Рейтинг", stats.rating, (v) => num(v, 1), "%"], ...speedCells(chosen.chip, stats)]);
+      const chip = chosen.chip === undefined ? null : chipOf(chosen.chip), stats = N.cardStats(chip && chip.id, MACHINES.map((part) => chosen[part]), chip ? chip.q : 0);
+      const numbers = statCells([["Рейтинг", stats.rating, (v) => num(v, 1), "%"], ...speedCells(chip && chip.id, stats)]);
       const left = PART_TYPES.filter((part) => chosen[part] === undefined).length;
       const heat = stats.throttled ? throttle(chosen.mem, chosen.cool) : "";
       if (ui.step === "sure" && !left) {
@@ -835,8 +896,8 @@
       }
       const places = PART_TYPES.map((part) => {
         const value = chosen[part], has = value !== undefined, [name, picture, color] = PARTS[part];
-        return `<button type="button" class="${has ? "has" : ""}" data-do="pick" data-arg="${part}" aria-label="${name}${has ? ", обрано" : ", обрати"}"${has ? ` style="--c:${part === "chip" ? COINS[value][1] : color}"` : ""}>`
-          + `${has ? sprite(part === "chip" ? "ch_" + value : picture) : "<i>+</i>"}<b>${!has ? name : part === "chip" ? CHIP_NAMES[value] : percent(value)}</b></button>`;
+        return `<button type="button" class="${has ? "has" : ""}" data-do="pick" data-arg="${part}" aria-label="${name}${has ? ", обрано" : ", обрати"}"${has ? ` style="--c:${part === "chip" ? COINS[chipOf(value).id][1] : color}"` : ""}>`
+          + `${!has ? "<i>+</i>" : part === "chip" ? chipPicture(value) : sprite(picture)}<b>${!has ? name : part === "chip" ? CHIP_NAMES[chipOf(value).id] : percent(value)}</b></button>`;
       }).join("");
       return { sub: "З 6 деталей одна карта", body: main(`<div class="lab-places">${places}</div>`, numbers, heat || text("Збирання миттєве й безповоротне. Потрібні всі 6 деталей."),
         left ? `<p class="lab-more">${left === 6 ? "Обери 6 деталей" : "Ще " + count(left, "деталь", "деталі", "деталей")}</p>` : button("Зібрати карту", "step", { arg: "sure" })) };
@@ -890,7 +951,7 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
       const machine = lab.multi;
       if (!machine) {
         if (ui.step === "multi") return { sub: "Ще не куплено", body: confirm(c, "Купити мультистанок?", PRICES.multi, "Купити", "buyMulti") };
-        return { sub: "Ще не куплено", body: main(text(`Ремонтує карти, які зупинилися, і переплавляє непотрібні деталі: повертає ${num(N.MELT_RETURN * 100)} % матеріалів.`), row("Одночасно", "одна робота"), row("Ремонт карти", N.REPAIR_MINUTES[0] + " хв"),
+        return { sub: "Ще не куплено", body: main(text(`Ремонтує карти, які зупинилися, і переплавляє непотрібні деталі: повертає ${num(N.MELT_RETURN * 100)} % матеріалів.${hasCoins(lab) ? " Прив’язує чип до твоєї монети." : ""}`), row("Одночасно", "одна робота"), row("Ремонт карти", N.REPAIR_MINUTES[0] + " хв"),
           player.cash < PRICES.multi ? text(`На рахунку ${uah(player.cash)}, бракує ${uah(PRICES.multi - player.cash)}.`) : "", button("Купити · " + uah(PRICES.multi), "step", { arg: "multi", kind: "gold", off: player.cash < PRICES.multi })) };
       }
       const view = { sub: machineSub(machine, jobOf(machine, c.now)) };
@@ -906,7 +967,8 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
         ready: machine.job && machine.job.kind === "melt" ? "Сировина чекає в мультистанку. Забери її, щоб звільнити його." : "Карта чекає в мультистанку. Забери її, щоб звільнити його."
       });
       if (work) return { ...view, body: work };
-      view.tabs = [["repair", "Ремонт"], ["melt", "Переплавка"], ["level", "Рівень"]];
+      view.tabs = [["repair", "Ремонт"], ["melt", hasCoins(lab) ? "Плавка" : "Переплавка"], ...(hasCoins(lab) ? [["bind", "Прив’язка"]] : []), ["level", "Рівень"]];
+      if (ui.tab === "bind") return bindView(c, view);
       if (ui.step === "level") return { ...view, tabs: null, body: confirm(c, `Покращити мультистанок до рівня ${machine.level + 1}?`, PRICES.levels[machine.level], "Покращити", "upgrade", "multi") };
       if (ui.tab === "repair") {
         const needs = RAW.filter((item) => N.REPAIR_COST[item]);
@@ -926,11 +988,11 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
       }
       if (ui.tab === "melt") {
         if (ui.step === "parts") {
-          const piles = MACHINES.flatMap((type) => pilesOf(lab, type));
+          const piles = (hasCoins(lab) ? Object.entries(lab.parts.chip).map(([q, n]) => ({ type: "chip", value: "new:" + q, n })) : []).concat(MACHINES.flatMap((type) => pilesOf(lab, type)));
           return { ...view, tabs: null, title: "Обери деталь", sub: "Зі складу", back: true, body: main(piles.length ? list("melt", piles.map((pile) => pileRow(pile, { act: "scrap" }))) : none("На складі немає деталей.")) };
         }
         if (ui.step === "melt") {
-          const [part, q] = ui.view.split(":");
+          const [part, q] = ui.view.replace("chip:new:", "chip:").split(":");
           return { ...view, tabs: null, body: askStart(c, "Переплавити деталь?", time.melt, "melt", row(PARTS[part][0], percent(Number(q))) + row("Повернеться", backTo(part).map(([item, count]) => `${count} г ${RAW_OF[item]}`).join(" · "), "get")) };
         }
         return { ...view, body: main(text("Непотрібну деталь можна переплавити на сировину."), row("Повертається", `${num(N.MELT_RETURN * 100)} % матеріалів`), row("Час", time.melt), button("Обрати деталь", "step", { arg: "parts" })) };
@@ -941,7 +1003,7 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
         text("Рівень лише пришвидшує мультистанок."), last ? none("Найвищий рівень") : offer(c, "Покращити мультистанок", PRICES.levels[machine.level], "level")) };
     },
 
-    fund: ({ lab }) => ({ sub: "Для майбутніх власних монет", body: main(row("У фонді", uah(lab.fund), "money"), text(`Сюди йде ${num(N.FUND_RATE * 100)} % кожної оплати за світло лабораторії. Поки що фонд лише накопичується, зняти гроші не можна.`)) }),
+    fund: ({ lab }) => (hasCoins(lab) ? { sub: "Піднімає ціну твоїх монет", body: main(row("Усього у Фонді", uah(lab.fund), "money"), row("Приходить щодня", "≈ " + uah(Math.round(lab.fundDay || 0)), "get"), text(`Сюди йде ${num(N.FUND_RATE * 100)} % грошей за світло лабораторії, ${num(N.FUND_MINED * 100)} % вартості того, що вона намайнила, і весь заробіток карт із твоїми чипами. Скільки з цього піде в резерв монети, вирішуєш ти, коли випускаєш її. Забрати гроші не можна.`)) } : { sub: "Для майбутніх власних монет", body: main(row("У фонді", uah(lab.fund), "money"), text(`Сюди йде ${num(N.FUND_RATE * 100)} % кожної оплати за світло лабораторії. Поки що фонд лише накопичується, зняти гроші не можна.`)) }),
 
     meter(c) {
       const { lab, ui, now, wait } = c;
@@ -1000,12 +1062,13 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
   };
   PANELS.studio = (c) => c.studio.panel();
   PANELS.auction = (c) => c.auction.panel();
-  const kindOf = (id) => (id.startsWith("soon") ? "soon" : isStudio(id) ? "studio" : isHall(id) ? "auction" : MACHINES.includes(id) ? "machine" : SERVERS.includes(id) ? "server" : id);
+  PANELS.exchange = (c) => c.exchange.panel();
+  const kindOf = (id, lab) => (id.startsWith("soon") ? "soon" : isStudio(id) ? "studio" : isHall(id) ? "auction" : isFair(id) ? "exchange" : MACHINES.includes(id) || (id === "chip" && hasCoins(lab)) ? "machine" : SERVERS.includes(id) ? "server" : id);
 
   // The whole panel of the chosen thing.
   function panel(c) {
     const id = c.ui.sel;
-    const make = PANELS[kindOf(id)];
+    const make = PANELS[kindOf(id, c.lab)];
     const view = { title: THINGS[id][0], sub: "", ...(make ? make(c) : { body: "" }) };
     const back = view.back ? `<button type="button" data-do="back" aria-label="Назад">${icon("back")}</button>` : "";
     return `<div class="lab-head">${back}<div><h2>${view.title}</h2><p>${view.sub}</p></div>${view.tool || ""}<button type="button" data-do="shut" aria-label="Закрити">${icon("close")}</button></div>${view.top || ""}`
@@ -1097,7 +1160,9 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
     let hurry = null; // ends the look at the building on the entry (the player touched the screen)
     let studio = null; // the design floor (lab-studio.js); null while the server does not send it
     let auction = null; // the auction hall (lab-auction.js); null while the server does not send it
+    let exchange = null; // the market of coins (lab-exchange.js); null while the server does not send it
     let asking = false, askedAt = 0, answers = 0, wonAsked = false; // the looks at the auction; the answers of the server so far
+    let coinsAskedAt = 0, shownCoins = null; // the looks at the market of coins; what it was drawn from
     let city = null; // what moves outside on a wide screen: { canvas, stop() }
     let wait = false; // a request is on the way
     let tries = null; // the last attempts this device kept before the server did
@@ -1108,9 +1173,9 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
     let drag = null, rider = null, scrub = null, lastView = null, signsTimer = null, moved = false, toastTimer = null, ticker = null, watcher = null, timers = [], skipped = false, leaving = null;
 
     // A card that already stands on a server (put there on another device) is no longer in the storage.
-    const context = () => ({ lab, ui, cards: cards && cards.filter((card) => !lab.field[card.id]), wait, now: host.serverNow(), player: host.player(), accounts: host.accounts(), bank, tries: triesOf, studio, auction });
+    const context = () => ({ lab, ui, cards: cards && cards.filter((card) => !lab.field[card.id]), wait, now: host.serverNow(), player: host.player(), accounts: host.accounts(), bank, tries: triesOf, studio, auction, exchange });
     // What is open. Between two panels only the filter, the sliders, the parts on the table and the card of the vault are kept.
-    const freshUi = ({ filter = "all", sliders = {}, table = {}, currency = "uah" } = {}) => ({ floor: 4, ride: null, sel: null, tab: "", step: null, result: null, pick: null, slot: null, view: null, hand: null, bill: null, paid: null, currency, to: "", who: null, sent: null, logOf: "all", amount: "", typed: false, all: false, tried: null, filter, sliders, table });
+    const freshUi = ({ filter = "all", sliders = {}, table = {}, currency = "uah" } = {}) => ({ floor: 4, ride: null, sel: null, tab: "", step: null, result: null, pick: null, slot: null, view: null, hand: null, bill: null, paid: null, bindQ: null, bindTo: null, currency, to: "", who: null, sent: null, logOf: "all", amount: "", typed: false, all: false, tried: null, filter, sliders, table });
 
     // The last attempts of every machine are in `lab.tries`, the same on every device. Until 24.12.2026 each device kept its own
     // list in localStorage: it moves to the server once, on the way in. It is also used while the server is older than this page.
@@ -1133,7 +1198,7 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
         const data = await host.request("bringTries", { tries: old });
         localStorage.removeItem(key);
         if (mine === session) tries = {};
-        return data.lab;
+        return { ...loaded, ...data.lab }; // the floors came only with the first answer
       } catch (error) { return loaded; } // the list stays here until the next visit
     }
     function keepTry(id, q, sliders) {
@@ -1177,27 +1242,30 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
       if (!lab) return;
       if (studio) { Object.assign(THINGS, window.CrypLabStudio.things(studio.design().order)); ownWallets(); }
       if (auction) Object.assign(THINGS, window.CrypLabAuction.things());
+      if (exchange) Object.assign(THINGS, window.CrypLabExchange.things());
       const c = context();
       patch(el.art, art(c));
       patch(el.studio, studio ? studio.world() : "");
       patch(el.hall, auction ? auction.world() : "");
+      patch(el.fair, exchange ? exchange.world() : "");
       patch(el.plates, plates(c));
       el.plates.classList.toggle("off", Boolean(ui.sel));
       el.floors.forEach((node, floor) => {
         node.classList.toggle("on", (ui.ride ?? ui.floor) === floor);
         if (floor === 2) node.classList.toggle("dim", !studio);
         if (floor === 1) node.classList.toggle("dim", !auction);
+        if (floor === 0) node.classList.toggle("dim", !exchange);
         node.setAttribute("aria-pressed", String(ui.floor === floor));
       });
       el.cabinButton.setAttribute("aria-label", `Ліфт, зараз: ${FLOORS[ui.floor]}. Тягни вгору або вниз`);
       patch(el.icon, bookIcon(c));
-      patch(el.made, made ? madeScreen(made) : auction ? auction.wonScreen() : "");
+      patch(el.made, made ? madeScreen(made) : (exchange && exchange.bigScreen()) || (auction ? auction.wonScreen() : ""));
       const tools = studio && !ui.sel && ui.floor === 2 && ui.ride === null ? studio.low() : "";
       patch(el.low, tools + (ui.sel || isWide() || flat() || (studio && studio.arranging()) ? "" : minimap(c))); // a wide screen shows the floor whole; a phone on its side has no room
       patch(el.alerts, ui.sel ? "" : alerts(c, note));
       el.panel.hidden = !ui.sel;
       el.panel.classList.toggle("studio", Boolean(ui.sel) && isMenu(ui.sel));
-      el.panel.classList.toggle("hall", Boolean(ui.sel) && isHall(ui.sel));
+      el.panel.classList.toggle("hall", Boolean(ui.sel) && (isHall(ui.sel) || isFair(ui.sel)));
       if (ui.sel) {
         el.panel.style.setProperty("--c", THINGS[ui.sel][3]);
         el.panel.setAttribute("aria-label", THINGS[ui.sel][0]);
@@ -1212,10 +1280,10 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
     }
 
     // ---- The design floor ----
-    function dropWallets() { Object.keys(WALLETS).filter(isOwn).forEach((id) => { delete WALLETS[id]; }); }
+    function dropWallets() { Object.keys(WALLETS).filter(isOwn).forEach((id) => { [WALLETS, COINS, CHIP_NAMES].forEach((names) => { delete names[id]; }); }); }
     function ownWallets() {
       dropWallets();
-      studio.issued().forEach(({ id, tick, colour }) => { WALLETS["own:" + id] = [tick, colour]; });
+      studio.issued().forEach(({ id, name, tick, colour }) => { WALLETS["own:" + id] = [tick, colour]; COINS["own:" + id] = [tick, colour, "год"]; CHIP_NAMES["own:" + id] = name; });
       if (!WALLETS[ui.currency]) ui = { ...ui, currency: "uah" };
       if (ui.logOf !== "all" && !WALLETS[ui.logOf]) ui = { ...ui, logOf: "all" };
     }
@@ -1229,7 +1297,7 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
           const best = (a, b) => b.rating - a.rating || b.madeAt - a.madeAt, repair = inRepair(lab);
           return (cards || []).filter((card) => !lab.field[card.id]).sort(best).map((card) => ({ ...card, server: null, repair: card.id === repair })).concat(placed(lab).map(({ card, server }) => ({ ...card, server })).sort(best));
         },
-        loaded: () => Boolean(cards), money: () => host.player().cash, busy: () => wait, nick: () => host.player().playerName || "CRYP", trial: Boolean(host.preview), toast, render: () => render(), goto: (id) => go(id), shut: () => shut(),
+        loaded: () => Boolean(cards), money: () => host.player().cash, busy: () => wait, nick: () => host.player().playerName || "CRYP", get trial() { return Boolean(host.preview) && !hasCoins(lab); }, coins: () => hasCoins(lab), way: (id) => { go("m_issue"); exchange.show(id); render(); }, toast, render: () => render(), goto: (id) => go(id), shut: () => shut(),
         buy: async (group, id) => { const data = await send("designBuy", { group, id }); return data && data.lab.design && data.lab.design.own; },
         // Goes in the background: the player keeps on painting. Returns whether the server has taken it.
         save: async (type, payload) => {
@@ -1253,8 +1321,8 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
     // ---- The auction hall ----
     // What this device has already told the player: the ids of the news.
     const newsKey = () => "crypLabNews:" + host.uid;
-    function readNews() { try { return JSON.parse(localStorage.getItem(newsKey())); } catch (error) { return null; } }
-    function keepNews(ids) { try { localStorage.setItem(newsKey(), JSON.stringify(ids)); } catch (error) { /* they are told again on the next visit */ } }
+    function readNews(key = newsKey()) { try { return JSON.parse(localStorage.getItem(key)); } catch (error) { return null; } }
+    function keepNews(ids, key = newsKey()) { try { localStorage.setItem(key, JSON.stringify(ids)); } catch (error) { /* they are told again on the next visit */ } }
     function openAuction(market) {
       if (!auction && (!market || !window.CrypLabAuction)) return;
       if (!auction) {
@@ -1262,7 +1330,7 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
           kit: { uah, num, row, text, warn, none, button, sprite, digits, timeLeft, count, effectOf, statCells, speedCells },
           open: () => (ui && ui.sel && isHall(ui.sel) ? ui.sel : null), now: () => host.serverNow(), money: () => live(lab, host.serverNow()).vault.uah, debt: () => live(lab, host.serverNow()).debt, busy: () => wait, render: () => render(), nick: () => host.player().playerName || "CRYP", loaded: () => Boolean(cards) || wonAsked === "failed", readNews, keepNews,
           cards: () => { const repair = inRepair(lab); return (cards || []).filter((card) => !lab.field[card.id] && card.id !== repair).sort((a, b) => b.rating - a.rating || b.madeAt - a.madeAt); },
-          parts: () => lab.parts, design: () => (studio ? studio.design() : {}), goto: (id, more) => { if (auction) render(); go(id, more); }, toServer,
+          parts: () => lab.parts, coins: () => hasCoins(lab), design: () => (studio ? studio.design() : {}), goto: (id, more) => { if (auction) render(); go(id, more); }, toServer,
           send: async (type, payload) => {
             if (studio) await studio.flush();
             const data = await send("market", { ...payload, do: type }), { saved = [], dropped = [] } = (data && data.result) || {};
@@ -1276,20 +1344,41 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
       if (auction.adopt(market, lab.news)) { cards = null; wonAsked = false; if (!wait) needCards(); }
       if (market) askedAt = host.serverNow();
     }
-    // The other players go on while this one looks: the auction is asked for again and again, but only while it matters. Quiet: nothing
-    // waits for the answer, and an answer older than what the player has done meanwhile is thrown away.
+    // ---- The market of coins ----
+    // What this device has already told about the coins of the player.
+    const coinNewsKey = () => "crypLabCoinNews:" + host.uid;
+    function openExchange(coins) {
+      if (!coins || !window.CrypLabExchange) return;
+      if (!exchange) {
+        const state = () => live(lab, host.serverNow());
+        exchange = window.CrypLabExchange.create({
+          kit: { uah, num, row, text, warn, none, digits, count }, open: () => Boolean(ui && ui.sel && isFair(ui.sel)), readNews: () => readNews(coinNewsKey()), keepNews: (ids) => keepNews(ids, coinNewsKey()),
+          now: () => host.serverNow(), money: () => state().vault.uah, debt: () => state().debt, busy: () => wait, render: () => render(),
+          design: () => (studio ? studio.design() : {}), nick: () => host.player().playerName || "CRYP", goto: (id, more) => go(id, more), toServer, send: async (type, payload) => { const data = await send("coins", { ...payload, do: type }); if (!data) coinsAskedAt = 0; return data; }, // somebody was faster: what is there now is asked for at once
+          lab: () => lab, cards: () => (cards || []).filter((card) => !lab.field[card.id]).concat(Object.values(lab.field)), placed: () => placed(lab), mined: (id) => state().vault["own:" + id] || 0
+        });
+        if (document.fonts && document.fonts.load) document.fonts.load('8px "Press Start 2P"', "АБВїєABC").then(() => { if (exchange) { exchange.fonts(); render(); } }, () => {});
+      }
+      if (coins !== shownCoins) coinsAskedAt = host.serverNow();
+      shownCoins = coins;
+      exchange.adopt(coins, lab);
+    }
+    // The other players go on while this one looks: the auction and the market of coins are asked for again and again, but only while it
+    // matters. Quiet: nothing waits for the answer, and an answer older than what the player has done meanwhile is thrown away.
     async function lookAgain() {
-      if (!auction || wait || asking || document.hidden) return;
-      const gap = auction.every();
-      if (gap === null || host.serverNow() - askedAt < gap) return;
+      if (wait || asking || document.hidden) return;
+      const due = (floor, at) => { const gap = floor ? floor.every() : null; return gap !== null && host.serverNow() - at >= gap; };
+      const what = due(auction, askedAt) ? "marketLook" : due(exchange, coinsAskedAt) ? "coinsLook" : null;
+      if (!what) return;
       const mine = session, was = answers;
       asking = true;
-      askedAt = host.serverNow();
+      if (what === "marketLook") askedAt = host.serverNow(); else coinsAskedAt = host.serverNow();
       try {
-        const data = await host.request("marketLook", { rev: auction.rev() });
+        const data = await host.request(what, { rev: (what === "marketLook" ? auction : exchange).rev() });
         if (mine !== session || was !== answers || wait || !data.lab) return;
         lab = { ...lab, ...data.lab };
-        openAuction(lab.market);
+        openAuction(what === "marketLook" ? lab.market : null);
+        openExchange(lab.coins);
         render();
       } catch (error) { /* the next look comes by itself */ } finally { if (mine === session) asking = false; }
     }
@@ -1412,9 +1501,10 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
         const data = await host.request(type, payload);
         if (mine !== session) return null;
         answers += 1;
-        lab = data.lab;
+        lab = withCoins(data.lab, lab);
         openStudio(lab.design);
         openAuction(lab.market);
+        openExchange(lab.coins);
         return data;
       } catch (error) {
         if (mine === session) toast(error.message);
@@ -1434,7 +1524,7 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
         const answer = await host.transfer(action, data);
         if (mine !== session) return null;
         answers += 1;
-        if (answer.lab && answer.lab.vault) lab = answer.lab; // in labFind it is `true`: a card of the vault
+        if (answer.lab && answer.lab.vault) lab = withCoins(answer.lab, lab); // in labFind it is `true`: a card of the vault
         return answer;
       } catch (error) {
         if (mine !== session) return null;
@@ -1448,7 +1538,7 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
     // Opening the vault: the balances of this very moment (somebody may have sent money), the history and the saved cards.
     async function openVault() {
       const mine = session;
-      const fresh = wait ? null : host.request("state").then((data) => { if (mine === session && !wait) lab = data.lab; }).catch(() => {});
+      const fresh = wait ? null : host.request("state").then((data) => { if (mine === session && !wait) lab = withCoins(data.lab, lab); }).catch(() => {});
       const [past, saved] = await Promise.all([askBank("labHistory", {}, true), bank && bank.contacts ? null : askBank("contacts", {}, true), fresh]);
       if (mine !== session) return;
       takeBank(past, saved);
@@ -1540,6 +1630,7 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
       if (id === "vault" && bank && bank.pending) ui.step = "wait";
       if (studio && isStudio(id)) studio.enter(id.slice(2));
       if (auction && isHall(id)) auction.enter(id.slice(2));
+      if (exchange && isFair(id)) exchange.enter(id.slice(2));
       render(true, opened);
       needCards();
       if (id === "vault") openVault();
@@ -1548,7 +1639,7 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
     // its height is that of its tallest tab, so the cards must be known before they are looked at.
     async function needCards() {
       const { sel, step } = ui;
-      if (cards || wait || !(sel === "store" || step === "choose" || sel === "multi" || ui.hand || (sel && isMenu(sel)))) return;
+      if (cards || wait || !(sel === "store" || step === "choose" || sel === "multi" || ui.hand || (sel && isMenu(sel) && (!isFair(sel) || sel === "m_issue")))) return;
       readCards();
     }
     async function readCards() {
@@ -1561,6 +1652,7 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
       if (x !== null) camera.x = x - size().width / 2;
       if (studio && isStudio(ui.sel)) studio.flush();
       if (auction && isHall(ui.sel)) auction.leave();
+      if (exchange && isFair(ui.sel)) exchange.leave();
       ui = { ...freshUi(ui), floor: ui.floor };
       render(true);
     }
@@ -1587,11 +1679,13 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
       exit: () => leave(),
       studio: (arg) => studio.act(arg),
       auction: (arg) => auction.act(arg),
+      exchange: (arg) => exchange.act(arg),
       shop: () => leave(host.toShop),
       open: (id) => { if (ui.sel) shut(); else go(id); },
       shut,
-      goto: (id) => go(id),
-      back: () => (isHall(ui.sel) ? auction.back() : set(ui.step === "card" && ui.hand ? { step: null, view: null } : { step: null, view: null, slot: null, hand: null, to: "", who: null, amount: "", all: false })),
+      // "multi:bind": a machine and its tab; "multi:bind:c2": with the coin already chosen.
+      goto: (arg) => { const [id, tab, coin] = arg.split(":"); go(id, { ...(tab ? { tab } : {}), ...(coin ? { bindTo: coin } : {}) }); },
+      back: () => (isHall(ui.sel) ? auction.back() : isFair(ui.sel) ? exchange.back() : set(ui.step === "card" && ui.hand ? { step: null, view: null } : { step: null, view: null, slot: null, hand: null, to: "", who: null, amount: "", all: false })),
       bank: () => leave(host.toBank),
       tab: (tab) => set({ tab, step: null, bill: null }),
       filter: (filter) => set({ filter }),
@@ -1601,7 +1695,7 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
       improve: () => start("improve", { machine: ui.sel, sliders: slidersOf(ui, triesOf(ui.sel)) }),
       take,
       pick: (type) => set({ step: "pick", pick: type }),
-      choose: (value) => { const [type, picked] = value.split(":"); set({ step: null, table: { ...onTable(lab, ui.table), [type]: type === "chip" ? picked : Number(picked) } }); },
+      choose: (value) => { const cut = value.indexOf(":"), type = value.slice(0, cut), picked = value.slice(cut + 1); set({ step: null, table: { ...onTable(lab, ui.table), [type]: type === "chip" ? picked : Number(picked) } }); },
       assemble,
       madePut: () => { const { id } = made; made = null; toServer(id); },
       madeStore: () => { made = null; go("store", { tab: "cards" }); },
@@ -1616,7 +1710,14 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
       fix,
       repair: async (id) => { if (studio) await studio.flush(); if (await send("repair", { cardId: id })) shut(); else askCards(); },
       scrap: (value) => set({ step: "melt", view: value }),
-      melt: () => { const [part, q] = ui.view.split(":"); start("melt", { part, q: Number(q) }); },
+      bindChip: (value) => set({ step: null, bindQ: Number(value.replace("chip:new:", "")) }),
+      bindCoin: (id) => set({ step: null, bindTo: id }),
+      bind: async (value) => {
+        const cut = value.indexOf(":"), q = Number(value.slice(0, cut)), coin = value.slice(cut + 1);
+        await studio.flush(); // the server must know the coin as it looks now
+        if (await send("bind", { q, coin })) { shut(); exchange.bound(coin, q); render(); } else set({ step: null });
+      },
+      melt: () => { const [part, q] = ui.view.replace("chip:new:", "chip:").split(":"); start("melt", { part, q: Number(q) }); },
       stored: () => go("store", { tab: "cards" }),
       buyServer: (server) => act("buyServer", { server: Number(server) }),
       buyColumn: (server) => act("buyColumn", { server: Number(server) }),
@@ -1766,6 +1867,7 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
     function onInput(event) {
       if (event.target.dataset.studio) { studio.input(event.target); return; }
       if (event.target.dataset.auction) { auction.input(event.target); return; }
+      if (event.target.dataset.exchange) { exchange.input(event.target); return; }
       if (event.target.dataset.number) {
         const field = event.target, to = digitsOf(field.value);
         // The spaces are put in while the caret is at the end; in the middle of the number they would throw it about.
@@ -1866,7 +1968,7 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
       if (book && ["ArrowLeft", "ArrowRight"].includes(event.key)) book.turn(event.key === "ArrowLeft" ? -1 : 1);
       if (event.key === "Escape") {
         event.preventDefault();
-        if (book) book.close(); else if (made) ACTS.madeStore(); else if (auction && auction.isWon()) auction.closeWon(); else if (studio && studio.arranging()) { studio.stopArranging(); render(); } else if (ui && ui.sel) shut(); else if (!night || night.step !== "light") leave();
+        if (book) book.close(); else if (made) ACTS.madeStore(); else if (exchange && exchange.isShown()) exchange.closeShown(); else if (auction && auction.isWon()) auction.closeWon(); else if (studio && studio.arranging()) { studio.stopArranging(); render(); } else if (ui && ui.sel) shut(); else if (!night || night.step !== "light") leave();
       } else if (el && event.target === el.cabinButton && ["ArrowUp", "ArrowDown"].includes(event.key)) {
         event.preventDefault();
         ui = { ...ui, floor: Math.max(0, Math.min(5, ui.floor + (event.key === "ArrowUp" ? -1 : 1))) };
@@ -1875,6 +1977,7 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
     }
     // A keyboard walks from thing to thing: the camera follows the focus.
     function onFocus(event) {
+      if (event.target.dataset.exchange === "batch") event.target.select(); // all the coins stand there: one's own number replaces them
       const node = event.target.closest(".lab-plates [data-arg]");
       if (!node || !node.matches(":focus-visible") || ui.sel) return;
       const [, x, floor] = THINGS[node.dataset.arg];
@@ -1890,7 +1993,7 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
       node.setAttribute("role", "dialog");
       node.setAttribute("aria-modal", "true");
       node.setAttribute("aria-label", "Лабораторія");
-      node.innerHTML = `<div class="lab-col"><div class="lab-night" hidden></div><div class="lab away" hidden><div class="lab-view"><div class="lab-world"><div class="lab-art"></div><div class="lab-hall-place"></div><div class="lab-studio-place"></div><div class="lab-plates"></div>`
+      node.innerHTML = `<div class="lab-col"><div class="lab-night" hidden></div><div class="lab away" hidden><div class="lab-view"><div class="lab-world"><div class="lab-art"></div><div class="lab-fair-place"></div><div class="lab-hall-place"></div><div class="lab-studio-place"></div><div class="lab-plates"></div>`
         + `<nav class="lab-shaft" aria-label="Ліфт"><img src="${ART}lift-shaft.png" alt="" draggable="false">${FLOORS.map((name, floor) => `<button type="button" class="${floor < 3 ? "dim" : ""}" data-do="floor" data-arg="${floor}" aria-label="Викликати ліфт: ${name.slice(4)}" style="top:${WORLD.tops[floor]}px"><span>${name[0]}</span></button>`).join("")}`
         + `<div class="lab-cabin"><i></i><button type="button"><img src="${ART}lift-cabin.png" alt="" draggable="false"></button></div></nav></div>`
         + `<div class="lab-signs">${FLOORS.map((name, floor) => `<span style="top:${WORLD.tops[floor] - 20}px">${name}</span>`).join("")}</div></div>`
@@ -1898,7 +2001,7 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
         + `<i class="lab-safe left" aria-hidden="true"></i><i class="lab-safe right" aria-hidden="true"></i><div class="lab-alerts"></div><div class="lab-low"></div><section class="lab-panel" hidden></section></div><div class="lab-made-place"></div><div class="lab-book-place"></div><div class="lab-toast" role="status"></div></div><div class="lab-veil" aria-hidden="true"></div>`;
       const find = (selector) => node.querySelector(selector);
       el = {
-        root: node, col: find(".lab-col"), night: find(".lab-night"), lab: find(".lab"), view: find(".lab-view"), world: find(".lab-world"), art: find(".lab-art"), studio: find(".lab-studio-place"), hall: find(".lab-hall-place"),
+        root: node, col: find(".lab-col"), night: find(".lab-night"), lab: find(".lab"), view: find(".lab-view"), world: find(".lab-world"), art: find(".lab-art"), studio: find(".lab-studio-place"), hall: find(".lab-hall-place"), fair: find(".lab-fair-place"),
         plates: find(".lab-plates"), shaft: find(".lab-shaft"), head: find(".lab-roofbar"), safeLeft: find(".lab-safe.left"), safeRight: find(".lab-safe.right"), floors: [...node.querySelectorAll(".lab-shaft > button")], cabin: find(".lab-cabin"), cabinButton: find(".lab-cabin button"),
         signs: find(".lab-signs"), icon: find(".lab-icon-place"), alerts: find(".lab-alerts"), low: find(".lab-low"), panel: find(".lab-panel"), made: find(".lab-made-place"), book: find(".lab-book-place"), toast: find(".lab-toast"), veil: find(".lab-veil")
       };
@@ -1998,7 +2101,8 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
       if (studio) studio.destroy();
       dropWallets();
       el.root.remove();
-      el = studio = auction = painted = host = lab = cards = ui = night = city = bank = swipe = null;
+      asking = false; coinsAskedAt = 0; shownCoins = null;
+      el = studio = auction = exchange = painted = host = lab = cards = ui = night = city = bank = swipe = null;
     }
 
     // The button and the phone's own "back" do the same: the browser history has one entry for the laboratory.
@@ -2062,8 +2166,9 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
         const complete = await bringTries(loaded);
         if (complete.design) await pictures(["design-room", "design-body", "design-light", "design-glow"]);
         if (complete.market) await pictures(["auction-room"]);
+        if (complete.coins) await pictures(["market-room"]);
         if (mine === session) openStudio(complete.design);
-        if (mine === session) { lab = complete; cards = stored; note = placed(lab).some((item) => item.card.worn); openAuction(complete.market); }
+        if (mine === session) { lab = complete; cards = stored; note = placed(lab).some((item) => item.card.worn); openAuction(complete.market); openExchange(complete.coins); }
       };
       const wide = !quick && isCity();
       const seen = again ? render() : dip(() => { el.root.classList.add("on"); render(); }, wide ? pictures(nightPictures(true)) : null);
@@ -2150,8 +2255,9 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
     function receive(next) {
       if (!el || !lab || wait) return;
       answers += 1;
-      lab = next;
+      lab = withCoins(next, lab);
       openAuction(lab.market);
+      openExchange(lab.coins);
       render();
     }
 

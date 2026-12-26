@@ -33,7 +33,7 @@ test('the reference book: every page has its own id, the contents lead to pages 
   const ids = guide.pages.map((page) => page.id);
   assert.equal(new Set(ids).size, ids.length);
   const targets = [...book.pageHtml('guide', 1).matchAll(/data-go="guide:(\w+)"/g)].map((match) => book.pageOf(match[1]));
-  assert.equal(targets.length, 13);
+  assert.equal(targets.length, 14);
   assert.ok(targets.every((n) => n > 1));
   for (let n = 2; n < ids.length; n += 1) assert.ok(text(book.pageHtml('guide', n)).startsWith(`${guide.pages[n].section} ${n} ${guide.pages[n].title}`), ids[n]);
 });
@@ -52,7 +52,9 @@ test('the numbers of the book come from the game', () => {
   assert.match(words('repair'), /1 30 хв 2 20 хв 3 15 хв 4 10 хв 5 5 хв .*150 000 ₴.*36 г міді, 75 г пластику, 9 г кремнію/);
   assert.match(words('melt'), /Пам’ять 18 — 12 45 .*30 % рецепта.*10, 7, 5, 3, 2 хв/);
   assert.match(words('vault'), /Зі Сховища будь-куди немає .*під час боргу 25 % .*у своє Сховище, понад 100 000 ₴ за добу 5 % з решти .*в чуже Сховище, понад 50 000 ₴ за добу 10 % з решти/);
-  assert.match(words('fund'), /30 % цієї суми/);
+  assert.match(words('fund'), /30 % кожної оплати за світло .*20 % вартості .*CRYP — 4 ₴, Blue — 9 ₴, Bitc — 1 000 ₴/);
+  assert.match(words('coin'), /40 г міді, 20 г пластику, 300 г кремнію .*від 160 кВт/);
+  assert.match(words('coins'), /резерву 3 % творцеві/);
   for (const [name, { pages }] of Object.entries(book.BOOKS)) pages.forEach((_, n) => assert.doesNotMatch(book.pageHtml(name, n), /undefined|NaN|null/, `${name} ${n}`));
 });
 

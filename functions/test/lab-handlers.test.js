@@ -327,6 +327,11 @@ test("no answer of any handler carries a secret of the laboratory", async () => 
   await run("pay", { all: true });
   await run("autoPay", { on: true });
   await run("prepay", { amount: 1 });
+  Object.assign(db.read("labs/u1").parts, { chip: { 320: 1 } });
+  db.put("labs/u1", { ...db.read("labs/u1"), parts: { ...db.read("labs/u1").parts, chip: { 320: 1 } }, multi: { level: 2, job: null } });
+  const drawn = answers[0][1].lab.design;
+  await run("designSave", { design: { ...drawn, coins: drawn.coins.map((coin) => ({ ...coin, name: "Моя", tick: "MYC" })) } });
+  await run("bind", { q: 320, coin: drawn.coins[0].id });
   await run("bookOpened");
   await run("bringTries", { tries: { cool: [[100, 50, 1, 2, 3]] } });
   assert.deepEqual([db.read("labs/u1").tries.mem.length, db.read("labs/u1").tries.cool], [1, [{ q: 100, sliders: [50, 1, 2, 3] }]], "the attempts are stored");
