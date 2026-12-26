@@ -26,7 +26,7 @@
   };
   const LAMPS = [20, 60, 100, 140, 180], PLACES = [330, 294, 366]; // the middles of the lamps; of the coins over the table
   const SPIN = 24; // steps of one turn of a coin
-  const LOOK_MS = 10000, WATCH_MS = 120000, OLD_MS = 2 * DAY; // how often the market is asked for; older news are not told on a new device
+  const LOOK_MS = 60000, WATCH_MS = 120000, OLD_MS = 2 * DAY; // how often the market is asked for; older news are not told on a new device
   // The inside of a lamp, 38 x 98 screen pixels: it gets wider towards its foot.
   const GLASS = "polygon(8px 0, 30px 0, 30px 14px, 32px 14px, 32px 32px, 34px 32px, 34px 50px, 36px 50px, 36px 68px, 38px 68px, 38px 98px, 0 98px, 0 68px, 2px 68px, 2px 50px, 4px 50px, 4px 32px, 6px 32px, 6px 14px, 8px 14px)";
 

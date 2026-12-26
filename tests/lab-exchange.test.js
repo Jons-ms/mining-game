@@ -132,7 +132,7 @@ test('the sales of one coin are told together and only once; when the market is 
   m.act('noted:' + w.labs.ann.coinNews[1].id);
   assert.deepEqual([m.strip(), m.host.kept], [null, w.labs.ann.coinNews.map((one) => one.id)]);
   assert.equal(menu(w.seen('ann'), { readNews: m.host.kept }).strip(), null, 'remembered on this device');
-  assert.deepEqual([m.every(), m.rev()], [10000, 0]);
+  assert.deepEqual([m.every(), m.rev()], [60000, 0]);
   m.host.open = false;
   assert.equal(m.every(), 120000, 'something is on sale');
   w.act('ann', { do: 'close', id: 'c1' }, NOW + 30 * C.DAY_MS);
