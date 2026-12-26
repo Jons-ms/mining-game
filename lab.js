@@ -2166,7 +2166,7 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
         const complete = await bringTries(loaded);
         if (complete.design) await pictures(["design-room", "design-body", "design-light", "design-glow"]);
         if (complete.market) await pictures(["auction-room"]);
-        if (complete.coins) await pictures(["market-room"]);
+        if (complete.coins && window.CrypLabExchange) await pictures([window.CrypLabExchange.timeOf(host.serverNow())], window.CrypLabExchange.roomOf);
         if (mine === session) openStudio(complete.design);
         if (mine === session) { lab = complete; cards = stored; note = placed(lab).some((item) => item.card.worn); openAuction(complete.market); openExchange(complete.coins); }
       };

@@ -13,8 +13,10 @@ const engine = require('../functions/lib/lab-engine.js');
 class Sheet { constructor() { this.d = []; } put() {} show() {} }
 class Painter { coinSheet() { return new Sheet(); } }
 const document = { createElement: () => ({ toDataURL: () => 'data:', getContext: () => ({ drawImage() {} }) }) };
+const images = []; // the pictures the module has asked for
+class Image { constructor() { images.push(this); } }
 const self = { CrypLabNumbers: N, CrypLabPaint: { Painter, Sheet, METALS: {} } };
-vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'lab-exchange.js'), 'utf8'), { self, document });
+vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'lab-exchange.js'), 'utf8'), { self, document, Image, setTimeout: (run) => { images.retry = run; } });
 const { sharesFor, priceFor, returnOf } = self.CrypLabExchange;
 const plain = (value) => JSON.parse(JSON.stringify(value));
 
@@ -75,11 +77,11 @@ function world() {
   return { act, labs, board: () => board, seen: (uid) => ({ ...engine.publicLab(labs[uid]), coins: C.publicBoard(board, uid, NOW) }) };
 }
 function menu(seen, { room = 'rates', open = true, readNews = null } = {}) {
-  const host = { open, kept: null, sent: [] };
+  const host = { open, kept: null, sent: [], now: NOW };
   const tag = (value, ...rest) => `<p>${[value, ...rest].join(' ')}</p>`, num = (value, digits = 0) => value.toLocaleString('uk-UA', { maximumFractionDigits: digits });
   const now = self.CrypLabExchange.create({
     kit: { uah: (value) => num(value, 2) + ' ₴', num, row: (name, value) => tag(name, value), text: (value) => tag(value), warn: (value) => tag(value), none: (value) => tag(value), digits: String, count: (n, one, few, many) => `${n} ${n === 1 ? one : n < 5 ? few : many}` },
-    open: () => host.open, now: () => NOW, money: () => seen.vault.uah, debt: () => 0, busy: () => false, render() {}, design: () => ({ coins: [] }), nick: () => 'X', goto(id) { now.enter(id.slice(2)); }, toServer() {},
+    open: () => host.open, now: () => host.now, money: () => seen.vault.uah, debt: () => 0, busy: () => false, render() {}, design: () => ({ coins: [] }), nick: () => 'X', goto(id) { now.enter(id.slice(2)); }, toServer() {},
     lab: () => seen, cards: () => [], placed: () => [], mined: (id) => seen.mined[id] || 0, readNews: () => readNews, keepNews: (ids) => { host.kept = plain(ids); },
     send: async (type, payload) => { host.sent.push({ do: type, ...plain(payload) }); return null; }
   });
@@ -137,4 +139,33 @@ test('the sales of one coin are told together and only once; when the market is 
   assert.equal(m.every(), 120000, 'something is on sale');
   w.act('ann', { do: 'close', id: 'c1' }, NOW + 30 * C.DAY_MS);
   assert.match(menu(w.seen('bob')).text(), /Партію закрито\. За твої 10 OWL у Сховище прийшло 10 000 ₴/);
+});
+
+// ---- The window ----
+
+test('the window follows the clock in Kyiv: four pictures of one size', () => {
+  const { timeOf, roomOf } = self.CrypLabExchange, day = (month, hours) => hours.map((hour) => timeOf(Date.UTC(2026, month, 15, hour)));
+  assert.deepEqual(day(11, [3, 4, 8, 9, 14, 15, 19, 20, 22]), ['night', 'morning', 'morning', 'day', 'day', 'evening', 'evening', 'night', 'night'], 'winter: UTC+2');
+  assert.deepEqual(day(6, [2, 3, 7, 8, 13, 14, 18, 19, 21]), ['night', 'morning', 'morning', 'day', 'day', 'evening', 'evening', 'night', 'night'], 'summer: UTC+3');
+  const files = ['morning', 'day', 'evening', 'night'].map((time) => roomOf(time).replace(/\?v=\d+$/, ''));
+  assert.equal(new Set(files).size, 4);
+  for (const file of files) { const png = fs.readFileSync(path.join(__dirname, '..', file)); assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [736, 4 * 116], file); }
+});
+
+test('the next time of the day comes when its picture is here; the old one fades away over it', () => {
+  const m = menu(world().seen('ann')), seen = () => [...m.world().matchAll(/<div class="(gone)?" data-key="(\w+)">/g)].map((one) => one[2]);
+  const minute = 60000, evening = Date.UTC(2026, 11, 26, 15);
+  images.length = 0;
+  m.host.now = evening - minute;
+  assert.deepEqual([seen(), images.length], [['day'], 0]);
+  m.host.now = evening;
+  assert.deepEqual([seen(), seen(), images.map((one) => one.src)], [['day'], ['day'], ['assets/lab/market-room.png?v=2']], 'asked for once');
+  images[0].onerror();
+  assert.deepEqual([seen(), images.length], [['day'], 1], 'no connection: not every second');
+  images.retry();
+  assert.deepEqual([seen(), images.length], [['day'], 2]);
+  images[1].onload();
+  assert.deepEqual(seen(), ['evening', 'goneday']);
+  m.host.now += 9000;
+  assert.deepEqual([seen(), images.length], [['evening'], 2]);
 });

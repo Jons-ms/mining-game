@@ -3,7 +3,8 @@
   /*
    * The market of the players' own coins: floor «Ринок монет» of the laboratory. lab.js makes one with create() when the server sends
    * `lab.coins`; without it the floor stays dark, as before.
-   * It is the quiet floor (the owner's wish of 26.12.2026): one window at dusk and three things, each with one meaning.
+   * It is the quiet floor (the owner's wish of 26.12.2026): one window over the city and three things, each with one meaning.
+   *  - what the window shows goes by the clock in Kyiv, the same for everybody: morning, day, evening, night (TIMES);
    *  - world(): a coin of the market on the stand, the coins the player has bought over the table, a lamp for every coin the player creates;
    *  - panel(room): one menu with three tabs: the market, my coins, create. One screen asks one thing, the rest is under «Докладніше».
    * `market` comes from the server (lab.coins; functions/lib/lab-coins.js, publicBoard): { rev, coins, offers }, with the Fund and the news of the
@@ -26,6 +27,11 @@
   };
   const LAMPS = [20, 60, 100, 140, 180], PLACES = [330, 294, 366]; // the middles of the lamps; of the coins over the table
   const SPIN = 24; // steps of one turn of a coin
+  // What is outside the window, from this hour in Kyiv on. The pictures: docs/lab/mockups/market/market.py
+  const TIMES = [[6, "morning"], [11, "day"], [17, "evening"], [22, "night"]], FADE_MS = 8000;
+  const kyivHour = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Kiev", hour: "2-digit", hourCycle: "h23" });
+  const timeOf = (ms) => { const hour = Number(kyivHour.format(new Date(ms))); return (TIMES.filter(([from]) => hour >= from).pop() || TIMES[TIMES.length - 1])[1]; };
+  const roomOf = (time) => `assets/lab/market-room${time === "evening" ? "" : "-" + time}.png?v=2`;
   const LOOK_MS = 60000, WATCH_MS = 120000, OLD_MS = 2 * DAY; // how often the market is asked for; older news are not told on a new device
   // The inside of a lamp, 38 x 98 screen pixels: it gets wider towards its foot.
   const GLASS = "polygon(8px 0, 30px 0, 30px 14px, 32px 14px, 32px 32px, 34px 32px, 34px 50px, 36px 50px, 36px 68px, 38px 68px, 38px 98px, 0 98px, 0 68px, 2px 68px, 2px 50px, 4px 50px, 4px 32px, 6px 32px, 6px 14px, 8px 14px)";
@@ -59,6 +65,7 @@
     let market = null, s = null, show = null, hits = 0; // `show`: the batch that has just been issued or closed
     const faces = new Map(), painters = new Map(), read = new Set(host.readNews() || []);
     let known = Boolean(host.readNews());
+    let outside = null, next = null, before = null; // the time of the day in the window; { time, ready }: the one that comes; { time, at }: the one that fades away
     const fresh = (room = "rates") => ({ room, view: null, step: null, how: "now", more: false, n: "", price: "", batch: null, share: null }); // `batch`: how many coins go out, null: all of them
     s = fresh();
     const now = () => host.now() + (market.skew || 0);
@@ -155,9 +162,24 @@
     // ---- The hall ----
     const at = (x, y, w, h) => `left:${x * 2}px;top:${(y + TOP) * 2}px;width:${w * 2}px;height:${h * 2}px`;
     const best = () => open().slice().sort((a, b) => Boolean(cheapest(b)) - Boolean(cheapest(a)) || growth(b)[0] - growth(a)[0]); // those on sale first
+    // The window. A new time of the day comes only when its picture is here, and the old one fades away over it.
+    function windows() {
+      const time = timeOf(host.now());
+      if (!outside) outside = time;
+      if (time !== outside && next && next.time === time && next.ready) { before = { time: outside, at: host.now() }; outside = time; next = null; }
+      if (time !== outside && !(next && next.time === time)) {
+        const image = new Image(), one = { time, ready: false };
+        next = one;
+        image.onload = () => { one.ready = true; }; // the picture is drawn by the next second
+        image.onerror = () => setTimeout(() => { if (next === one) next = null; }, LOOK_MS);
+        image.src = roomOf(time);
+      }
+      if (before && Math.abs(host.now() - before.at) > FADE_MS) before = null;
+      const room = (id, tone = "") => `<div class="${tone}" data-key="${tone}${id}">${["", "lab-f1", "lab-f2", "lab-f3"].map((frame, n) => `<i class="hall ${frame}" style="background-image:url(${roomOf(id)});background-position-y:${-n * 232}px"></i>`).join("")}</div>`;
+      return `<div class="views">${room(outside)}${before ? room(before.time, "gone") : ""}</div>`;
+    }
     function world() {
       const star = coinNow() && coinNow().left ? coinNow() : best()[0];
-      const layer = (tone, n) => `<i class="hall ${tone}" style="background-position-y:${-n * 232}px"></i>`;
       const stand = star ? `<i class="spin" data-key="spin-${star.id}" style="${at(644, -9, 64, 64)};--c:${toneOf(star)};background-image:url(${spin(star)})"></i><div class="plate one" style="${at(642, 62, 69, 10)}"><b>${plain(star.tick)}</b><span>${money((cheapest(star) || { ask: priceOf(star) }).ask)}</span></div>` : "";
       const table = held().slice(0, 3).map((coin, i) => `<img class="rest n${i}" alt="" data-key="rest-${coin.id}" style="${at(PLACES[i] - 16, 25, 32, 32)};--c:${toneOf(coin)}" src="${half(coin)}">`).join("");
       // A lamp fills up while the coin is mined; full and bright: the coin is on the market.
@@ -165,7 +187,7 @@
         const full = coin.left ? 1 : ready(coin) ? 0.18 + 0.7 * Math.min(1, Math.sqrt(minedOf(coin) / 8000)) : 0;
         return (full ? `<div class="lamp ${coin.left ? "" : "low"}" style="${at(LAMPS[i] - 9, 4, 19, 49)};--c:${toneOf(coin)};clip-path:${GLASS}"><i style="height:${Math.round(49 * full) * 2}px"><u></u><u></u><u></u></i></div>` : "") + `<div class="plate name" style="${at(LAMPS[i] - 14, 61, 29, 8)}">${plain(coin.tick)}</div>`;
       }).join("");
-      return `<div class="lab-hall fair">${layer("", 0)}${layer("lab-f1", 1)}${layer("lab-f2", 2)}${layer("lab-f3", 3)}${stand}${table}${lamps}${hits ? `<b class="pulse" data-key="pulse${hits}"></b>` : ""}</div>`;
+      return `<div class="lab-hall fair">${windows()}${stand}${table}${lamps}${hits ? `<b class="pulse" data-key="pulse${hits}"></b>` : ""}</div>`;
     }
 
     // ---- The chart: one line, how the price has grown since the batch was issued ----
@@ -405,5 +427,5 @@
     };
   }
 
-  root.CrypLabExchange = { create, things, ROOMS, priceOf, returnOf, sharesFor, priceFor };
+  root.CrypLabExchange = { create, things, ROOMS, priceOf, returnOf, sharesFor, priceFor, timeOf, roomOf };
 })(typeof self !== "undefined" ? self : this);
