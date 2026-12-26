@@ -539,7 +539,7 @@
   // the old per-currency documents for the tab (functions/lib/market-clock.js, legacyMirror).
   const CLIENT_VERSION = 2;
   // The laboratory (lab.js, lab-night.js, lab-book.js, lab.css) is loaded only when the player goes in; this version is its cache key.
-  const LAB_VERSION = "20261227-2";
+  const LAB_VERSION = "20261227-3";
   const labNumbers = window.CrypLabNumbers || null;
   let actionBusy = false;
   let stateEpoch = 0;
@@ -1191,6 +1191,7 @@
       add("script", { src: "lab.js?v=" + LAB_VERSION }),
       add("script", { src: "lab-paint.js?v=" + LAB_VERSION }).then(() => Promise.all(["lab-studio.js", "lab-auction.js", "lab-exchange.js"].map((name) => add("script", { src: name + "?v=" + LAB_VERSION })))),
       add("script", { src: "lab-night.js?v=" + LAB_VERSION }),
+      add("script", { src: "lab-cat.js?v=" + LAB_VERSION }),
       add("script", { src: "lab-book.js?v=" + LAB_VERSION })
     ]).catch((error) => { labLoading = null; throw error; });
     return labLoading;
