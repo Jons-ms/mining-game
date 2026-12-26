@@ -328,8 +328,9 @@
       const tile = (one) => coinTile(one, "coin", one.id === now.id);
       return `<div class="lab-tiles shelf"><h3>Мої монети</h3><div>${full ? "" : `<button type="button" class="new" ${act("newCoin")}><b>+</b><span>Нова</span></button>`}${design.coins.map(tile).join("")}</div></div>`
         + `<div class="lab-pair even">${button("Зробити копію", "copyCoin", "", "lab-quiet", full)}${button("Видалити", "dropCoin", "", "lab-quiet", now.issued)}</div>`
+        + (host.coins && host.coins() && !now.issued ? button("Далі: зробити чип", "way", "", "lab-btn", !now.name.trim() || !now.tick.trim()) : "")
         + (host.trial && !now.issued ? button("Випустити (проба)", "ask", "", "lab-btn gold") : "")
-        + note(!host.trial && !now.issued ? "Випускати монети можна буде, коли відкриється Ринок монет. Чернетки збережуться." : full ? `Більше ${COINS_MAX} дизайнів не поміститься. Видали чернетку, щоб почати нову.` : "Хочеш кілька виглядів для однієї монети? Зроби копії, зміни кожну й випусти найкращу.");
+        + note(host.coins && host.coins() && !now.issued ? "Коли монета намальована, їй потрібен чип: він її майнитиме." : !host.trial && !now.issued ? "Випускати монети можна буде, коли відкриється Ринок монет. Чернетки збережуться." : full ? `Більше ${COINS_MAX} дизайнів не поміститься. Видали чернетку, щоб почати нову.` : "Хочеш кілька виглядів для однієї монети? Зроби копії, зміни кожну й випусти найкращу.");
     }
     const lockedNote = () => `<div class="lab-warn">Монету ${plain(coinNow().tick)} випущено. Її назва, вигляд і картка вже не зміняться.</div>` + button("Зробити копію і змінити", "copyCoin", "edit", "lab-btn");
     // A card on a server or in repair is only looked at.
@@ -425,6 +426,7 @@
       coin: (id) => openCoin(id),
       nextCoin: () => { const i = design.coins.indexOf(coinNow()); openCoin(design.coins[(i + 1) % design.coins.length].id); },
       newCoin: () => addCoin({ name: `Монета ${design.coins.length + 1}`, tick: `M${design.coins.length + 1}` }, true),
+      way: () => host.way(coinNow().id),
       // "edit": from an issued coin straight to the tools.
       copyCoin: (where) => { const { id, issued, ...same } = coinNow(); addCoin(same, where === "edit"); },
       dropCoin: () => {

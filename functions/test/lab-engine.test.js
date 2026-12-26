@@ -25,6 +25,9 @@ function labWith(cards = [], { at = clock(14), ...over } = {}) {
 
 const player = (over = {}) => ({ ...newState(clock(14)), cash: 10000000, hasThirdField: true, hasLab: true, ...over });
 
+// What the Fund has from the light: without the 20 % of the Bitc that were mined (1000 UAH each).
+const ofLight = (lab) => Math.round((lab.fund - lab.vault.bitc * 200) * 100) / 100;
+
 // Applies one action and returns everything it gave.
 function act(world, type, payload = {}, ctx = {}) {
   const at = ctx.nowMs || world.lab && world.lab.settledAt || clock(14);
@@ -89,7 +92,7 @@ test("in the game and nothing paid: the first bill becomes debt at 16:00, the se
   const lab = L.settleLab(labWith([cardOf()]), { seenAt: clock(18), nowMs: clock(18) });
   near(lab.vault.bitc, 8);
   assert.equal(lab.electricity.debt, 3200);
-  assert.equal(lab.fund, 0);
+  assert.deepEqual([ofLight(lab), lab.fund], [0, 1600]);
   assert.deepEqual(bills(lab), [[14, 1600, "debt", 16], [15, 1600, "debt", 17]]);
   assert.equal(L.bitcRatePerHour(lab), 0);
 });
@@ -97,24 +100,24 @@ test("in the game and nothing paid: the first bill becomes debt at 16:00, the se
 test("auto-pay gives what the vault has, the rest is debt at once, 30 % goes to the Fund", () => {
   const start = labWith([cardOf()], { vault: { uah: 500 }, electricity: { autoPay: true } });
   let world = { lab: L.settleLab(start, { seenAt: clock(15), nowMs: clock(15) }), state: player() };
-  assert.deepEqual([world.lab.vault.uah, world.lab.fund, world.lab.electricity.debt], [0, 150, 1100]);
+  assert.deepEqual([world.lab.vault.uah, ofLight(world.lab), world.lab.electricity.debt], [0, 150, 1100]);
   assert.equal(L.bitcRatePerHour(world.lab), 0, "the field stands");
   world.lab.vault.uah = 5000;
   world = act(world, "pay", { amount: 1000 });
-  assert.deepEqual([world.lab.fund, world.lab.electricity.debt, L.bitcRatePerHour(world.lab)], [450, 100, 0]);
+  assert.deepEqual([ofLight(world.lab), world.lab.electricity.debt, L.bitcRatePerHour(world.lab)], [450, 100, 0]);
   world = act(world, "pay", { amount: 100 });
-  assert.deepEqual([world.lab.fund, world.lab.electricity.debt, L.bitcRatePerHour(world.lab)], [480, 0, 4]);
+  assert.deepEqual([ofLight(world.lab), world.lab.electricity.debt, L.bitcRatePerHour(world.lab)], [480, 0, 4]);
   assert.equal(world.lab.electricity.bills[0].status, "paid");
 });
 
 test("auto-pay with enough money leaves no debt", () => {
   const lab = L.settleLab(labWith([cardOf()], { vault: { uah: 2000 }, electricity: { autoPay: true } }), { seenAt: clock(15, 1), nowMs: clock(15, 1) });
-  assert.deepEqual([lab.vault.uah, lab.fund, lab.electricity.debt, lab.electricity.bills[0].status], [400, 480, 0, "paid"]);
+  assert.deepEqual([lab.vault.uah, ofLight(lab), lab.electricity.debt, lab.electricity.bills[0].status], [400, 480, 0, "paid"]);
 });
 
 // One simple Bitc card takes 1 600 UAH of light an hour.
 const lightAt15 = (over) => L.settleLab(labWith([cardOf()], over), { seenAt: clock(15), nowMs: clock(15) });
-const money = (lab) => [lab.electricity.prepaid, lab.vault.uah, lab.electricity.debt, lab.fund, lab.electricity.bills[0].status];
+const money = (lab) => [lab.electricity.prepaid, lab.vault.uah, lab.electricity.debt, ofLight(lab), lab.electricity.bills[0].status];
 
 test("a bill takes the prepaid money first, with auto-pay off too; the Fund gets its share then", () => {
   assert.deepEqual(money(lightAt15({ vault: { uah: 50 }, electricity: { prepaid: 2000 } })), [400, 50, 0, 480, "paid"]);
@@ -132,7 +135,7 @@ test("too little prepaid: with auto-pay the vault adds, what is still missing is
 test("prepaid money works while the player is away", () => {
   const lab = L.settleLab(labWith([cardOf({ parts: FIRM_FULL })], { electricity: { prepaid: 10000 } }), { seenAt: clock(14, 40), nowMs: clock(18, 20) });
   assert.deepEqual(bills(lab), [[14, 1600, "paid", 19], [15, 1066.67, "paid", 19]]);
-  assert.deepEqual([lab.electricity.prepaid, lab.fund], [7333.33, 800]);
+  assert.deepEqual([lab.electricity.prepaid, ofLight(lab)], [7333.33, 800]);
 });
 
 test("during a debt nothing mines, takes light or wears out, but the workshop goes on", () => {
@@ -263,7 +266,7 @@ test("improve: needs a simple part, once, honest time, exact percent", () => {
 
 test("the last attempts: every finished improvement is kept, the newest first, 10 for each machine", () => {
   let world = { lab: labWith([], { parts: { mem: { 0: 12 } } }), state: player() };
-  assert.deepEqual(L.publicLab(world.lab).tries, { mem: [], cool: [], power: [], board: [], firm: [] }, "a laboratory from before the list");
+  assert.deepEqual(L.publicLab(world.lab).tries, { mem: [], cool: [], power: [], board: [], firm: [], chip: [] }, "a laboratory from before the list");
   for (let time = 10; time < 22; time += 1) {
     world = act(world, "improve", { machine: "mem", sliders: [time, 70, 30, 85] });
     assert.equal(world.lab.tries.mem.length, Math.min(10, time - 10), "nothing is told before the part is taken");
@@ -282,7 +285,7 @@ test("the last attempts of a device move to the server once: behind its own, wit
   const mine = [[300, 50, 1, 2, 3], [200, 40, 1, 2, 3], [200, 40, 1, 2, 3], [401, 40, 1, 2, 3], [1, 9, 1, 2, 3], [1, 40, 1, 2], "x", null, [1.5, 40, 1, 2, 3]];
   const moved = act(world, "bringTries", { tries: { mem: mine, cool: [[8, 10, 0, 0, 0]], secret: [[1]] } });
   const second = { q: 200, sliders: [40, 1, 2, 3] };
-  assert.deepEqual(moved.lab.tries, { mem: [first, second, second], cool: [{ q: 8, sliders: [10, 0, 0, 0] }], power: [], board: [], firm: [] });
+  assert.deepEqual(moved.lab.tries, { mem: [first, second, second], cool: [{ q: 8, sliders: [10, 0, 0, 0] }], power: [], board: [], firm: [], chip: [] });
   assert.deepEqual(act(moved, "bringTries", { tries: { mem: mine } }).lab.tries, moved.lab.tries, "the same list again adds nothing");
   assert.deepEqual([moved.lab.parts, moved.state], [world.lab.parts, world.state], "only the list changes");
   assert.equal(act(world, "bringTries", { tries: { mem: Array(50).fill([4, 40, 1, 2, 3]) } }).lab.tries.mem.length, 10);
@@ -319,7 +322,7 @@ test("assemble: six parts from the storage become one card with a random time be
   const done = act(world, "assemble", { chip: "bitc", parts }, { newId: () => "new-card", randomInt: (min, max) => { asked.push(min, max); return max - 1; } });
   assert.deepEqual(asked, [Math.round(7.59 * H), Math.round(15.18 * H) + 1]);
   assert.deepEqual(done.saved, [{ id: "new-card", chip: "bitc", parts: [352, 296, 248, 204, 360], limitMs: Math.round(15.18 * H), workedMs: 0, worn: false, madeAt: clock(14) }]);
-  assert.deepEqual([done.lab.chips.bitc, done.lab.parts], [0, { mem: {}, cool: { 296: 1 }, power: {}, board: { 0: 1 }, firm: {} }]);
+  assert.deepEqual([done.lab.chips.bitc, done.lab.parts], [0, { mem: {}, cool: { 296: 1 }, power: {}, board: { 0: 1 }, firm: {}, chip: {} }]);
   assert.equal(done.result.card.rating, 73);
   refuses(() => act({ lab: done.lab, state: player() }, "assemble", { chip: "cryp", parts }), /немає на складі/);
   refuses(() => act(world, "assemble", { chip: "blue", parts }), /чипа/);
@@ -392,12 +395,12 @@ test("multi-machine: repairs only a worn card from the storage and starts its ti
   assert.equal(done.lab.multi.job, null);
 });
 
-test("multi-machine: melting any part returns 30 % of its material; a chip cannot be melted", () => {
+test("multi-machine: melting any part returns 30 % of its material; a bought chip cannot be melted", () => {
   let world = { lab: labWith([], { multi: { level: 5 }, parts: { board: { 204: 2 } } }), state: player() };
   world = act(world, "melt", { part: "board", q: 204 });
   assert.deepEqual([world.lab.parts.board, world.lab.multi.job.endsAt - clock(14)], [{ 204: 1 }, 2 * M]);
   refuses(() => act(world, "melt", { part: "board", q: 204 }), /зайнятий/);
-  refuses(() => act(world, "melt", { part: "chip", q: 0 }), /не можна переплавити/);
+  refuses(() => act(world, "melt", { part: "bitc", q: 0 }), /не можна переплавити/);
   const done = act(world, "take", { machine: "multi" }, { nowMs: clock(14, 2) });
   assert.deepEqual(done.lab.raw, { cu: 36, al: 0, pl: 75, si: 9 });
   assert.deepEqual(done.result, { kind: "melt", machine: "multi", part: "board", q: 204, raw: { cu: 36, al: 0, pl: 75, si: 9 } });
@@ -412,6 +415,28 @@ test("ordinary bank into the own vault: 100 000 UAH a day free, then 5 % of the 
 
 test("the vault neither takes money out of the ordinary bank nor gives it back by itself: that is a transfer", () => {
   for (const type of ["topUp", "withdraw"]) refuses(() => act({ lab: labWith([], { vault: { uah: 100 } }), state: player() }, type, { currency: "uah", amount: 1 }), /Невідома дія/);
+});
+
+test("the Fund gets 20 % of the worth of what is mined, and the whole work of a card with an own chip", () => {
+  const hour = (card, over = {}) => L.settleLab(labWith([cardOf(card)], over), { seenAt: clock(14, 30), nowMs: clock(14, 30) }); // half an hour, no bill yet
+  assert.equal(hour({}).fund, 400, "2 Bitc by 1000 UAH");
+  assert.equal(hour({ chip: "blue" }).fund, 48.6, "27 Blue by 9 UAH");
+  assert.equal(hour({ chip: "cryp" }).fund, 28.8, "36 CRYP by 4 UAH");
+  const own = { chip: "own:c1", chipQ: 400, parts: [400, 400, 0, 0, 0] }, lab = hour(own);
+  assert.deepEqual([lab.mined, lab.fund], [{ c1: 50 }, 50 * 120 * 1.2], "as a perfect Bitc card: 6000 UAH of work and 20 % of it");
+  assert.deepEqual(lab.days["2026-12-22"], { fund: 7200 });
+  assert.equal(L.publicLab(lab).fundDay, 7200);
+  const debt = labWith([cardOf()]); debt.electricity.debt = 10;
+  assert.equal(L.settleLab(debt, { seenAt: clock(16), nowMs: clock(16) }).fund, 0, "during a debt nothing is mined");
+});
+
+test("the coins on the market get their shares of everything that comes into the Fund", () => {
+  const feeds = { c1: { share: 40, due: 5 }, c2: { share: 7, due: 0 } };
+  const lab = L.settleLab(labWith([cardOf()], { fund: 1000, feeds, fedAt: clock(13), vault: { uah: 5000 }, electricity: { autoPay: true } }), { seenAt: clock(15), nowMs: clock(15) });
+  const came = 4 * 200 + 480; // an hour of a Bitc card and its light
+  assert.deepEqual([lab.feeds.c1.due, lab.feeds.c2.due, lab.fund], [517, 89.6, 1000 + came - 512 - 89.6]);
+  assert.deepEqual([lab.fedAt, L.normalizeLab(JSON.parse(JSON.stringify(lab))).feeds], [clock(13), lab.feeds]);
+  assert.ok(!JSON.stringify(L.publicLab(lab)).includes("feeds"));
 });
 
 test("the totals of a day: what was mined, by Kyiv days, and what the vault gave for the light", () => {
@@ -523,4 +548,43 @@ test("a stored document survives normalizing unchanged", () => {
   world.lab.servers[0].slots[1] = "a";
   const settled = L.settleLab(world.lab, { seenAt: clock(16, 5), nowMs: clock(16, 5) });
   assert.deepEqual(L.normalizeLab(JSON.parse(JSON.stringify(settled))), settled);
+});
+
+// ---- The chip of an own coin (the owner's scheme of 26.12.2026) ----
+
+const drafts = (n = 1) => ({ coins: Array.from({ length: n }, (_, i) => ({ id: "c" + (i + 1), name: "Монета " + (i + 1), tick: "M" + (i + 1) })) });
+
+test("the way of an own coin: make a chip, improve it, bind it to the coin, assemble a card, mine", () => {
+  let world = { lab: labWith([], { multi: { level: 1 }, raw: { cu: 40, al: 0, pl: 20, si: 300 }, parts: { mem: { 320: 1 }, cool: { 320: 1 }, power: { 0: 1 }, board: { 0: 1 }, firm: { 400: 1 } } }), state: player(), design: drafts() };
+  const next = (type, payload, ctx) => { const done = act(world, type, payload, ctx); world = { lab: done.lab, state: done.state, design: done.design || world.design }; return done; };
+  assert.equal(world.lab.secret.chip, undefined, "a laboratory from before the chip machine");
+  next("make", { machine: "chip" }, { randomInt: () => 40 });
+  assert.deepEqual([world.lab.secret.chip, world.lab.raw], [[40, 40, 40], { cu: 0, al: 0, pl: 0, si: 0 }]);
+  next("take", { machine: "chip" }, { nowMs: clock(15) });
+  refuses(() => act(world, "bind", { q: 0, coin: "c1" }), /покращ/);
+  next("improve", { machine: "chip", sliders: [80, 40, 40, 40] });
+  assert.deepEqual(next("take", { machine: "chip" }, { nowMs: clock(16) }).result.q, 380);
+  refuses(() => act(world, "bind", { q: 380, coin: "c9" }), /монети немає/);
+  assert.deepEqual(next("bind", { q: 380, coin: "c1" }).result, { kind: "bind", coin: "c1", q: 380 });
+  assert.equal(world.design.coins[0].issued, true, "the name and the look stay for ever");
+  assert.deepEqual([world.lab.parts.chip, world.lab.bound], [{}, { c1: { 380: 1 } }]);
+  refuses(() => act(world, "assemble", { chip: "own:c1:400", parts: { mem: 320, cool: 320, power: 0, board: 0, firm: 400 } }), /чипа немає/);
+  const made = next("assemble", { chip: "own:c1:380", parts: { mem: 320, cool: 320, power: 0, board: 0, firm: 400 } });
+  // 95 coins an hour at most; memory 80 % gives 0.5 + 0.5 x 0.8 of it.
+  assert.deepEqual([made.result.card.chip, made.result.card.chipQ, made.result.card.speed, world.lab.bound], ["own:c1", 380, 85.5, { c1: {} }]);
+  next("install", { cardId: made.saved[0].id, server: 0, slot: 0 }, { card: made.saved[0] });
+  const lab = L.settleLab(world.lab, { seenAt: clock(16), nowMs: clock(16) });
+  assert.deepEqual([lab.mined, lab.vault.bitc], [{ c1: 171 }, 0], "two hours; nothing goes to the wallets");
+  assert.deepEqual(L.normalizeLab(JSON.parse(JSON.stringify(lab))).mined, { c1: 171 });
+  assert.deepEqual(L.publicLab(lab).field[made.saved[0].id].chipQ, 380);
+});
+
+test("a chip is bound for ever, to one of up to five coins, and only when the coin has a name", () => {
+  const world = { lab: labWith([], { multi: { level: 1 }, parts: { chip: { 200: 9 } } }), state: player(), design: drafts(6) };
+  let now = world;
+  for (let i = 1; i <= 5; i += 1) { const done = act(now, "bind", { q: 200, coin: "c" + i }); now = { ...done, design: done.design }; }
+  refuses(() => act(now, "bind", { q: 200, coin: "c6" }), /до 5 монет/);
+  assert.deepEqual(act(now, "bind", { q: 200, coin: "c1" }).lab.bound.c1, { 200: 2 }, "one more chip for a coin that is there");
+  refuses(() => act({ ...world, design: { coins: [{ id: "c1", name: " ", tick: "X" }] } }, "bind", { q: 200, coin: "c1" }), /назву/);
+  refuses(() => act({ ...world, lab: labWith([], { parts: { chip: { 200: 1 } } }) }, "bind", { q: 200, coin: "c1" }), /Мультистанок/);
 });

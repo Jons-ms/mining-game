@@ -1,0 +1,140 @@
+'use strict';
+/* The market of coins in the browser (lab-exchange.js) on what the server really sends (functions/lib/lab-coins.js). What the Fund suggests comes true. */
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const test = require('node:test');
+const vm = require('node:vm');
+const N = require('../lab-numbers.js');
+const C = require('../functions/lib/lab-coins.js');
+const engine = require('../functions/lib/lab-engine.js');
+
+// The module with a painter that draws nothing.
+class Sheet { constructor() { this.d = []; } put() {} show() {} }
+class Painter { coinSheet() { return new Sheet(); } }
+const document = { createElement: () => ({ toDataURL: () => 'data:', getContext: () => ({ drawImage() {} }) }) };
+const self = { CrypLabNumbers: N, CrypLabPaint: { Painter, Sheet, METALS: {} } };
+vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'lab-exchange.js'), 'utf8'), { self, document });
+const { sharesFor, priceFor, returnOf } = self.CrypLabExchange;
+const plain = (value) => JSON.parse(JSON.stringify(value));
+
+// A batch at this price with this share of the Fund; what the reserve gives for one coin after 30 days.
+function month({ price, n, share, fund, fundDay, taken = 0 }) {
+  const b = C.newBoard();
+  C.create(b, 'A', { id: 'other' }); C.create(b, 'A', { id: 'x' });
+  if (taken) { C.work(b, 'other', 1); C.issue(b, 'A', { id: 'other', n: 1, price: 1, share: taken }, 0); }
+  C.work(b, 'x', n);
+  b.fund.A = fund;
+  C.issue(b, 'A', { id: 'x', n, price, share }, 0);
+  for (let day = 1; day <= 30; day += 1) C.inflow(b, 'A', fundDay, day * C.DAY_MS);
+  b.cash.B = 1e12;
+  C.buy(b, 'B', { id: 'x', n: 1, most: 1e12 }, 1);
+  return C.returnOf(b.coins.x, 1).get;
+}
+
+test('the buyer has what the Fund has promised, and one percent less would not be enough', () => {
+  const money = { fund: 438756, fundDay: 126393 };
+  for (const [price, n] of [[900, 253], [150, 7800], [4630, 253], [77.7, 1200]]) for (const { gain, share, real } of sharesFor(money, { price, n })) {
+    assert.ok(share > 0 && share <= 100, `${price}: ${share}`);
+    const wanted = price * (1 + gain / 100), got = month({ price, n, share, ...money });
+    assert.ok(got >= wanted * 0.9999, `${price} +${gain} %: ${got} of ${wanted}`);
+    assert.ok(month({ price, n, share: share - 1, ...money }) < wanted);
+    assert.ok(Math.abs((got / price - 1) * 100 - real) < 0.6);
+  }
+});
+
+test('only the free part of the Fund is offered; the dearest good price is the one that takes all of it', () => {
+  const money = { fund: 438756, fundDay: 126393 }, about = { n: 253, free: 40 }, top = Math.floor(priceFor(money, about));
+  assert.deepEqual(plain(sharesFor(money, { ...about, price: top })).map((one) => one.share), [29, 35, 40]);
+  assert.deepEqual(plain(sharesFor(money, { ...about, price: top * 1.1 })).map((one) => one.share), [32, 38, null]);
+  assert.deepEqual(plain(sharesFor(money, { ...about, price: 1e6 })).map((one) => one.share), [null, null, null]);
+  assert.ok(month({ price: top, n: 253, share: 40, taken: 60, ...money }) >= top * 1.4 * 0.9999);
+});
+
+test('an empty Fund offers nothing; money left from the last batch may be enough by itself', () => {
+  const none = { fund: 0, fundDay: 0 };
+  assert.deepEqual(plain(sharesFor(none, { price: 1, n: 10 })).map((one) => one.share), [null, null, null]);
+  assert.deepEqual(plain(sharesFor(none, { price: 100, n: 10, have: 1300 })).map((one) => one.share), [0, 0, null]);
+  assert.equal(returnOf({ left: 5, reserve: 0 }, 5).get, 0);
+});
+
+// ---- The menu on the answers of the server ----
+
+const NOW = Date.UTC(2026, 11, 26, 12), words = (html) => html.replace(/<[^>]*>/g, ' ').replace(/[\s\u00a0\u202f]+/g, ' ').trim();
+// Ann has issued 100 coins of 250, Bob and Kit have bought some.
+function world() {
+  let board = C.newBoard();
+  const labs = Object.fromEntries(['ann', 'bob', 'kit'].map((uid) => { const lab = engine.newLab(NOW, () => 50); lab.vault.uah = 1e6; return [uid, lab]; }));
+  Object.assign(labs.ann, { fund: 200000, mined: { c1: 250 } });
+  C.create(board, 'ann', { drawn: 'c1', name: '<b>Сова</b>', tick: 'OWL' });
+  const act = (uid, request, at = NOW) => {
+    const done = C.trade({ board, lab: labs[uid], uid, nick: uid.toUpperCase() }, C.checkRequest(request), at);
+    board = done.board; labs[uid] = done.lab;
+    done.gifts.forEach((gift, to) => C.receive(labs[to], gift));
+  };
+  return { act, labs, board: () => board, seen: (uid) => ({ ...engine.publicLab(labs[uid]), coins: C.publicBoard(board, uid, NOW) }) };
+}
+function menu(seen, { room = 'rates', open = true, readNews = null } = {}) {
+  const host = { open, kept: null, sent: [] };
+  const tag = (value, ...rest) => `<p>${[value, ...rest].join(' ')}</p>`, num = (value, digits = 0) => value.toLocaleString('uk-UA', { maximumFractionDigits: digits });
+  const now = self.CrypLabExchange.create({
+    kit: { uah: (value) => num(value, 2) + ' ₴', num, row: (name, value) => tag(name, value), text: (value) => tag(value), warn: (value) => tag(value), none: (value) => tag(value), digits: String, count: (n, one, few, many) => `${n} ${n === 1 ? one : n < 5 ? few : many}` },
+    open: () => host.open, now: () => NOW, money: () => seen.vault.uah, debt: () => 0, busy: () => false, render() {}, design: () => ({ coins: [] }), nick: () => 'X', goto(id) { now.enter(id.slice(2)); }, toServer() {},
+    lab: () => seen, cards: () => [], placed: () => [], mined: (id) => seen.mined[id] || 0, readNews: () => readNews, keepNews: (ids) => { host.kept = plain(ids); },
+    send: async (type, payload) => { host.sent.push({ do: type, ...plain(payload) }); return null; }
+  });
+  now.adopt(seen.coins, seen);
+  now.enter(room);
+  return Object.assign(now, { host, text: () => { const { title, sub, body, foot = '' } = now.panel(); return words([title, sub, body, foot].join(' ')); } });
+}
+
+test('the lists: own coins and bought ones, nothing typed by a player becomes a part of the page', () => {
+  const w = world();
+  w.act('ann', { do: 'issue', id: 'c1', n: 100, price: 500, share: 50 });
+  w.act('bob', { do: 'buy', id: 'm1', n: 10, most: 5000 });
+  assert.match(menu(w.seen('ann'), { room: 'issue' }).text(), /Усього у Фонді 100 000 ₴ .*власна монета 500 ₴ твоя ціна/);
+  assert.match(menu(w.seen('ann')).text(), /власна монета/);
+  assert.match(menu(w.seen('bob')).text(), /від ANN 500 ₴/);
+  assert.match(menu(w.seen('bob'), { room: 'purse' }).text(), /куплена монета 9 700 ₴/);
+  for (const uid of ['ann', 'bob']) for (const room of ['rates', 'purse', 'issue']) { const m = menu(w.seen(uid), { room }); assert.doesNotMatch(m.panel().body + m.world(), /<b>Сова|undefined|NaN/); }
+});
+
+test('the batch: all the mined coins until another number is typed; the server takes what the screen sends', async () => {
+  const w = world(), m = menu(w.seen('ann'), { room: 'issue' }), type = (name, value) => m.input({ dataset: { exchange: name }, value, selectionStart: value.length });
+  m.act('manage:c1');
+  assert.match(m.text(), /250 монет .*Скільки з 250 .*Впиши ціну$/);
+  type('price', '900');
+  assert.match(m.text(), /Випустити 250 по 900 ₴$/);
+  type('batch', '251');
+  assert.match(m.text(), /Намайнено лише 250 монет/);
+  type('batch', '40');
+  assert.match(m.text(), /Випустити 40 по 900 ₴$/);
+  m.act('step:issueSure');
+  assert.match(m.text(), /Залишиться на наступну партію 210 .*Якщо куплять усі 36 000 ₴/);
+  m.act('issue:');
+  await null;
+  const [request] = m.host.sent;
+  assert.deepEqual([request.do, request.id, request.n, request.price], ['issue', 'c1', 40, 900]);
+  w.act('ann', request);
+  assert.deepEqual([w.board().coins.m1.left, w.labs.ann.mined.c1], [40, 210]);
+});
+
+test('the sales of one coin are told together and only once; when the market is asked for', () => {
+  const w = world();
+  assert.equal(menu(w.seen('ann'), { open: false }).every(), null, 'nothing on sale and the menu is closed: never');
+  w.act('ann', { do: 'issue', id: 'c1', n: 100, price: 500, share: 50 });
+  w.act('bob', { do: 'buy', id: 'm1', n: 10, most: 5000 });
+  assert.match(menu(w.seen('ann')).text(), /Твої монети купили! BOB бере 10 OWL\. У Сховище прийшло 5 000 ₴/);
+  w.act('kit', { do: 'buy', id: 'm1', n: 5, most: 2500 });
+  const m = menu(w.seen('ann'));
+  assert.match(m.text(), /Продано 15 OWL\. У Сховище прийшло 7 500 ₴/);
+  assert.equal(m.strip()[1], 'm_purse');
+  m.act('noted:' + w.labs.ann.coinNews[1].id);
+  assert.deepEqual([m.strip(), m.host.kept], [null, w.labs.ann.coinNews.map((one) => one.id)]);
+  assert.equal(menu(w.seen('ann'), { readNews: m.host.kept }).strip(), null, 'remembered on this device');
+  assert.deepEqual([m.every(), m.rev()], [60000, 0]);
+  m.host.open = false;
+  assert.equal(m.every(), 120000, 'something is on sale');
+  w.act('ann', { do: 'close', id: 'c1' }, NOW + 30 * C.DAY_MS);
+  assert.match(menu(w.seen('bob')).text(), /Партію закрито\. За твої 10 OWL у Сховище прийшло 10 000 ₴/);
+});

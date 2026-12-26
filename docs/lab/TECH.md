@@ -13,6 +13,8 @@
 | `functions/test/lab-*.test.js` | тести |
 | `lab.js`, `lab-book.js`, `lab.css` | лабораторія у браузері. Завантажуються лише під час входу в неї |
 | `functions/lib/lab-design.js` | поверх «Дизайн»: ціни шаблонів і перевірка всього, що надсилає браузер. Без Firebase |
+| `functions/lib/lab-coins.js` | власні монети й Ринок: партії, резерви, торгівля. Без Firebase |
+| `lab-exchange.js` | поверх «Ринок монет» у браузері: зала, меню, підказка Фонду (`sharesFor`) |
 | `lab-studio.js`, `lab-paint.js` | поверх «Дизайн» у браузері: меню і малювання. Список шаблонів звіряє `tests/lab-design.test.js` |
 | `lab-numbers.js` | копія чисел для браузера; тест звіряє її з `lab-rules.js` (як `electricity.js` і `tests/electricity.test.js`) |
 | `tests/lab-*.test.js` | клієнтські тести |
@@ -43,7 +45,12 @@
   dRate,                               // Bitc per hour this lab has in D right now
   numbers: null,                       // or { uah: "3001…", cryp: "3002…", blue: "3003…", bitc: "3004…" }: the cards of the vault
   topUp: { day, uah },                 // ₴ from the ordinary bank into the own vault today (Kyiv day)
-  days: { "2026-12-23": { cryp, blue, bitc, light } }, // mined, and ₴ paid for the light; the last 14 days, no zeros
+  days: { "2026-12-23": { cryp, blue, bitc, light, fund } }, // mined, ₴ paid for the light, ₴ that came into the Fund; the last 14 days, no zeros
+  parts.chip,                          // { "360": 1 }: chips of an own coin that are not bound yet
+  bound: { c1: { "360": 1 } },         // bound chips by coin (the id of the coin in the design)
+  mined: { c1: 917.4 },                // mined own coins that wait for a batch
+  feeds: { c1: { share: 40, due: 512.3 } }, fedAt, // coins on the market: % of the Fund, and what is not in their reserves yet
+  coinNews: [],                        // the last 20: { id, at, kind: "sold" | "closed", coin, tick, n, sum, nick? }
   bookOpened: false,
   secret: { mem: [a, b, c], ... },     // 0–100, never leaves the server
   ops: []                              // the last 30 operation ids
@@ -101,6 +108,27 @@ Card = { id, chip, parts: [q mem, cool, power, board, firm], limitMs, workedMs, 
 - Браузер отримує лише `publicBoard()`: без `uid`, `limitMs` і точних `workedMs` (є `workedH`, цілі години). Поле `mine` — своє, `was` — чи ставив гравець на цю річ.
 - `labs/{uid}.news` — останні 20 новин `{ id, at, kind: "won" | "sold" | "unsold" | "outbid" | "brought" | "removed", item, ... }`. Що вже прочитано, пам'ятає пристрій (`localStorage`, `crypLabNews:<uid>`).
 
+### `labCoins/main` — Ринок монет
+
+Усі монети всіх гравців в одному документі: `{ schema: 1, rev, data, updatedAt }`, де `data` — рядок JSON. Рядок тому, що всередині є списки у списках (графік), яких Firestore не бере, і тисячі полів, які він індексував би.
+
+```js
+{
+  ids, names: { [uid]: nick },
+  coins: { m1: { id: "m1", uid, drawn: "c1", name, tick, design, batch, openedAt, start, issued, left, reserve, share, rest, last, earned,
+                 flow: { first, days }, hist: [[at, price]] } },   // up to 64 points
+  offers: [{ id, uid, coin: "m1", n, price, cost }],
+  hold: { [uid]: { m1: { n, cost } } }
+}
+```
+
+- У монети дві назви: `m1` на Ринку і `c1` (`drawn`) у дизайні творця. Творець бачить і надсилає `c1`, інші — `m1`. `publicBoard()` не віддає `uid`; `share`, `rest`, `earned`, `closing` бачить лише творець.
+- `design` — вигляд монети разом зі своїми кольорами й малюнком творця (`packCoin`, поле `made`), бо в інших гравців їх немає.
+- Монету створює перша прив'язка чипа (`bind`), в одній транзакції з лабораторією й дизайном.
+- **Фонд → резерви.** `toFund()` ділить кожне надходження одразу, але частки монет збираються в `labs/{uid}.feeds.due`, щоб не писати спільний документ із кожним heartbeat. У резерв їх переносить `feed()`: перед кожною дією творця на Ринку, а інакше раз на годину гри (`pourDue` в `enter()` і `act()`). Тож ціна резерву може відставати щонайбільше на годину гри творця.
+- `perDay` (прогноз) — середнє надходження Фонду за останні 7 днів × частка. Творець перестав грати — за тиждень прогноз падає до нуля.
+- Гроші іншим гравцям (продаж, 3 %, закриття) додаються до їхніх `vault.uah` і `coinNews` тією ж транзакцією, без дорахунку часу, як на Аукціоні.
+
 ### Картки Сховища й перекази
 
 - Номери роздає перша дія `labAction` після оновлення (`state` теж) або `buy`: `labs/{uid}.numbers` і `cardNumbers/{номер} = { uid, currency, bank: "lab", createdAt }` в одній транзакції. `deleteAccount` їх видаляє.
@@ -127,7 +155,7 @@ Card = { id, chip, parts: [q mem, cool, power, board, firm], limitMs, workedMs, 
 
 ### Правила Firestore
 
-Явна заборона `read, write` для `labs/{uid}`, `labs/{uid}/cards/{cardId}`, `labs/{uid}/design/{docId}`, `labConfig/{docId}`, `labMarket/{docId}`.
+Явна заборона `read, write` для `labs/{uid}`, `labs/{uid}/cards/{cardId}`, `labs/{uid}/design/{docId}`, `labConfig/{docId}`, `labMarket/{docId}`, `labCoins/{docId}`.
 
 ## 3. Дорахунок часу — найважливіше місце
 
@@ -190,6 +218,9 @@ Card = { id, chip, parts: [q mem, cool, power, board, firm], limitMs, workedMs, 
 | `designCard` | `{ cardId, look }` | карта лежить на складі (не на сервері й не в ремонті); `look: null` знімає фарбу. `result: { card }` |
 | `market` | `{ do: "bid", id, amount }`, `"buy"`, `"drop"`, `"undo"` з `{ id }`, `"sell"` з `{ mode, price, hours?, cardId }` або `{ mode, price, hours?, part, q }`, `"order"` з `{ want, price }`, `"give"` з `{ id, cardId }` або `{ id, part, q }` | Аукціон (RULES.md, розділ 13). `result: { saved: [карти, що прийшли на склад], dropped: [id карт, що пішли], item? }` |
 | `marketLook` | `{ rev }` | лише подивитись, без записів. Якщо `rev` той самий, відповідь — `{ result: { same: true } }` |
+| `bind` | `{ q, coin }` | мультистанок куплено й вільний, чип покращено, монета має назву й вільне коротке ім'я, до 5 монет |
+| `coins` | `{ do: "issue", id, n, price, share }`, `"reprice"` з `{ id, price }`, `"promise"` з `{ id, share }`, `"offer"` з `{ id, n, price }`, `"take"` з `{ offer }`, `"buy"` з `{ id, n, most }`, `"giveBack"` з `{ id, n }`, `"close"` з `{ id }` | Ринок монет (RULES.md, розділ 14). `most` — скільки гравець погодився заплатити: якщо ціна зросла, дія відхиляється |
+| `coinsLook` | `{ rev }` | як `marketLook`, для Ринку монет |
 | `bookOpened` | | |
 | `bringTries` | `{ tries: { mem: [[q, час, a, b, c], ...] } }` | спроби, які пристрій зберігав до 24.12.2026, стають у кінець списку. Їх лише показують, тому не перевіряємо |
 
@@ -233,6 +264,7 @@ Card = { id, chip, parts: [q mem, cool, power, board, firm], limitMs, workedMs, 
 - Останні спроби — з сервера (`lab.tries`). Старий список пристрою (`localStorage`, ключ з `uid`) переїжджає на сервер один раз, під час входу (`bringTries`).
 - Дизайн зберігається у фоні: поки гравець малює, не частіше ніж раз на 30 с, а також коли він закриває меню, виходить, ховає гру, ставить карту на сервер або віддає в ремонт (`designSave`, потім `designCard` для кожної зміненої карти). Ці дві дії не блокують інших. Незбережене через збій лишається в браузері й іде з наступною зміною.
 - Ціна Аукціону у Firestore (рахує `functions/test/lab-market.test.js`): вхід у лабораторію +1 читання; ставка, купівля, продаж, замовлення — 3–5 читань і 3–6 записів. Поки меню Аукціону відкрите, гра питає ринок раз на 10 с: 1 читання, якщо нічого не змінилось, 2 — якщо змінилось, записів немає. Поки меню закрите, але в гравця є свої речі, ставки чи замовлення, — раз на хвилину; інакше й коли вкладка прихована — ніколи.
+- Ціна Ринку монет у Firestore (рахує `functions/test/lab-exchange.test.js`): вхід у лабораторію +1 читання; прив'язка, випуск, купівля, продаж — 3–4 читання й 3–4 записи; монета в продажу коштує творцеві ще 1 читання й 1 запис на годину гри. Поки меню Ринку відкрите — 1 читання на хвилину (2, якщо щось змінилось), без записів (рішення власника 2026-12-26); закрите, але в гравця щось продається, — раз на 2 хвилини; інакше ніколи.
 - Ціна дизайну у Firestore: вхід у лабораторію +1 читання; якщо у вітрині карта зі складу, перший приїзд на поверх читає список складу (раз за вхід); `designSave` і `designBuy` — 3 читання й 3 записи; `designCard` — 4 читання й 3 записи. Без змін запитів немає: heartbeat документ дизайну не читає, слухачів немає.
 - Вкладка прихована → heartbeat зупиняється, як зараз; для лабораторії це «гравець вийшов».
 

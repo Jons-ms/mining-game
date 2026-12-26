@@ -110,6 +110,12 @@ function packLook(design, look, before) {
 // Whether packLook() needs the design of the owner: only when the card has something the owner has made.
 const hasMade = (look) => isObject(look) && (/^own\d+$/.test(look.paint) || (look.stickers || []).some((item) => /^my\d+$/.test(item.id)));
 
+// An issued coin as all players see it (the market of coins): its look, and the colours and the drawing of its creator that are on it.
+function packCoin(design, { id, name, tick, issued, ...look }) { // eslint-disable-line no-unused-vars
+  const pick = (list, ids) => Object.fromEntries(ids.filter((one) => own(design[list], one)).map((one) => [one, design[list][one]]));
+  return { ...look, made: { metals: pick("metals", [look.metal, look.edge]), drawings: pick("drawings", [look.icon]) } };
+}
+
 // The look of a card, rebuilt from what the browser has sent; null takes the paint off. `came`: what came with this card.
 function checkLook(mine, look, came = null) {
   if (look === null) return null;
@@ -208,4 +214,4 @@ function priceOf(design, { group, id }) {
   return PRICES[group][id];
 }
 
-module.exports = { PRICES, MAX, LETTERS, ROOMS, COIN, normalizeDesign, saveDesign, checkLook, packLook, hasMade, priceOf };
+module.exports = { PRICES, MAX, LETTERS, ROOMS, COIN, normalizeDesign, saveDesign, checkLook, packLook, packCoin, hasMade, priceOf };

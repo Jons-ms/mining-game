@@ -89,6 +89,10 @@ service cloud.firestore {
     match /labMarket/{docId} {
       allow read, write: if false;
     }
+    // The market of the players' own coins: one document with the coins, their reserves and who has how many, with the UIDs.
+    match /labCoins/{docId} {
+      allow read, write: if false;
+    }
 
   }
 }

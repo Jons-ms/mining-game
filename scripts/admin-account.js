@@ -126,7 +126,7 @@ async function setUp(transaction, { db, FieldValue, uid, nickname, secret, apply
     ...(state.hasThirdField ? {} : { hasThirdField: true }),
     ...(isShut(state.thirdUnlockedSlots) ? { thirdUnlockedSlots: open(state.thirdUnlockedSlots) } : {})
   };
-  const slow = rules.MACHINES.filter((id) => value.machines[id].level < rules.MAX_LEVEL);
+  const slow = rules.CRAFT.filter((id) => value.machines[id].level < rules.MAX_LEVEL);
   const multi = !value.multi || value.multi.level < rules.MAX_LEVEL;
   const parts = {};
   for (const type of rules.MACHINES) {

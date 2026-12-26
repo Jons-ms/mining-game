@@ -17,6 +17,7 @@
   const MACHINES = ["mem", "cool", "power", "board", "firm"];
   const RAW = ["cu", "al", "pl", "si"];
   const CHIP_IDS = ["cryp", "blue", "bitc"];
+  const CRAFT = MACHINES.concat("chip"); // everything that has a machine: the five parts and the chip of a player's own coin
   const MAX_LEVEL = 5;
   const SLOTS_PER_COLUMN = 3;
   const PRICES = {
@@ -31,6 +32,8 @@
   const MAX_RAW_KG = 100;
   const LIGHT_PRICE = 10;
   const FUND_RATE = 0.3;
+  const FUND_MINED = 0.2; // of the worth of what the cards mine; the worth of a coin here never changes
+  const WORTH = { cryp: 4, blue: 9, bitc: 1000 };
   // The auction: the seller pays 5 % up to 50 000 UAH and 10 % of what is above it; the next bid is at least 5 % higher; a bidding lasts
   // 6, 24 or 48 hours and a bid in the last 5 minutes adds 5 more.
   const AUCTION = { feeFree: 50000, feeLow: 0.05, feeHigh: 0.1, step: 0.05, hours: [6, 24, 48], lateMs: 300000 };
@@ -47,7 +50,8 @@
     cool: { cu: 150, al: 400, pl: 60, si: 0 },
     power: { cu: 250, al: 60, pl: 50, si: 30 },
     board: { cu: 120, al: 0, pl: 250, si: 30 },
-    firm: { cu: 20, al: 0, pl: 30, si: 80 }
+    firm: { cu: 20, al: 0, pl: 30, si: 80 },
+    chip: { cu: 40, al: 0, pl: 20, si: 300 }
   };
   const REPAIR_COST = { cu: 36, al: 0, pl: 75, si: 9 };
   const MELT_RETURN = 0.3;
@@ -63,6 +67,11 @@
     bitc: { min: 4, max: 12, per: "h", kw: 160 }
   };
 
+  // The chip of an own coin ("own:<id of the coin>"): its success is how many coins an hour it can give, up to `max`; the work on every
+  // coin brings `worth` UAH to the Fund.
+  const OWN = { max: 100, worth: 120, kw: 160 };
+  const isOwnChip = (chip) => typeof chip === "string" && /^own:[A-Za-z0-9_-]{1,40}$/.test(chip);
+
   const round = (value, digits) => {
     const factor = Math.pow(10, digits);
     return Math.round((value + Number.EPSILON) * factor) / factor;
@@ -70,11 +79,13 @@
   const clean = (value) => round(value, 9);
   const improveMs = (level, time) => FULL_MINUTES[level - 1] * time * (MINUTE_MS / 100);
   const meltReturn = (part) => Object.fromEntries(RAW.map((item) => [item, Math.round(RECIPES[part][item] * MELT_RETURN)]));
-  const speedPerMs = (chip, speed) => speed / (CHIPS[chip].per === "h" ? HOUR_MS : 1000);
+  const speedPerMs = (chip, speed) => speed / (isOwnChip(chip) || CHIPS[chip].per === "h" ? HOUR_MS : 1000);
 
   // Every characteristic of a card, or null while a part it needs is not chosen yet (the assembly table counts as you pick).
-  function cardStats(chip, parts) {
-    const type = CHIPS[chip];
+  // `chipQ`: the success of the chip of an own coin; memory at 0 % takes a half of what the chip can give, at 100 % all of it.
+  function cardStats(chip, parts, chipQ = 0) {
+    const most = OWN.max * chipQ / Q_MAX;
+    const type = isOwnChip(chip) ? { min: most / 2, max: most, kw: OWN.kw } : CHIPS[chip];
     const [mem, cool, power, board, firm] = parts.map((q) => (Number.isInteger(q) ? q / Q_MAX : null));
     const known = (...values) => values.every((value) => value !== null);
     const when = (ready, count) => (ready ? clean(count()) : null);
@@ -116,7 +127,7 @@
   }
 
   return {
-    Q_MAX, MINUTE_MS, HOUR_MS, MACHINES, RAW, CHIP_IDS, MAX_LEVEL, SLOTS_PER_COLUMN, PRICES, MAX_RAW_KG, LIGHT_PRICE, FUND_RATE, AUCTION, DEBT_FEE_RATE,
+    Q_MAX, MINUTE_MS, HOUR_MS, MACHINES, CRAFT, RAW, CHIP_IDS, OWN, isOwnChip, MAX_LEVEL, SLOTS_PER_COLUMN, PRICES, MAX_RAW_KG, LIGHT_PRICE, FUND_RATE, FUND_MINED, WORTH, AUCTION, DEBT_FEE_RATE,
     TOP_UP_FREE, TOP_UP_FEE_RATE, MIN_TRANSFER, CONTACTS_KEPT, COMMENT_MAX, OTHER_BANK_FEE_RATE, OTHER_BANK_FREE, RECIPES, REPAIR_COST, MELT_RETURN, FULL_MINUTES, REPAIR_MINUTES, MELT_MINUTES, TIME_MIN, SLIDER_MAX, TRIES_KEPT, CHIPS,
     round, improveMs, meltReturn, speedPerMs, cardStats, topUpPrice, RAW_NAMES, CHIP_NAMES, SPRITES, spriteStyle
   };

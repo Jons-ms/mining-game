@@ -25,10 +25,12 @@ test("recipes, and what the raw material costs", () => {
     cool: { cu: 150, al: 400, pl: 60, si: 0 },
     power: { cu: 250, al: 60, pl: 50, si: 30 },
     board: { cu: 120, al: 0, pl: 250, si: 30 },
-    firm: { cu: 20, al: 0, pl: 30, si: 80 }
+    firm: { cu: 20, al: 0, pl: 30, si: 80 },
+    chip: { cu: 40, al: 0, pl: 20, si: 300 }
   });
   const cost = (grams) => R.RAW.reduce((sum, item) => sum + grams[item] * R.PRICES.raw[item] / 1000, 0);
   near(R.MACHINES.reduce((sum, part) => sum + cost(R.RECIPES[part]), 0), 36150, "five parts");
+  near(cost(R.RECIPES.chip), 18900, "the chip of an own coin");
   near(cost(R.REPAIR_COST), 1635, "repair");
   near(R.RAW.reduce((sum, item) => sum + R.PRICES.raw[item], 0), 95000, "1 kg of each");
 });

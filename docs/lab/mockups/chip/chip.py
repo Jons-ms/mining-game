@@ -5,8 +5,8 @@
 From the pictures of the commit BEFORE it makes
   assets/lab/building.png, building-f1..f3.png  workshop: ... firmware, CHIP, multi-machine, table; basement: ... vault, STORAGE, lift
   assets/lab/multi.png, store.png, fund.png, meter.png, vault.png   the layers of what has moved, cut anew (PLACES)
-and beside this file on.png: the machine at work, as the owner chose it. The game shows it switched off ("скоро") until the
-players have coins of their own; then `floors(on, f, work=True, lamp=1)` gives the frames of its layer.
+  assets/lab/chip.png, chip-multi.png           the layer of the chip machine at work (CHIP); without it the machine stands switched off
+and beside this file on.png: the machine at work, as the owner chose it.
 """
 import io
 import math
@@ -25,6 +25,7 @@ FRAMES = (0, 1, 2, 3)
 # The same layers now (the tiles of assets/lab/layout.json and lab.js).
 PLACES = {'multi': (502, 531, 190, 134), 'store': (661, 698, 92, 86), 'fund': (287, 665, 93, 150), 'meter': (380, 665, 120, 143), 'vault': (500, 665, 167, 125)}
 
+CHIP = (414, 544, 214, 124)   # the chip machine and its light
 CUT, BAY = 476, 92              # the bay of the chip machine opens at CUT; the multi-machine and the table move right by BAY
 TOP, HIGH = 536, 136            # the workshop in the picture
 CELLAR, DEEP_TO = 655, 800      # the basement in the picture
@@ -474,6 +475,15 @@ def save():
             tile = moves(under, floors((name,), f))
             strip.paste(tile.crop((x, y, x + w, y + h)), (f * w, 0))
         strip.save(f'{ART}{name}.png', optimize=True)
+    # The chip machine at work: chip.png, and chip-multi.png for a workshop with the multi-machine, whose light reaches it.
+    x, y, w, h = CHIP
+    for on, file in (((), 'chip'), (('multi',), 'chip-multi')):
+        strip, dark = Image.new('RGBA', (w * 4, h)), floors(on)
+        works = floors(on, 0, work=True, lamp=1)
+        for f in FRAMES:
+            under = np.where((works != dark).any(2)[..., None], works, floors(on, f)) if f else dark
+            strip.paste(moves(under, floors(on, f, work=True, lamp=1)).crop((x, y, x + w, y + h)), (f * w, 0))
+        strip.save(f'{ART}{file}.png', optimize=True)
     Image.fromarray(floors(LAYERS, 0, work=True, lamp=1)[542:666, 434:610]).save(os.path.join(HERE, 'on.png'), optimize=True)
 
 
