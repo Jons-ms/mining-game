@@ -343,6 +343,18 @@ test("contacts: a card of a vault can be saved; the cards of the own vault are a
   assert.deepEqual((await call("u3", "contacts")).own, []);
 });
 
+test("contacts: the own card of the vault can be saved in the ordinary bank, that of the ordinary bank cannot", async () => {
+  const { call, cards } = await setup();
+  const mine = { cardNumber: cards["u1-lab-uah"], currency: "uah", lab: true, own: true };
+  assert.deepEqual((await call("u1", "addContact", { cardNumber: mine.cardNumber, alias: "Моє Сховище", currency: "uah" })).items, [{ ...mine, nickname: "Моє Сховище" }]);
+  assert.deepEqual((await call("u1", "contacts")).items, [{ ...mine, nickname: "Моє Сховище" }], "it stays in the list");
+  await rejects(call("u1", "addContact", { cardNumber: cards["u1-uah"], currency: "uah" }), "failed-precondition", /власну картку/);
+  await rejects(call("u1", "addContact", { cardNumber: cards["u1-lab-cryp"], currency: "uah" }), "failed-precondition", /Це картка CRYP/);
+  const sent = await call("u1", "quote", { currency: "uah", amount: 100, cardNumber: mine.cardNumber });
+  assert.deepEqual([sent.own, sent.lab, sent.fee], [true, true, 0], "the saved number is good for a transfer");
+  assert.deepEqual((await call("u1", "removeContact", { cardNumber: mine.cardNumber })).items, []);
+});
+
 test("money can be asked for only on a card of the ordinary bank", async () => {
   const { call, cards } = await setup();
   await rejects(call("u1", "requestCheck", { currency: "cryp", amount: 5, cardNumber: cards["u2-lab-cryp"] }), "failed-precondition", /картка Сховища/);

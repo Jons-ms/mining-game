@@ -688,7 +688,8 @@
         || noRows(bank)) };
   }
 
-  // The saved cards of this currency.
+  // The saved cards of this currency. The two banks share the list: the cards of the own vault (`own`) are saved for the
+  // ordinary bank. They count towards the limit, but nobody transfers from the vault to itself.
   const contactsOf = ({ bank, ui }) => ((bank && bank.contacts) || []).filter((item) => item.currency === ui.currency);
 
   // Whose card has been typed.
@@ -718,7 +719,7 @@
     const { amount, have, good, fee, receive } = sendingOf(c, state);
     const own = accounts[currency] && accounts[currency].cardNumber;
     const pick = (number, label) => `<button type="button" data-do="pickTo" data-arg="${number}" aria-pressed="${ui.to === number}">${label}</button>`;
-    const saved = (own ? pick(own, "Мій Банк") : "") + contactsOf(c).map((item) => pick(item.cardNumber, plain(item.nickname))).join("");
+    const saved = (own ? pick(own, "Мій Банк") : "") + contactsOf(c).filter((item) => !item.own).map((item) => pick(item.cardNumber, plain(item.nickname))).join("");
     const known = Boolean(ui.who && !ui.who.error) && !hintOf(ui.to, currency, lab.numbers || {});
     return { title: "Переказ", sub: state.debt > 0 ? `Борг за світло: комісія ${num(N.DEBT_FEE_RATE * 100)} %` : "Без лімітів і комісій", back: true, body: main(
       `<div class="lab-from"><i style="${cardArt(currency, 80)}"></i><span><small>З картки ${name} · •• ${(lab.numbers || {})[currency] ? lab.numbers[currency].slice(-4) : "••••"}</small><b>${walletMoney(currency, state.vault[currency])}</b></span></div>`,

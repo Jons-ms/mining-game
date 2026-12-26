@@ -347,6 +347,9 @@ test('a transfer: no fee, 25 % during a debt; what cannot be sent', () => {
   assert.match(words(send('', { bank: saved })), /Мій Банк Kira_27 Kira_27 Сховище/);
   assert.doesNotMatch(send('', { bank: saved }), /data-do="keep"/, 'saved already');
   assert.match(send(''), /data-do="keep"/);
+  const mine = { nickname: 'Моє Сховище', lab: true, own: true, currency: 'uah', cardNumber: NUMBERS.uah };
+  assert.doesNotMatch(words(send('', { bank: { ...saved, contacts: [mine] } })), /Моє Сховище/, 'saved for the ordinary bank: the vault does not send to itself');
+  assert.doesNotMatch(send('', { bank: { ...saved, contacts: [mine, ...Array.from({ length: 5 }, (_, i) => ({ nickname: 'P' + i, currency: 'uah', cardNumber: String(i) }))] } }), /data-do="keep"/, 'but it takes one of the six places');
 });
 
 test('the 10 seconds of a transfer, and what is shown after it', () => {
