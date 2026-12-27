@@ -66,3 +66,9 @@ body.is-busy .admin-table, body.is-busy .admin-form { opacity: .6; }
   .admin-top { flex-direction: column; }
   .admin-table { font-size: 12.5px; }
 }
+
+/* Both banks of a player, in the window that grants or takes money back. */
+.admin-purses { white-space: nowrap; margin: 2px 0 4px; }
+.admin-purses th { padding-bottom: 4px; }
+.admin-purses td { padding: 5px 14px 5px 0; }
+.admin-purses td:first-child { color: var(--muted); }

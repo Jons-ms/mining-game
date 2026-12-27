@@ -167,15 +167,53 @@ test("deletion needs the confirmation, and an unknown player changes nothing", a
 
 test("an admin grants and takes back money; Bitc is never granted and a balance never goes below zero", async () => {
   const { fns, db, log } = setup({ who: { a1: { nick: "Admin" }, u1: { nick: "Bob", cash: 1000 } } });
-  await ask(fns, "a1", { do: "give", uid: "u1", currency: "cash", amount: 50000 });
+  await ask(fns, "a1", { do: "give", uid: "u1", currency: "uah", amount: 50000 });
   assert.equal(db.read("players/u1").cash, 51000);
-  await ask(fns, "a1", { do: "give", uid: "u1", currency: "cash", amount: -1000 });
+  await ask(fns, "a1", { do: "give", uid: "u1", currency: "uah", amount: -1000 });
   assert.equal(db.read("players/u1").cash, 50000);
-  await rejects(ask(fns, "a1", { do: "give", uid: "u1", currency: "cash", amount: -999999 }), "failed-precondition", /відʼємн/);
+  await rejects(ask(fns, "a1", { do: "give", uid: "u1", currency: "uah", amount: -999999 }), "failed-precondition", /відʼємн/);
   await rejects(ask(fns, "a1", { do: "give", uid: "u1", currency: "bitc", amount: 5 }), "invalid-argument", /валюту/);
-  await rejects(ask(fns, "a1", { do: "give", uid: "u1", currency: "cash", amount: 0 }), "invalid-argument", /сума/);
+  await rejects(ask(fns, "a1", { do: "give", uid: "u1", currency: "uah", amount: 0 }), "invalid-argument", /сума/);
+  await rejects(ask(fns, "a1", { do: "give", uid: "u1", currency: "uah", where: "pocket", amount: 1 }), "invalid-argument", /гаманець/);
   assert.equal(db.read("players/u1").cash, 50000);
   assert.deepEqual(log().map((line) => line.what), ["give", "give"]);
+});
+
+test("an admin fills or empties the vault of the laboratory, where a player's trading money is", async () => {
+  const { fns, db, log } = setup({ who: { a1: { nick: "Admin" }, u1: { nick: "Bob", cash: 1000, hasLab: true, uah: 5000 } } });
+  const vault = () => db.read("labs/u1").vault;
+
+  const given = await ask(fns, "a1", { do: "give", uid: "u1", where: "vault", currency: "uah", amount: 70000 });
+  assert.deepEqual([given.result.where, given.result.left], ["vault", 75000]);
+  assert.equal(vault().uah, 75000);
+  assert.equal(db.read("players/u1").cash, 1000, "the ordinary bank is not touched");
+
+  await ask(fns, "a1", { do: "give", uid: "u1", where: "vault", currency: "cryp", amount: 12.5 });
+  assert.equal(vault().cryp, 12.5);
+  await ask(fns, "a1", { do: "give", uid: "u1", where: "vault", currency: "uah", amount: -25000 });
+  assert.equal(vault().uah, 50000);
+
+  await rejects(ask(fns, "a1", { do: "give", uid: "u1", where: "vault", currency: "uah", amount: -50001 }), "failed-precondition", /Сховищі стільки немає/);
+  assert.equal(vault().uah, 50000, "a refusal changes nothing");
+  assert.deepEqual(log()[0], { ...log()[0], what: "give", where: "vault", currency: "uah", amount: -25000 });
+});
+
+test("the vault of a player without a laboratory is refused, and the ordinary bank still works for them", async () => {
+  const { fns, db } = setup({ who: { a1: { nick: "Admin" }, u1: { nick: "Bob", cash: 1000 } } });
+  await rejects(ask(fns, "a1", { do: "give", uid: "u1", where: "vault", currency: "uah", amount: 100 }), "failed-precondition", /немає лабораторії/);
+  await ask(fns, "a1", { do: "give", uid: "u1", currency: "uah", amount: 100 });
+  assert.equal(db.read("players/u1").cash, 1100);
+});
+
+test("the console shows both banks of a player, and an older console's \"cash\" still means hryvnias", async () => {
+  const { fns, db } = setup({ who: { a1: { nick: "Admin" }, u1: { nick: "Bob", cash: 2000, hasLab: true, uah: 300 } } });
+  const { player } = await ask(fns, "a1", { do: "player", uid: "u1" });
+  assert.equal(player.cash, 2000);
+  assert.equal(player.lab.vault.uah, 300);
+  await ask(fns, "a1", { do: "give", uid: "u1", currency: "cash", amount: 500 });
+  assert.equal(db.read("players/u1").cash, 2500);
+  // Where is "bank" unless it is asked for, so nothing that leaves it out can reach a vault by accident.
+  assert.equal(db.read("labs/u1").vault.uah, 300);
 });
 
 // ---- The overview ----
@@ -386,7 +424,7 @@ test("the configuration keeps only strings, and the lists have an end", () => {
 });
 
 test("an unknown action and a broken player id are refused before anything is read", () => {
-  for (const payload of [null, {}, { do: "nope" }, { do: "ban", uid: "" }, { do: "give", uid: "u1", currency: "uah", amount: 1 }]) {
+  for (const payload of [null, {}, { do: "nope" }, { do: "ban", uid: "" }, { do: "give", uid: "u1", currency: "грн", amount: 1 }]) {
     assert.throws(() => admin.checkRequest(payload), (error) => ["invalid-argument", "failed-precondition"].includes(error.code));
   }
   assert.deepEqual(admin.checkRequest({ do: "ban", uid: "player-1", reason: " спам " }), { do: "ban", uid: "player-1", reason: "спам" });
