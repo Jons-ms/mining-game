@@ -758,6 +758,7 @@
       + (state.hasThirdField ? state.thirdUnlockedSlots.filter(Boolean).length : 0);
     els.gpuCount.textContent = allGPUs().length + " / " + availableSlots + " встановлено";
     els.price.textContent = marketReady ? money(marketState.price) : "—";
+    renderWallet(availableSlots);
     if (window.CrypBank) {
       window.CrypBank.setBalances({
         cash: state.cash, cryp: state.cryp, blue: state.blue, bitc: state.bitc, hasExtraField: state.hasExtraField,
@@ -785,6 +786,29 @@
     updateSellPreview();
     renderElectricity();
     renderPodium();
+  }
+
+  // The new look of the balance (variant A, "Гаманець"): capital on top, then one row per coin.
+  // Coins are counted at the current rate; a coin whose rate is not known yet adds nothing and shows "—".
+  function renderWallet(availableSlots) {
+    const set = (id, text) => { const node = $(id); if (node) node.textContent = text; };
+    const crypWorth = marketReady ? state.cryp * marketState.price : 0;
+    const blueWorth = blueMarketReady ? state.blue * blueMarketState.price : 0;
+    const bitcWorth = bitcMarketReady ? state.bitc * bitcMarketState.price : 0;
+    const cryptoWorth = crypWorth + blueWorth + bitcWorth;
+    set("walletTotal", money(state.cash + cryptoWorth));
+    set("walletCash", money(state.cash));
+    set("walletCrypto", money(cryptoWorth));
+    set("walletCards", allGPUs().length + " / " + availableSlots + " карт");
+    set("walletCrypMeta", (marketReady ? money(marketState.price) : "—") + " · +" + number(totalRate()) + "/с");
+    set("walletCrypAmount", number(state.cryp));
+    set("walletCrypValue", marketReady ? "≈ " + money(crypWorth) : "—");
+    set("walletBlueMeta", (blueMarketReady ? money(blueMarketState.price) : "—") + " · +" + number(totalRate("blue")) + "/с");
+    set("walletBlueAmount", number(state.blue, 4));
+    set("walletBlueValue", blueMarketReady ? "≈ " + money(blueWorth) : "—");
+    set("walletBitcMeta", (bitcMarketReady ? money(bitcMarketState.price) : "—") + " · +" + number(bitcPerHour(), 2) + "/год");
+    set("walletBitcAmount", number(state.bitc, 4));
+    set("walletBitcValue", bitcMarketReady ? "≈ " + money(bitcWorth) : "—");
   }
 
   function renderPodiumMessage(message) {
@@ -1253,6 +1277,46 @@
     } catch (error) { /* storage blocked */ }
     renderFarmSettings();
     renderFarm();
+  });
+
+  // The look of the game, chosen by the player in Налаштування: "classic" = the old cards and the old menu buttons;
+  // "tabs" (default), "top" and "big" = the wallet with one of the three new menus. Stored on this device only, per account.
+  const HOME_VIEW_KEY = "crypHomeView:";
+  const HOME_LOOKS = ["tabs", "top", "big", "classic"];
+  function homeLook() {
+    try {
+      const stored = currentUserUID ? window.localStorage.getItem(HOME_VIEW_KEY + currentUserUID) : null;
+      return HOME_LOOKS.includes(stored) ? stored : "tabs";
+    } catch (error) { return "tabs"; }
+  }
+  function setNavMore(open) {
+    $("pageNav").classList.toggle("more-open", open);
+    $("navMore").setAttribute("aria-expanded", String(open));
+  }
+  function renderHomeView() {
+    const look = homeLook();
+    $("statsClassic").hidden = look !== "classic";
+    $("walletView").hidden = look === "classic";
+    $("gameApp").setAttribute("data-nav", look);
+    setNavMore(false);
+    document.querySelectorAll('input[name="homeLook"]').forEach((input) => { input.checked = input.value === look; });
+  }
+  document.querySelectorAll('input[name="homeLook"]').forEach((input) => {
+    input.addEventListener("change", () => {
+      try {
+        if (currentUserUID) window.localStorage.setItem(HOME_VIEW_KEY + currentUserUID, input.value);
+      } catch (error) { /* storage blocked */ }
+      renderHomeView();
+    });
+  });
+  // "Ще" (only in the bottom-panel look) opens Подіум, Налаштування and Адмін above the panel.
+  $("navMore").addEventListener("click", (event) => {
+    event.stopPropagation();
+    setNavMore(!$("pageNav").classList.contains("more-open"));
+  });
+  document.addEventListener("click", (event) => {
+    if (!$("pageNav").classList.contains("more-open")) return;
+    if (event.target.closest(".nav-extras .nav-button") || !event.target.closest("#pageNav")) setNavMore(false);
   });
 
   $("labIntroSwitch").addEventListener("change", (event) => { setLabPref("intro", event.target.checked ? "on" : "off"); renderLabSettings(); });
@@ -1740,7 +1804,7 @@
     });
     if (pageName === "shop") renderShop();
     if (pageName === "farm") renderFarm();
-    if (pageName === "info") { renderLabSettings(); renderFarmSettings(); }
+    if (pageName === "info") { renderLabSettings(); renderFarmSettings(); renderHomeView(); }
     syncChartVisibility();
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
@@ -2331,6 +2395,7 @@
 
       try {
         currentUserUID = user.uid;
+        renderHomeView(); // this account's choice of the old or new balance look
         state = newState();
 
         const db = firebase.db;

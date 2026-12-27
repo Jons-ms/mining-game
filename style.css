@@ -925,3 +925,107 @@ body.electricity-open { overflow: hidden; }
 .update-bar[hidden] { display: none; }
 .update-bar .primary-button { padding: 8px 13px; font-size: 13px; }
 .update-bar-later { background: none; border: 0; color: var(--muted); font-size: 15px; padding: 6px 8px; cursor: pointer; }
+
+/* Головний екран, новий вигляд балансу (варіант A, «Гаманець»). Старий — .stats, вмикається в Налаштуваннях. */
+.wallet { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 16px; margin-bottom: 16px; align-items: start; }
+.wallet[hidden], .stats[hidden] { display: none; }
+.wallet-hero { display: grid; gap: 6px; padding: 18px; border: 1px solid #26304a; border-radius: 20px; background: linear-gradient(160deg, #1a2440, #121828); }
+.wallet-label { color: var(--muted); font-size: 13px; }
+.wallet-total { font-size: clamp(26px, 3.4vw, 32px); font-weight: 700; letter-spacing: -.03em; overflow-wrap: anywhere; }
+.wallet-split { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 8px; }
+.wallet-split > div { display: grid; gap: 2px; min-width: 0; padding: 10px; border-radius: 12px; background: var(--bg); }
+.wallet-split span { color: var(--muted); font-size: 11px; }
+.wallet-split strong { font-size: 14px; overflow-wrap: anywhere; }
+.wallet-coins { display: grid; gap: 8px; }
+.wallet-heading { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 4px; }
+.wallet-heading h2 { font-size: 16px; }
+.wallet-heading span { color: var(--muted); font-size: 12px; }
+.wallet-row { display: flex; align-items: center; gap: 12px; padding: 12px; border: 1px solid var(--border); border-radius: 16px; background: var(--panel); }
+.wallet-row[hidden] { display: none; }
+.wallet-icon { flex: none; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: 14px; background: #2a3150; color: #c7cdff; }
+.wallet-name, .wallet-amount { display: grid; gap: 2px; min-width: 0; }
+.wallet-name { flex: 1; }
+.wallet-amount { text-align: right; }
+.wallet-name strong, .wallet-amount strong { font-size: 15px; overflow-wrap: anywhere; }
+.wallet-name small, .wallet-amount small { color: var(--muted); font-size: 12px; }
+.wallet-blue { border-color: #1f4860; }
+.wallet-blue .wallet-icon { background: #123548; color: #8fe0ff; }
+.wallet-blue .wallet-name strong { color: #8fe0ff; }
+.wallet-bitc { border-color: #4a3418; }
+.wallet-bitc .wallet-icon { background: #3a2810; color: #ffc56b; }
+.wallet-bitc .wallet-name strong { color: #ffc56b; }
+@media (max-width: 760px) {
+  .wallet { grid-template-columns: 1fr; }
+}
+
+/* Меню розділів. Значки й «Ще» є лише в новому вигляді; у старому (data-nav="classic") кнопки ті самі, що й були. */
+.page-nav [hidden] { display: none !important; }
+.nav-extras { display: contents; }
+.nav-icon { display: none; width: 22px; height: 22px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.nav-more { display: none; }
+.admin-nav { display: grid; place-items: center; text-decoration: none; }
+/* Старий порядок: Ферма, Біржа, Магазин, Подіум, Банк, Налаштування, Адмін. */
+.app[data-nav="classic"] .nav-button[data-page="podium"] { order: 4; }
+.app[data-nav="classic"] .nav-button[data-page="bank"] { order: 5; }
+.app[data-nav="classic"] .nav-button[data-page="info"] { order: 6; }
+.app[data-nav="classic"] .admin-nav { order: 7; }
+.app:not([data-nav="classic"]) .nav-icon { display: block; }
+.app:not([data-nav="classic"]) .nav-button { display: flex; align-items: center; justify-content: center; gap: 8px; }
+.app:not([data-nav="classic"]) .nav-button .nav-icon { order: -1; }
+.app:not([data-nav="classic"]) .nav-extra[data-page="podium"] .nav-icon { color: #f5c451; }
+.app:not([data-nav="classic"]) .admin-nav { color: var(--purple); }
+
+/* М1: нижня панель + «Ще». */
+.app[data-nav="tabs"] { padding-bottom: calc(100px + env(safe-area-inset-bottom)); }
+.app[data-nav="tabs"] .page-nav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 15; margin: 0; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 2px; padding: 6px max(8px, calc((100% - 720px) / 2)) calc(10px + env(safe-area-inset-bottom)); background: #111727; border-top: 1px solid var(--border); }
+.app[data-nav="tabs"] .page-nav > .nav-button { flex-direction: column; gap: 4px; min-height: 58px; padding: 6px 2px; border: 0; background: transparent; font-size: 11px; }
+.app[data-nav="tabs"] .page-nav > .nav-button.active { background: transparent; color: var(--accent); }
+.app[data-nav="tabs"] .nav-more { display: flex; }
+.app[data-nav="tabs"] .page-nav.more-open .nav-more { color: var(--text); }
+.app[data-nav="tabs"] .nav-badge { position: absolute; margin: 0 0 0 22px; top: 6px; }
+.app[data-nav="tabs"] .page-nav > .nav-button { position: relative; }
+.app[data-nav="tabs"] .nav-extras { display: none; }
+.app[data-nav="tabs"] .page-nav.more-open .nav-extras { display: grid; gap: 4px; position: fixed; right: 12px; left: 12px; bottom: calc(86px + env(safe-area-inset-bottom)); z-index: 16; width: auto; max-width: 360px; margin-left: auto; padding: 8px; background: var(--panel); border: 1px solid var(--border); border-radius: 18px; box-shadow: 0 16px 50px #000a; }
+.app[data-nav="tabs"] .nav-extras .nav-button { justify-content: flex-start; gap: 12px; min-height: 52px; padding: 0 14px; border: 0; background: transparent; color: var(--text); font-size: 15px; }
+.app[data-nav="tabs"] .nav-extras .nav-button.active { color: var(--accent); background: var(--accent-dark); }
+
+/* М2: Подіум, Налаштування й Адмін значками вгорі, головні розділи плитками. */
+.app[data-nav="top"] { position: relative; }
+.app[data-nav="top"] .topbar { min-height: 44px; }
+.app[data-nav="top"] .page-nav { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.app[data-nav="top"] .page-nav > .nav-button { flex-direction: column; gap: 6px; min-height: 76px; border-radius: 16px; font-size: 12px; }
+.app[data-nav="top"] .nav-extras { display: flex; gap: 8px; position: absolute; top: 30px; right: 0; }
+.app[data-nav="top"] .nav-extras .nav-button { width: 44px; height: 44px; padding: 0; border-radius: 12px; font-size: 0; }
+.app[data-nav="top"] .nav-extras .admin-nav { order: -1; }
+
+/* М3: чотири великі кнопки, під ними Подіум і значки. */
+.app[data-nav="big"] .page-nav { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.app[data-nav="big"] .page-nav > .nav-button { min-height: 56px; border-radius: 14px; font-size: 15px; }
+.app[data-nav="big"] .nav-extras { display: flex; gap: 8px; grid-column: 1 / -1; }
+.app[data-nav="big"] .nav-extras .nav-button { min-height: 44px; padding: 0 12px; background: transparent; font-size: 13px; }
+.app[data-nav="big"] .nav-extras .nav-button[data-page="podium"] { flex: 1; }
+.app[data-nav="big"] .nav-extras .nav-button:not([data-page="podium"]) { width: 44px; padding: 0; font-size: 0; }
+@media (max-width: 760px) {
+  .app[data-nav="big"] .page-nav { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 430px) {
+  .app[data-nav="top"] .nav-extras { top: 20px; }
+  .app[data-nav="top"] .page-nav { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .app[data-nav="tabs"] .page-nav { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+}
+
+/* Вибір вигляду гри в Налаштуваннях. */
+.look-settings { border: 0; padding: 0; }
+.look-settings legend { padding: 0; margin-bottom: 10px; }
+.look-option { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 12px; background: rgba(9,13,22,.4); cursor: pointer; }
+.look-option:has(input:checked) { border-color: #39705d; background: var(--accent-dark); }
+.look-option > span { flex: 1; display: grid; gap: 3px; }
+.look-option strong { font-size: 14px; }
+.look-option small { color: var(--muted); font-size: 12px; line-height: 1.4; }
+.look-option input { flex: none; width: 20px; height: 20px; margin: 0; padding: 0; accent-color: var(--accent); }
+.app:not([data-nav="tabs"]) .nav-more { display: none !important; }
+.app[data-nav="top"] .page-nav > .nav-button { position: relative; }
+.app[data-nav="top"] .nav-badge { position: absolute; top: 8px; right: 8px; margin: 0; }
+/* Нижня панель стоїть під вікнами гри (інвентар 20, дії з картою 30, повноекранні меню 60, лабораторія 90); підказка — над нею. */
+.toast { z-index: 50; }
+body:has(.app[data-nav="tabs"]:not([hidden])) .toast { bottom: calc(96px + env(safe-area-inset-bottom)); }
