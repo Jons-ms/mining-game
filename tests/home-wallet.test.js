@@ -67,7 +67,7 @@ test('the wallet is filled together with the old cards and counts coins at the c
 test('in the new looks the wallet and the lab banner show on the farm only; the farm sits in the middle of the bottom panel', () => {
   const js = read('game.js');
   assert.match(js, /currentPageName = pageName;\s+\$\("gameApp"\)\.setAttribute\("data-page", pageName\);/);
-  assert.match(read('index.html'), /id="gameApp" data-nav="tabs" data-page="farm" hidden/);
+  assert.match(read('index.html'), /id="gameApp" data-nav="tabs" data-side="bottom" data-page="farm" hidden/);
   const css = read('style.css');
   assert.match(css, /\.app:not\(\[data-nav="classic"\]\):not\(\[data-page="farm"\]\) #walletView,\s*\.app:not\(\[data-nav="classic"\]\):not\(\[data-page="farm"\]\) #labBanner \{ display: none !important; \}/);
   assert.match(css, /\.app\[data-nav="tabs"\] \.nav-button\[data-page="farm"\] \{ order: 3; \}/);
@@ -82,4 +82,20 @@ test('bottom panel: Магазин before Біржа, the farm button looks like
   const js = read('game.js');
   assert.match(js, /classList\.add\("nav-hidden"\)/);
   assert.match(js, /classList\.remove\("nav-hidden"\)/);
+});
+
+test('wallet: the two small blocks sit apart on a computer; the menu can stand on the left or the right', () => {
+  const html = read('index.html');
+  assert.match(html, /<div class="wallet-left">\s*<div class="wallet-hero">[\s\S]*?<\/div>\s*<div class="wallet-split">/);
+  assert.match(html, /id="gameApp" data-nav="tabs" data-side="bottom" data-page="farm" hidden/);
+  for (const side of ['bottom', 'left', 'right']) assert.match(html, new RegExp('<input type="radio" name="navSide" value="' + side + '">'));
+  assert.match(html, /id="sideSettings"/);
+  const js = read('game.js');
+  assert.match(js, /const NAV_SIDE_KEY = "crypNavSide:";/);
+  assert.match(js, /return NAV_SIDES\.includes\(stored\) \? stored : "bottom";/);
+  assert.match(js, /\$\("gameApp"\)\.setAttribute\("data-side", side\);/);
+  const css = read('style.css');
+  assert.match(css, /@media \(min-width: 761px\) \{\s+\.wallet-left \{ padding: 0; border: 0; background: none;/);
+  assert.match(css, /\.app\[data-nav="tabs"\]\[data-side="left"\] \.page-nav \{ left:/);
+  assert.match(css, /\.app\[data-nav="tabs"\]\[data-side="right"\] \.page-nav \{ right:/);
 });

@@ -929,13 +929,14 @@ body.electricity-open { overflow: hidden; }
 /* Головний екран, новий вигляд балансу (варіант A, «Гаманець»). Старий — .stats, вмикається в Налаштуваннях. */
 .wallet { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 16px; margin-bottom: 16px; align-items: start; }
 .wallet[hidden], .stats[hidden] { display: none; }
-.wallet-hero { display: grid; gap: 6px; padding: 18px; border: 1px solid #26304a; border-radius: 20px; background: linear-gradient(160deg, #1a2440, #121828); }
+.wallet-left { display: grid; gap: 14px; padding: 18px; border: 1px solid #26304a; border-radius: 20px; background: linear-gradient(160deg, #1a2440, #121828); }
+.wallet-hero { display: grid; gap: 6px; }
 .wallet-label { color: var(--muted); font-size: 13px; }
 .wallet-total { font-size: clamp(26px, 3.4vw, 32px); font-weight: 700; letter-spacing: -.03em; overflow-wrap: anywhere; }
-.wallet-split { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 8px; }
-.wallet-split > div { display: grid; gap: 2px; min-width: 0; padding: 10px; border-radius: 12px; background: var(--bg); }
-.wallet-split span { color: var(--muted); font-size: 11px; }
-.wallet-split strong { font-size: 14px; overflow-wrap: anywhere; }
+.wallet-split { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.wallet-split > div { display: grid; gap: 4px; min-width: 0; padding: 14px; border: 1px solid rgba(150, 170, 230, .14); border-radius: 14px; background: rgba(120, 140, 210, .11); }
+.wallet-split span { color: #a9b4cf; font-size: 12px; }
+.wallet-split strong { font-size: 17px; overflow-wrap: anywhere; }
 .wallet-coins { display: grid; gap: 8px; }
 .wallet-heading { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 4px; }
 .wallet-heading h2 { font-size: 16px; }
@@ -1044,3 +1045,43 @@ body:has(.app[data-nav="tabs"]:not([hidden])) .toast { bottom: calc(96px + env(s
 .app[data-nav="tabs"] .page-nav { transition: transform .22s ease; }
 .app[data-nav="tabs"] .page-nav.nav-hidden { transform: translateY(100%); }
 @media (prefers-reduced-motion: reduce) { .app[data-nav="tabs"] .page-nav { transition: none; } }
+
+/* Комп'ютер: капітал окремою карткою, а «Гроші» й «У криптовалюті» — двома окремими блоками в порожньому місці під нею. */
+@media (min-width: 761px) {
+  .wallet-left { padding: 0; border: 0; background: none; gap: 16px; }
+  .wallet-hero { padding: 18px; border: 1px solid #26304a; border-radius: 20px; background: linear-gradient(160deg, #1a2440, #121828); }
+  .wallet-split { gap: 16px; }
+  .wallet-split > div { padding: 18px; border-radius: 20px; border-color: #26304a; background: linear-gradient(160deg, rgba(34, 46, 82, .7), rgba(22, 29, 50, .7)); }
+}
+
+/* Вибір вигляду: Меню на комп'ютері (лише від 761 px). */
+.look-note { color: var(--muted); font-size: 12px; line-height: 1.4; }
+@media (max-width: 760px) { .desktop-only { display: none; } }
+
+/* Меню збоку (комп'ютер, вигляд «Нижня панель»): колонка зі всіма розділами, без «Ще». */
+@media (min-width: 761px) {
+  .app[data-nav="tabs"]:not([data-side="bottom"]) { padding-bottom: 22px; }
+  .app[data-nav="tabs"]:not([data-side="bottom"]) .page-nav { top: 24px; bottom: auto; left: auto; right: auto; width: 104px; max-height: calc(100vh - 48px); overflow-y: auto; grid-template-columns: 1fr; gap: 6px; padding: 8px; border: 1px solid var(--border); border-radius: 18px; transform: none !important; }
+  .app[data-nav="tabs"][data-side="left"] .page-nav { left: max(8px, calc((100vw - 1120px) / 2 - 116px)); }
+  .app[data-nav="tabs"][data-side="right"] .page-nav { right: max(8px, calc((100vw - 1120px) / 2 - 116px)); }
+  .app[data-nav="tabs"]:not([data-side="bottom"]) .nav-extras { display: contents !important; position: static !important; }
+  .app[data-nav="tabs"]:not([data-side="bottom"]) .nav-more { display: none !important; }
+  .app[data-nav="tabs"]:not([data-side="bottom"]) .page-nav .nav-button,
+  .app[data-nav="tabs"]:not([data-side="bottom"]) .nav-extras .nav-button { flex-direction: column; justify-content: center; gap: 4px; min-height: 62px; padding: 6px 2px; border-radius: 12px; font-size: 11px; color: var(--muted); }
+  .app[data-nav="tabs"]:not([data-side="bottom"]) .page-nav .nav-button.active { color: var(--accent); background: var(--accent-dark); }
+  .app[data-nav="tabs"]:not([data-side="bottom"]) .nav-extras .admin-nav { color: var(--purple); }
+  /* Колонка: Магазин, Біржа, Ферма, Банк, а під ними Подіум, Налаштування й Адмін. */
+  .app[data-nav="tabs"]:not([data-side="bottom"]) .nav-button[data-page="podium"] { order: 5; }
+  .app[data-nav="tabs"]:not([data-side="bottom"]) .nav-button[data-page="info"] { order: 6; }
+  .app[data-nav="tabs"]:not([data-side="bottom"]) .admin-nav { order: 7; }
+}
+@media (max-width: 430px) {
+  .wallet-split { gap: 8px; }
+  .wallet-split > div { padding: 12px; }
+  .wallet-split strong { font-size: 15px; }
+}
+/* Вужче за 1344 px колонка не вміщується в полях, тому вміст відсувається. */
+@media (min-width: 761px) and (max-width: 1343px) {
+  .app[data-nav="tabs"][data-side="left"] { padding-left: 124px; }
+  .app[data-nav="tabs"][data-side="right"] { padding-right: 124px; }
+}
