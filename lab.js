@@ -1433,7 +1433,7 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
           const best = (a, b) => b.rating - a.rating || b.madeAt - a.madeAt, repair = inRepair(lab);
           return (cards || []).filter((card) => !lab.field[card.id]).sort(best).map((card) => ({ ...card, server: null, repair: card.id === repair })).concat(placed(lab).map(({ card, server }) => ({ ...card, server })).sort(best));
         },
-        loaded: () => Boolean(cards), money: () => host.player().cash, busy: () => wait, nick: () => host.player().playerName || "CRYP", get trial() { return Boolean(host.preview) && !hasCoins(lab); }, coins: () => hasCoins(lab), way: (id) => { go("m_issue"); exchange.show(id); render(); }, toast, render: () => render(), goto: (id) => go(id), shut: () => shut(),
+        loaded: () => Boolean(cards), chipName: (id) => CHIP_NAMES[id], money: () => host.player().cash, busy: () => wait, nick: () => host.player().playerName || "CRYP", get trial() { return Boolean(host.preview) && !hasCoins(lab); }, coins: () => hasCoins(lab), way: (id) => { go("m_issue"); exchange.show(id); render(); }, toast, render: () => render(), goto: (id) => go(id), shut: () => shut(),
         buy: async (group, id) => { const data = await send("designBuy", { group, id }); return data && data.lab.design && data.lab.design.own; },
         // Goes in the background: the player keeps on painting. Returns whether the server has taken it.
         save: async (type, payload) => {
