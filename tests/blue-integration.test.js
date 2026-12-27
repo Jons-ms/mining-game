@@ -1032,7 +1032,7 @@ test('Bitc on the market: read from market/bitc and decays with the server tau u
   assert.equal(elements.get('bitcMarketCount').textContent, '—');
 });
 
-test('mining is paid in portions: CRYP every 5 s, Blue every 10 s, Bitc every 15 s', () => {
+test('mining is paid in portions: CRYP every 3 s, Blue every 10 s, Bitc every 15 s', () => {
   const { api } = createGame();
   api.setRenderNoop();
   const state = api.newState(0);
@@ -1048,9 +1048,9 @@ test('mining is paid in portions: CRYP every 5 s, Blue every 10 s, Bitc every 15
     seen.push([second, s.cryp, s.blue, s.bitc]);
   }
   const at = (second) => seen[second - 1];
-  assert.equal(at(4)[1], 0, 'no CRYP before 5 s');
-  assert.ok(Math.abs(at(5)[1] - 0.1) < 1e-9, 'CRYP portion at 5 s = 0.02 x 5');
-  assert.ok(Math.abs(at(9)[1] - 0.1) < 1e-9, 'CRYP stays between portions');
+  assert.equal(at(2)[1], 0, 'no CRYP before 3 s');
+  assert.ok(Math.abs(at(3)[1] - 0.06) < 1e-9, 'CRYP portion at 3 s = 0.02 x 3');
+  assert.ok(Math.abs(at(5)[1] - 0.06) < 1e-9, 'CRYP stays between portions');
   assert.equal(at(9)[2], 0, 'no Blue before 10 s');
   assert.ok(Math.abs(at(10)[2] - 0.15) < 1e-9, 'Blue portion at 10 s = 0.015 x 10');
   assert.equal(at(14)[3], 0, 'no Bitc before 15 s');

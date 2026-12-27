@@ -605,8 +605,8 @@
     toastTimeout = setTimeout(() => els.toast.classList.remove("show"), 2600);
   }
 
-  // Mining is paid in portions: CRYP cards every 5 s, Blue every 10 s, Bitc every 15 s (each portion = rate x interval).
-  const PAYOUT_SECONDS = { cryp: 5, blue: 10, bitc: 15 };
+  // Mining is paid in portions: CRYP cards every 3 s, Blue every 10 s, Bitc every 15 s (each portion = rate x interval).
+  const PAYOUT_SECONDS = { cryp: 3, blue: 10, bitc: 15 };
   const payoutWait = { cryp: 0, blue: 0, bitc: 0 };
 
   function payoutDue(currency, seconds) {
