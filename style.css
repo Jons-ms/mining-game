@@ -1157,20 +1157,55 @@ body:has(.app[data-nav="tabs"]:not([hidden])) .toast { bottom: calc(96px + env(s
 
 /* CRYP BANK: the "Ліміти" and "Статистика" screens (bank-info.js). They use the full-screen frame of the electricity screen. */
 body.info-open { overflow: hidden; }
-.info-list { display: grid; gap: 12px; }
-.info-row { display: grid; gap: 10px; border: 1px solid var(--border); background: var(--panel-soft); border-radius: 18px; padding: 14px 16px; }
+.info-list { --in: #2bb793; --out: #d8456f; display: grid; gap: 12px; }
+#limitsStatus:empty { display: none; }
+.info-hero { display: grid; gap: 6px; padding: 18px; border: 1px solid #26304a; border-radius: 22px; background: radial-gradient(90% 130% at 100% 0%, rgba(128, 240, 189, .16), transparent 62%), linear-gradient(160deg, #1a2440, #121828); }
+.info-hero-label { color: var(--muted); font-size: 14px; }
+.info-hero-value { font-size: 28px; line-height: 1.1; letter-spacing: -.03em; }
+.info-row { --coin-a: #0a3586; --coin-b: #2f7fe8; --fill: #4d94f0; display: grid; gap: 14px; min-width: 0; border: 1px solid var(--border); background: linear-gradient(145deg, #1b2232, #151a27); border-radius: 22px; padding: 16px; }
+.info-row[data-currency="cryp"] { --coin-a: #033b2c; --coin-b: #0fae6e; --fill: #2cc489; }
+.info-row[data-currency="blue"] { --coin-a: #0a2f9e; --coin-b: #17a5e6; --fill: #2bb4ee; }
+.info-row[data-currency="bitc"] { --coin-a: #8a4508; --coin-b: #f39a2c; --fill: #f39a2c; }
 .info-limit-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
-.info-chip { padding: 5px 10px; border-radius: 99px; font-size: 12px; font-weight: 800; background: var(--panel); color: var(--muted); white-space: nowrap; }
+.info-coin-head { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.info-coin-head > div { display: grid; gap: 2px; min-width: 0; }
+.info-coin-head strong { font-size: 16px; }
+.info-coin-head small { color: var(--muted); font-size: 12px; }
+.info-coin { flex: none; display: grid; place-items: center; width: 42px; height: 42px; border-radius: 50%; background: linear-gradient(135deg, var(--coin-a), var(--coin-b)); box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, .22); color: #fff; font-size: 19px; font-weight: 800; }
+.info-chip { flex: none; padding: 6px 11px; border-radius: 99px; font-size: 12px; font-weight: 800; background: rgba(255, 255, 255, .07); color: var(--text); white-space: nowrap; }
 .info-chip.is-plus { background: var(--accent-dark); color: var(--accent); }
 .info-chip.is-minus { background: rgba(255, 141, 155, .14); color: var(--danger); }
-.info-bar { height: 8px; border-radius: 99px; background: var(--panel); overflow: hidden; }
-.info-bar div { height: 100%; border-radius: 99px; background: var(--accent); transition: width .3s; }
+.info-left { display: grid; gap: 3px; }
+.info-left small { color: var(--muted); font-size: 12px; }
+.info-left strong { font-size: 28px; line-height: 1.1; letter-spacing: -.03em; overflow-wrap: anywhere; }
+.info-bar { height: 10px; border-radius: 99px; background: rgba(255, 255, 255, .08); overflow: hidden; }
+.info-bar div { height: 100%; border-radius: 99px; background: var(--fill); transition: width .3s; }
 .info-bar div.is-full { background: var(--danger); }
+.info-ends { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 10px; margin-top: -6px; color: var(--muted); font-size: 12px; }
 .info-sub { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.45; }
+.info-rule { margin: 0; padding-top: 12px; border-top: 1px solid rgba(255, 255, 255, .08); color: var(--muted); font-size: 13px; line-height: 1.45; }
+.info-empty { margin: 0; padding: 14px 16px; border: 1px dashed var(--border); border-radius: 18px; color: var(--muted); font-size: 13px; line-height: 1.5; }
 .info-totals { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.info-totals div { display: grid; gap: 2px; min-width: 0; }
-.info-totals small { color: var(--muted); }
-.info-totals strong { overflow-wrap: anywhere; }
-.info-rows { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
-.info-rows li { display: flex; justify-content: space-between; gap: 10px; padding-top: 6px; border-top: 1px solid rgba(255, 255, 255, .08); font-size: 14px; }
-.info-rows li span { color: var(--muted); }
+.info-totals div { display: grid; align-content: start; gap: 4px; min-width: 0; padding: 11px 12px; border-radius: 14px; background: rgba(255, 255, 255, .045); }
+.info-totals small { display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: 12px; }
+.info-totals small::before, .info-rows li span::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 3px; background: var(--in); }
+.info-totals .is-out small::before, .info-rows .is-out span::before { background: var(--out); }
+.info-totals strong { font-size: 17px; overflow-wrap: anywhere; }
+.info-chart { display: grid; gap: 8px; }
+.info-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.info-day { display: grid; justify-items: center; padding: 6px 0; border: 0; border-radius: 10px; background: none; color: var(--muted); }
+.info-day:hover, .info-day[aria-pressed="true"] { background: rgba(255, 255, 255, .06); color: var(--text); }
+.info-day:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.info-up, .info-down { display: flex; justify-content: center; width: 100%; height: 34px; }
+.info-up { align-items: flex-end; border-bottom: 1px solid #3a465e; padding-bottom: 1px; }
+.info-down { padding-top: 1px; }
+.info-day i { display: block; width: 14px; }
+.info-up i { border-radius: 4px 4px 0 0; background: var(--in); }
+.info-down i { border-radius: 0 0 4px 4px; background: var(--out); }
+.info-day small { margin-top: 4px; font-size: 11px; }
+.info-readout { margin: 0; text-align: center; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.info-rows { list-style: none; margin: 0; padding: 0; }
+.info-rows li { display: flex; justify-content: space-between; gap: 10px; padding: 10px 0; border-top: 1px solid rgba(255, 255, 255, .08); font-size: 14px; }
+.info-rows li:last-child { padding-bottom: 0; }
+.info-rows li span { display: flex; align-items: center; gap: 9px; color: var(--muted); }
+.info-rows li strong { font-variant-numeric: tabular-nums; white-space: nowrap; }

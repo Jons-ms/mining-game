@@ -148,7 +148,7 @@
       if (changed) { prune(clock()); saveSoon(); }
     }
 
-    // The totals of the last 7 days: [{ currency, in, out, net, rows: [{ kind, text, side, amount }] }]; `empty`: nothing was recorded.
+    // The totals of the last 7 days: [{ currency, in, out, net, rows: [{ kind, text, side, amount }], daily: [{ day, in, out }] oldest first }]; `empty`: nothing was recorded.
     function summary(nowMs = clock()) {
       const days = windowDays(nowMs);
       const result = CURRENCIES.map((currency) => {
@@ -161,7 +161,12 @@
         const total = (side) => round(rows.filter((row) => row.side === side).reduce((all, row) => all + row.amount, 0), 6);
         const incoming = total("in");
         const outgoing = total("out");
-        return { currency, in: incoming, out: outgoing, net: round(incoming - outgoing, 6), rows };
+        const daily = days.map((day) => {
+          const slot = (record && record.days[day] && record.days[day][currency]) || {};
+          const sum = (side) => round(Object.keys(slot).reduce((all, kind) => (KINDS[kind] && KINDS[kind].side === side ? all + slot[kind] : all), 0), 6);
+          return { day, in: sum("in"), out: sum("out") };
+        }).reverse();
+        return { currency, in: incoming, out: outgoing, net: round(incoming - outgoing, 6), rows, daily };
       });
       return { since: record ? record.since : nowMs, days: windowDays(nowMs), currencies: result, empty: result.every((entry) => entry.rows.length === 0) };
     }
@@ -186,6 +191,29 @@
     return hours > 0 ? hours + " год " + String(minutes % 60).padStart(2, "0") + " хв" : minutes + " хв";
   }
 
+  const SIGN = { uah: "₴", cryp: "C", blue: "B", bitc: "₿" };
+  const WEEKDAYS = ["нд", "пн", "вт", "ср", "чт", "пт", "сб"];
+  const weekday = (day) => WEEKDAYS[new Date(day + "T12:00:00Z").getUTCDay()];
+  const shortDate = (day) => day.split("-").reverse().slice(0, 2).join(".");
+  const money = (currency, value) => number(currency, value) + " " + LABEL[currency];
+
+  // The coin badge with the name of the currency and a line under it.
+  function heading(make, currency, title, note) {
+    const box = make("div", "info-coin-head");
+    const coin = make("span", "info-coin", SIGN[currency]);
+    coin.setAttribute("aria-hidden", "true");
+    const text = make("div");
+    text.append(make("strong", "", title), make("small", "", note));
+    box.append(coin, text);
+    return box;
+  }
+
+  function hero(make, label, value, note) {
+    const box = make("section", "info-hero");
+    box.append(make("span", "info-hero-label", label), make("strong", "info-hero-value", value), make("p", "info-sub", note));
+    return box;
+  }
+
   // `data`: the server's answer { items: [{ currency, limit, used, left, hard }] }; `open`: currencies with an open card.
   function renderLimits(container, data, open, nowMs, doc) {
     const make = maker(doc);
@@ -195,56 +223,99 @@
     CURRENCIES.filter((currency) => open.includes(currency) && byCurrency[currency]).forEach((currency) => {
       const item = byCurrency[currency];
       const share = item.limit > 0 ? Math.min(1, item.used / item.limit) : 0;
+      const spent = !(item.left > 0);
       const card = make("section", "info-row info-limit");
       card.dataset.currency = currency;
       const head = make("div", "info-limit-head");
-      head.append(make("strong", "", "Картка " + LABEL[currency]), make("span", "info-chip", item.left > 0 ? "Залишилось " + number(currency, item.left) + " " + LABEL[currency] : "Ліміт вичерпано"));
+      // Rounded down: 100 % is shown only when nothing is left.
+      const percent = spent ? 100 : Math.min(99, Math.floor(share * 100));
+      head.append(heading(make, currency, "Картка " + LABEL[currency], "Денний ліміт"),
+        make("span", "info-chip" + (spent ? " is-minus" : ""), spent ? "Вичерпано" : percent + " %"));
+      const left = make("div", "info-left");
+      left.append(make("small", "", "Можна ще переказати"), make("strong", "", money(currency, item.left)));
       const bar = make("div", "info-bar");
       const fill = make("div", share >= 1 ? "is-full" : "");
       fill.style.width = Math.round(share * 100) + "%";
       bar.append(fill);
       bar.setAttribute("aria-hidden", "true");
-      const sum = make("p", "info-sub", "Сьогодні переказано " + number(currency, item.used) + " з " + number(currency, item.limit) + " " + LABEL[currency] + ".");
-      const rule = make("p", "info-sub", item.hard
+      const sum = make("div", "info-ends");
+      sum.append(make("span", "", "Переказано " + number(currency, item.used)), make("span", "", "з " + money(currency, item.limit)));
+      const rule = make("p", "info-rule", item.hard
         ? "Більше за ліміт переказати не можна."
-        : (item.left > 0 ? "Усе понад ліміт — з комісією 5 %." : "Далі діє комісія 5 %."));
-      card.append(head, bar, sum, rule);
+        : (spent ? "Далі діє комісія 5 %." : "Усе понад ліміт — з комісією 5 %."));
+      card.append(head, left, bar, sum, rule);
       cards.push(card);
     });
-    const reset = make("p", "small-note", "Ліміти оновляться о 00:00 за київським часом, через " + duration(msToKyivMidnight(nowMs)) + ".");
-    if (!cards.length) cards.push(make("p", "small-note", "Немає відкритих карток."));
-    container.replaceChildren(...cards, reset);
+    if (!cards.length) cards.push(make("p", "info-empty", "Немає відкритих карток."));
+    container.replaceChildren(hero(make, "Ліміти оновляться", "через " + duration(msToKyivMidnight(nowMs)), "Щодня о 00:00 за київським часом."), ...cards);
+  }
+
+  // Seven days of one currency: what came in grows up from the line, what went out grows down. A tap on a day shows its numbers.
+  function dayChart(make, entry) {
+    const { currency, daily } = entry;
+    const box = make("div", "info-chart");
+    const top = Math.max(...daily.map((day) => Math.max(day.in, day.out)));
+    const height = (value) => (value > 0 ? Math.max(4, Math.round((value / top) * 100)) : 0) + "%";
+    const plot = make("div", "info-days");
+    const readout = make("p", "info-readout");
+    readout.setAttribute("aria-live", "polite");
+    const buttons = [];
+    const describe = (day) => shortDate(day.day) + ": +" + number(currency, day.in) + " / −" + number(currency, day.out) + " " + LABEL[currency];
+    const select = (index) => {
+      buttons.forEach((button, i) => button.setAttribute("aria-pressed", String(i === index)));
+      readout.textContent = describe(daily[index]);
+    };
+    daily.forEach((day, index) => {
+      const button = make("button", "info-day");
+      button.type = "button";
+      button.title = describe(day);
+      button.setAttribute("aria-label", describe(day));
+      const up = make("span", "info-up"), down = make("span", "info-down");
+      const upBar = make("i"), downBar = make("i");
+      upBar.style.height = height(day.in);
+      downBar.style.height = height(day.out);
+      up.append(upBar);
+      down.append(downBar);
+      button.append(up, down, make("small", "", weekday(day.day)));
+      button.addEventListener("click", () => select(index));
+      buttons.push(button);
+      plot.append(button);
+    });
+    select(daily.length - 1);
+    box.append(plot, readout);
+    return box;
   }
 
   function renderStats(container, summary, doc) {
     const make = maker(doc);
     const first = summary.days[summary.days.length - 1];
-    const nodes = [make("p", "small-note", "Останні 7 днів (з " + first.split("-").reverse().slice(0, 2).join(".") + "). Дані лічать цей пристрій і ніде більше не зберігаються.")];
-    if (summary.empty) nodes.push(make("p", "small-note", "Поки що порожньо: облік почався на цьому пристрої після оновлення, старих даних тут немає."));
-    summary.currencies.forEach((entry) => {
+    const nodes = [hero(make, "Останні 7 днів", shortDate(first) + " — " + shortDate(summary.days[0]), "Облік ведеться лише на цьому пристрої.")];
+    if (summary.empty) nodes.push(make("p", "info-empty", "Поки що порожньо: облік почався на цьому пристрої після оновлення, старих даних тут немає."));
+    summary.currencies.filter((entry) => entry.rows.length).forEach((entry) => {
+      const { currency } = entry;
       const card = make("section", "info-row info-stat");
-      card.dataset.currency = entry.currency;
+      card.dataset.currency = currency;
       const head = make("div", "info-limit-head");
-      head.append(make("strong", "", NAME[entry.currency]));
-      const net = make("span", "info-chip" + (entry.net > 0 ? " is-plus" : entry.net < 0 ? " is-minus" : ""), (entry.net > 0 ? "+" : entry.net < 0 ? "−" : "") + number(entry.currency, Math.abs(entry.net)) + " " + LABEL[entry.currency]);
-      head.append(net);
+      const sign = entry.net > 0 ? "+" : entry.net < 0 ? "−" : "";
+      head.append(heading(make, currency, NAME[currency], "За тиждень"),
+        make("span", "info-chip" + (entry.net > 0 ? " is-plus" : entry.net < 0 ? " is-minus" : ""), sign + money(currency, Math.abs(entry.net))));
       const totals = make("div", "info-totals");
-      const incoming = make("div"), outgoing = make("div");
-      incoming.append(make("small", "", "Надійшло"), make("strong", "transfer-in", number(entry.currency, entry.in) + " " + LABEL[entry.currency]));
-      outgoing.append(make("small", "", "Витрачено"), make("strong", "transfer-out", number(entry.currency, entry.out) + " " + LABEL[entry.currency]));
+      const incoming = make("div", "is-in"), outgoing = make("div", "is-out");
+      incoming.append(make("small", "", "Надійшло"), make("strong", "", money(currency, entry.in)));
+      outgoing.append(make("small", "", "Витрачено"), make("strong", "", money(currency, entry.out)));
       totals.append(incoming, outgoing);
-      card.append(head, totals);
-      if (entry.rows.length) {
-        const list = make("ul", "info-rows");
-        entry.rows.forEach((row) => {
-          const item = make("li");
-          item.append(make("span", "", row.text), make("strong", row.side === "in" ? "transfer-in" : "transfer-out", (row.side === "in" ? "+" : "−") + number(entry.currency, row.amount)));
-          list.append(item);
-        });
-        card.append(list);
-      }
+      const list = make("ul", "info-rows");
+      entry.rows.forEach((row) => {
+        const item = make("li", row.side === "in" ? "is-in" : "is-out");
+        item.append(make("span", "", row.text), make("strong", "", (row.side === "in" ? "+" : "−") + number(currency, row.amount)));
+        list.append(item);
+      });
+      card.append(head, totals, dayChart(make, entry), list);
       nodes.push(card);
     });
+    // Currencies without a single record share one line instead of a card of zeros each.
+    const idle = summary.currencies.filter((entry) => !entry.rows.length).map((entry) => NAME[entry.currency]);
+    if (idle.length && !summary.empty) nodes.push(make("p", "info-empty", "Без руху за тиждень: " + idle.join(", ") + "."));
     container.replaceChildren(...nodes);
   }
 

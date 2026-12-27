@@ -11,7 +11,7 @@ function makeStorage() {
   return { data, getItem: (key) => (data.has(key) ? data.get(key) : null), setItem: (key, value) => data.set(key, String(value)) };
 }
 function makeNode(tag = 'div') {
-  return { tag, className: '', textContent: '', dataset: {}, style: {}, children: [], append(...nodes) { this.children.push(...nodes); }, replaceChildren(...nodes) { this.children = nodes; }, setAttribute() {} };
+  return { tag, className: '', textContent: '', dataset: {}, style: {}, children: [], append(...nodes) { this.children.push(...nodes); }, replaceChildren(...nodes) { this.children = nodes; }, setAttribute() {}, addEventListener() {} };
 }
 const doc = { createElement: makeNode };
 function texts(node, out = []) { if (node.textContent) out.push(node.textContent); (node.children || []).forEach((child) => texts(child, out)); return out; }
@@ -36,6 +36,20 @@ test('records add up per day and currency and the totals split into incoming and
   assert.deepEqual(uah.rows.map((row) => [row.kind, row.amount]), [['proceeds', 120.25], ['shop', 20]]);
   assert.equal(uah.net, 100.25);
   assert.equal(summary.empty, false);
+});
+
+test('the summary has seven days, oldest first, with the incoming and outgoing sums of each', () => {
+  let now = NOON - DAY;
+  const stats = Info.createStats({ storage: makeStorage(), now: () => now });
+  stats.start('u1');
+  stats.add('mined', 'cryp', 2);
+  now = NOON;
+  stats.add('mined', 'cryp', 3);
+  stats.add('sold', 'cryp', 1);
+  const daily = stats.summary(NOON).currencies.find((entry) => entry.currency === 'cryp').daily;
+  assert.equal(daily.length, 7);
+  assert.deepEqual(daily.slice(5).map((day) => [day.day, day.in, day.out]), [['2026-12-27', 2, 0], ['2026-12-28', 3, 1]]);
+  assert.deepEqual([daily[0].in, daily[0].out], [0, 0]);
 });
 
 test('empty, zero, negative and unknown records are ignored', () => {
@@ -126,7 +140,7 @@ test('the limits screen shows only the open cards, the remaining amount and the 
   assert.deepEqual(cards.map((node) => node.dataset.currency), ['uah', 'cryp', 'blue'], 'Bitc has no open card');
   const all = texts(body).join(' | ');
   assert.match(all, /Усе понад ліміт — з комісією 5 %/);
-  assert.match(all, /Ліміт вичерпано/);
+  assert.match(all, /Вичерпано/);
   assert.match(all, /Більше за ліміт переказати не можна/);
   assert.match(all, /через 1 год 00 хв/);
   const full = cards[1].children.find((node) => node.className === 'info-bar').children[0];
@@ -155,6 +169,9 @@ test('the page has both screens and four buttons, and loads bank-info.js before 
   const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
   ['limitsScreen', 'statsScreen', 'limitsSwipeButton', 'statsSwipeButton', 'limitsOpenButton', 'statsOpenButton', 'limitsClose', 'statsClose', 'limitsBody', 'statsBody', 'limitsStatus'].forEach((id) => {
     assert.equal(html.split('id="' + id + '"').length, 2, id + ' must exist exactly once');
+  });
+  ['SwipeButton', 'OpenButton'].forEach((kind) => {
+    assert.ok(html.indexOf('limits' + kind) < html.indexOf('electricity' + kind), 'limits stand before electricity');
   });
   assert.ok(html.indexOf('bank-info.js') > 0 && html.indexOf('bank-info.js') < html.indexOf('game.js'));
 });
