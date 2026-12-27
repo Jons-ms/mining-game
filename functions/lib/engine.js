@@ -56,16 +56,16 @@ const MIN_PAYMENT = 0.01; // UAH
 const DEBT_EXCHANGE_FEE_RATE = 0.2;
 
 const GPU_TYPES = [
-  { id: "starter", name: "Starter GPU", icon: "▰", price: 250, rate: 0.02, currency: "cryp", kw: 0 },
-  { id: "rtx3060", name: "RTX 3060", icon: "▰", price: 600, rate: 0.06, currency: "cryp", kw: 0 },
-  { id: "rtx4090", name: "RTX 4090", icon: "▰", price: 1200, rate: 0.15, currency: "cryp", kw: 0 },
+  { id: "starter", name: "GTX 1650", icon: "▰", price: 250, rate: 0.02, currency: "cryp", kw: 0 },
+  { id: "rtx3060", name: "RTX 3050", icon: "▰", price: 600, rate: 0.06, currency: "cryp", kw: 0 },
+  { id: "rtx4090", name: "RTX 3060", icon: "▰", price: 1200, rate: 0.15, currency: "cryp", kw: 0 },
   { id: "blue-rtx4060", name: "RTX 4060", icon: "▰", price: 2400, rate: 0.015, currency: "blue", kw: 10 },
   { id: "blue-rtx3070", name: "RTX 3070", icon: "▰", price: 10000, rate: 0.06, currency: "blue", kw: 36 },
   { id: "blue-rtx4070", name: "RTX 4070", icon: "▰", price: 15000, rate: 0.08, currency: "blue", kw: 44 },
   // Bitc: rate per second like the others (4, 5 and 6 Bitc per hour).
-  { id: "bitc-1", name: "Bitc I", icon: "▰", price: 40000, rate: 4 / 3600, currency: "bitc", kw: 60 },
-  { id: "bitc-2", name: "Bitc II", icon: "▰", price: 70000, rate: 5 / 3600, currency: "bitc", kw: 75 },
-  { id: "bitc-3", name: "Bitc III", icon: "▰", price: 110000, rate: 6 / 3600, currency: "bitc", kw: 90 }
+  { id: "bitc-1", name: "RTX 5080", icon: "▰", price: 40000, rate: 4 / 3600, currency: "bitc", kw: 60 },
+  { id: "bitc-2", name: "RTX 4090", icon: "▰", price: 70000, rate: 5 / 3600, currency: "bitc", kw: 75 },
+  { id: "bitc-3", name: "RTX 5090", icon: "▰", price: 110000, rate: 6 / 3600, currency: "bitc", kw: 90 }
 ];
 const CURRENCY_IDS = ["cryp", "blue", "bitc"];
 
@@ -169,7 +169,8 @@ function normalizeGpu(gpu) {
   return {
     ...(gpu.inventoryId ? { inventoryId: String(gpu.inventoryId) } : {}),
     id: String(gpu.id),
-    name: String(gpu.name || known?.name || gpu.id),
+    // The catalog name wins, so cards saved under an older name show the current one.
+    name: String(known?.name || gpu.name || gpu.id),
     icon: String(gpu.icon || known?.icon || "▰"),
     rate: finiteNonNegative(gpu.rate ?? known?.rate),
     currency: known?.currency || (CURRENCY_IDS.includes(gpu.currency) ? gpu.currency : "cryp"),

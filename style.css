@@ -38,22 +38,48 @@ input:focus { border-color: var(--accent); }
 .primary-button { color: #081a15; background: var(--accent); border: 0; border-radius: 10px; padding: 11px 15px; font-weight: 800; transition: transform .15s, filter .15s; }
 .primary-button:hover { filter: brightness(1.08); transform: translateY(-1px); }
 .primary-button:disabled { cursor: not-allowed; opacity: .45; transform: none; }
-.farm-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
-.slot { min-height: 122px; border: 1px dashed #39445c; background: rgba(11,15,25,.6); border-radius: 13px; color: var(--muted); display: flex; align-items: center; justify-content: center; padding: 10px; text-align: center; transition: border-color .15s, background .15s; }
-.slot:hover { border-color: var(--accent); background: rgba(128,240,189,.06); }
-.slot .plus { font-size: 34px; color: var(--accent); line-height: 1; }
-.slot.occupied {
-  border-style: solid;
-  border-color: #2e7657;
-  background:
-    linear-gradient(rgba(57, 229, 152, .035) 1px, transparent 1px) 0 0 / 9px 9px,
-    linear-gradient(90deg, rgba(57, 229, 152, .035) 1px, transparent 1px) 0 0 / 9px 9px,
-    radial-gradient(ellipse at 50% 0%, rgba(57, 229, 152, .17), transparent 72%),
-    linear-gradient(160deg, #153b31, #101f20);
-  color: var(--text);
-  box-shadow: inset 0 0 18px rgba(39, 223, 139, .09);
+.farm-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.slot {
+  position: relative; overflow: hidden; min-height: 134px;
+  border: 1px dashed #333e56; border-radius: 14px; color: var(--muted);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px;
+  padding: 12px 10px 10px; text-align: center;
+  background: repeating-linear-gradient(45deg, rgba(255,255,255,.012) 0 6px, transparent 6px 12px), #0e1220;
+  transition: border-color .15s, background-color .15s, transform .15s, box-shadow .15s;
 }
-.farm-gpu-icon { display: block; width: 100%; max-width: 132px; height: 58px; shape-rendering: crispEdges; filter: drop-shadow(0 0 7px rgba(57, 229, 152, .28)); }
+.slot:hover { border-color: var(--accent); background-color: rgba(128,240,189,.05); }
+.slot .plus { font-size: 30px; color: #4a5570; line-height: 1; transition: color .15s; }
+.slot:hover .plus { color: var(--accent); }
+.slot.occupied {
+  --tint: 57, 229, 152;
+  border-style: solid;
+  border-color: rgba(var(--tint), .32);
+  background:
+    radial-gradient(120% 90% at 50% 0%, rgba(var(--tint), .16), transparent 62%),
+    linear-gradient(180deg, #151b29, #0e1220);
+  color: var(--text);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .05);
+}
+.slot.occupied::before {
+  content: ""; position: absolute; inset: 0 0 auto 0; height: 2px;
+  background: linear-gradient(90deg, transparent, rgba(var(--tint), .9), transparent);
+}
+.slot.occupied:hover {
+  transform: translateY(-2px);
+  border-color: rgba(var(--tint), .6);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, .45), inset 0 1px 0 rgba(255, 255, 255, .07);
+}
+.slot-name { font-size: 11px; font-weight: 700; color: #c3cde0; line-height: 1.2; }
+.slot-rate { font-size: 10px; font-weight: 700; color: rgba(var(--tint), .95); }
+.farm-gpu-icon {
+  display: block; width: 100%; max-width: 124px; height: auto;
+  filter: drop-shadow(0 4px 10px rgba(0, 0, 0, .55)) drop-shadow(0 0 8px rgba(var(--tint), .22));
+}
+.gpu-fan { transform-origin: 0 0; animation: gpu-fan-spin 2.4s linear infinite; }
+@keyframes gpu-fan-spin { to { transform: rotate(360deg); } }
+.gpu-bar, .gpu-led { animation: gpu-glow 2.6s ease-in-out infinite; }
+@keyframes gpu-glow { 0%, 100% { opacity: .55; } 50% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .gpu-fan, .gpu-bar, .gpu-led { animation: none; } }
 .farm-slot-selected { outline: 2px solid var(--accent); outline-offset: 2px; }
 .lower-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 .status-pill { color: var(--muted); background: var(--panel-soft); padding: 6px 9px; border-radius: 99px; font-size: 10px; white-space: nowrap; }
@@ -72,7 +98,7 @@ input:focus { border-color: var(--accent); }
   border-radius: 12px;
   box-shadow: inset 0 0 22px rgba(39, 223, 139, .055);
 }
-.shop-item .gpu-icon { display: block; width: 48px; height: 42px; flex: 0 0 auto; padding: 2px; border: 1px solid rgba(90, 236, 162, .36); border-radius: 9px; background: radial-gradient(ellipse at 50% 35%, rgba(57, 229, 152, .24), rgba(12, 42, 31, .96)); shape-rendering: crispEdges; }
+.shop-item .gpu-icon { display: block; width: 58px; height: 38px; flex: 0 0 auto; padding: 3px; border: 1px solid rgba(90, 236, 162, .36); border-radius: 9px; background: radial-gradient(ellipse at 50% 35%, rgba(57, 229, 152, .2), rgba(12, 42, 31, .96)); }
 .shop-info { min-width: 0; flex: 1; }
 .shop-info strong { display: block; font-size: 13px; }
 .shop-info span { display: block; color: var(--muted); font-size: 11px; margin-top: 5px; }
@@ -89,8 +115,10 @@ footer { color: #69758b; font-size: 10px; margin-top: 22px; justify-content: fle
 @media (max-width: 760px) {
   .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .lower-grid { grid-template-columns: 1fr; }
-  .farm-grid { gap: 7px; }
-  .slot { min-height: 100px; padding: 6px; }
+  .farm-grid { gap: 8px; }
+  .slot { min-height: 112px; padding: 8px 6px 6px; gap: 3px; }
+  .slot-name { font-size: 10px; }
+  .slot-rate { font-size: 9px; }
   .panel { padding: 15px; }
 }
 @media (max-width: 430px) {
@@ -329,7 +357,7 @@ footer { color: #69758b; font-size: 10px; margin-top: 22px; justify-content: fle
 .blue-shop-heading { color: #8fe0ff; }
 .blue-shop-group .shop-item { border-color: #246b91; background: linear-gradient(145deg, rgba(14, 48, 73, .78), rgba(13, 25, 38, .96)); }
 .blue-shop-group .shop-item .gpu-icon { border-color: rgba(89, 196, 244, .48); background: radial-gradient(ellipse at 50% 35%, rgba(65, 177, 226, .28), rgba(9, 35, 55, .96)); }
-.slot.occupied.blue-gpu-slot { border-color: #368bb5; background: radial-gradient(ellipse at 50% 0%, rgba(75, 190, 242, .2), transparent 72%), linear-gradient(160deg, #12374e, #101e2b); box-shadow: inset 0 0 18px rgba(66, 178, 231, .12); }
+.slot.occupied.blue-gpu-slot { --tint: 88, 196, 255; }
 .trade-panel { margin-top: 16px; }
 .blue-rate-card { border-color: #267eaa; background: linear-gradient(135deg, rgba(18, 60, 86, .72), rgba(15, 22, 32, .88)); }
 .blue-balance-card strong { color: #8fe0ff; }
@@ -817,7 +845,7 @@ body.electricity-open { overflow: hidden; }
 .bitc-shop-heading { color: #ffc56b; }
 .bitc-shop-group .shop-item, .shop-item.bitc-field-item { border-color: #8a5418; background: linear-gradient(145deg, rgba(70, 42, 14, .78), rgba(24, 18, 12, .96)); }
 .bitc-shop-group .shop-item .gpu-icon { border-color: rgba(240, 160, 60, .48); background: radial-gradient(ellipse at 50% 35%, rgba(226, 140, 40, .28), rgba(40, 24, 10, .96)); }
-.slot.occupied.bitc-gpu-slot { border-color: #c27a25; background: radial-gradient(ellipse at 50% 0%, rgba(242, 160, 60, .2), transparent 72%), linear-gradient(160deg, #3a2611, #1c140c); box-shadow: inset 0 0 18px rgba(231, 150, 50, .14); }
+.slot.occupied.bitc-gpu-slot { --tint: 255, 176, 80; }
 .bitc-rate-card { border-color: #b8701f; background: linear-gradient(135deg, rgba(86, 52, 18, .72), rgba(20, 16, 12, .88)); }
 .bitc-balance-card strong { color: #ffc56b; }
 .bitc-market-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 6px; padding-top: 12px; border-top: 1px solid rgba(240, 160, 60, .25); }
