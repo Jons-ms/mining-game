@@ -605,13 +605,25 @@
     toastTimeout = setTimeout(() => els.toast.classList.remove("show"), 2600);
   }
 
+  // Mining is paid in portions: CRYP cards every 5 s, Blue every 10 s, Bitc every 15 s (each portion = rate x interval).
+  const PAYOUT_SECONDS = { cryp: 5, blue: 10, bitc: 15 };
+  const payoutWait = { cryp: 0, blue: 0, bitc: 0 };
+
+  function payoutDue(currency, seconds) {
+    payoutWait[currency] += seconds;
+    const step = PAYOUT_SECONDS[currency];
+    const portions = Math.floor(payoutWait[currency] / step);
+    payoutWait[currency] -= portions * step;
+    return portions * step;
+  }
+
   function addMining(seconds) {
     if (seconds <= 0 || document.hidden) return;
-    state.cryp += totalRate("cryp") * seconds;
+    state.cryp += totalRate("cryp") * payoutDue("cryp", seconds);
     const view = electricityView();
     if (view && view.stopped) return;
-    state.blue += totalRate("blue") * seconds;
-    state.bitc += totalRate("bitc") * seconds;
+    state.blue += totalRate("blue") * payoutDue("blue", seconds);
+    state.bitc += totalRate("bitc") * payoutDue("bitc", seconds);
   }
 
   // Shared rates live on the server. market/rates ({ cryp, blue }: both rates in one document) and the chart history are
@@ -799,7 +811,6 @@
     set("walletTotal", money(state.cash + cryptoWorth));
     set("walletCash", money(state.cash));
     set("walletCrypto", money(cryptoWorth));
-    set("walletCards", allGPUs().length + " / " + availableSlots + " карт");
     set("walletCrypMeta", (marketReady ? money(marketState.price) : "—") + " · +" + number(totalRate()) + "/с");
     set("walletCrypAmount", number(state.cryp));
     set("walletCrypValue", marketReady ? "≈ " + money(crypWorth) : "—");
@@ -1023,7 +1034,7 @@
       shopNode("span", "shop-tile-rate", gpuType.currency === "bitc"
         ? shopRate(gpuType.rate * 3600) + " Bitc/год"
         : shopRate(gpuType.rate) + " " + currencyLabel(gpuType.currency) + "/с"));
-    if (electricity && gpuType.kw > 0) item.append(shopNode("span", "shop-tile-power", "⚡ " + wholeMoney(gpuType.kw * electricity.PRICE) + "/год"));
+    if (electricity && gpuType.kw > 0) item.append(shopNode("span", "shop-tile-power", "⚡ " + gpuType.kw + " кВт/год"));
     const locked = (gpuType.currency === "blue" && !state.hasExtraField) || (gpuType.currency === "bitc" && !bitcUnlocked());
     if (locked) item.className += " locked";
     const buy = shopButton("shop-buy", wholeMoney(gpuType.price), () => purchaseGPU(gpuType));
@@ -1115,8 +1126,8 @@
     const typing = document.activeElement && document.activeElement.dataset && document.activeElement.dataset.kg;
     els.shop.replaceChildren();
     $("shopCash").textContent = wholeMoney(state.cash);
-    const hasLabTab = Boolean(labOpen && labNumbers);
-    if (!hasLabTab) shopTab = "farm"; // nothing about the laboratory for those who do not see it
+    const hasLabTab = Boolean(labNumbers); // every player sees the goods of the laboratory; buying waits for the laboratory itself
+    if (!hasLabTab) shopTab = "farm";
     else els.shop.append(shopTabs());
     if (shopTab === "lab") els.shop.append(labShop());
     else els.shop.append(...farmShelves());
@@ -1499,7 +1510,8 @@
     wrap.id = "labShop";
     if (!state.hasLab) {
       const closed = shopNode("div", "lab-shop-closed");
-      closed.append(shopNode("span", "", "Спершу відкрий лабораторію: тут сировина й чипи для її станків."), shopButton("shop-buy", "До лабораторії", openLab));
+      closed.append(shopNode("span", "", "Спершу відкрий лабораторію: тут сировина й чипи для її станків."));
+      if (labOpen) closed.append(shopButton("shop-buy", "До лабораторії", openLab)); // the server lets this account in
       wrap.append(closed);
     }
     const { PRICES, CHIPS, RAW_NAMES, CHIP_NAMES } = labNumbers;

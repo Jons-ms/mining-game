@@ -837,6 +837,7 @@ body.electricity-open { overflow: hidden; }
 .bitc-stat-card strong { color: #ffc56b; }
 .slot.occupied.bitc-gpu-slot { --tint: 255, 176, 80; }
 /* Поле Bitc: квадратні комірки. */
+.third-field-grid { min-height: 0; align-content: start; }
 .third-field-grid .slot { aspect-ratio: 1 / 1; min-height: 0; }
 .third-field-grid .farm-gpu-icon { max-width: 108px; }
 .bitc-rate-card { border-color: #b8701f; background: linear-gradient(135deg, rgba(86, 52, 18, .72), rgba(20, 16, 12, .88)); }
@@ -916,9 +917,6 @@ body.electricity-open { overflow: hidden; }
 .wallet-split span { color: #a9b4cf; font-size: 12px; }
 .wallet-split strong { font-size: 17px; overflow-wrap: anywhere; }
 .wallet-coins { display: grid; gap: 8px; }
-.wallet-heading { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 4px; }
-.wallet-heading h2 { font-size: 16px; }
-.wallet-heading span { color: var(--muted); font-size: 12px; }
 .wallet-row { display: flex; align-items: center; gap: 12px; padding: 12px; border: 1px solid var(--border); border-radius: 16px; background: var(--panel); }
 .wallet-row[hidden] { display: none; }
 .wallet-icon { flex: none; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: 14px; background: #2a3150; color: #c7cdff; }
@@ -1026,7 +1024,9 @@ body:has(.app[data-nav="tabs"]:not([hidden])) .toast { bottom: calc(96px + env(s
 
 /* Комп'ютер: капітал окремою карткою, а «Гроші» й «У криптовалюті» — двома окремими блоками в порожньому місці під нею. */
 @media (min-width: 761px) {
-  .wallet-left { padding: 0; border: 0; background: none; gap: 16px; }
+  .wallet { align-items: stretch; }
+  .wallet-left { padding: 0; border: 0; background: none; gap: 16px; grid-template-rows: 1fr 1fr; }
+  .wallet-split > div { align-content: center; }
   .wallet-hero { padding: 18px; border: 1px solid #26304a; border-radius: 20px; background: linear-gradient(160deg, #1a2440, #121828); }
   .wallet-split { gap: 16px; }
   .wallet-split > div { padding: 18px; border-radius: 20px; border-color: #26304a; background: linear-gradient(160deg, rgba(34, 46, 82, .7), rgba(22, 29, 50, .7)); }
