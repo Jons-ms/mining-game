@@ -28,7 +28,7 @@
 
 ## Хто бачить лабораторію
 
-Документ `labConfig/access`: `{ open, testers: [uid], hidden: [uid] }`. Його створює власник у консолі Firebase; UID у коді не записуємо, бо
+Документ `labConfig/access`: `{ open, testers: [uid], hidden: [uid] }`. Його створює власник у консолі Firebase, а поле `open` перемикають кроки `lab-open` і `lab-close` (docs/DEPLOY.md); UID у коді не записуємо, бо
 репозиторій публічний. Без документа лабораторії не бачить ніхто.
 
 - `open: true` — бачать усі; інакше лише `testers`.
