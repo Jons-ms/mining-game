@@ -119,7 +119,7 @@
       dirty = true;
     }
 
-    const names = { cryp: "CRYP", blue: "Blue", bitc: "Bitc" };
+    const names = new Proxy({ cryp: "CRYP", blue: "Blue", bitc: "Bitc" }, { get: (list, id) => list[id] || (host.chipName && host.chipName(id)) || "Монета" });
     // The cards that can be painted come first. { id, chip, rating, look, server: 0-2 or null, repair }
     const cards = () => { const all = host.cards(); return all.length ? all : [{ id: "sample", chip: "cryp", rating: null, server: null }]; };
     // In the showcase the menu shows what stands there; the machines keep the thing the player works on.
