@@ -73,7 +73,7 @@
   <script src="bank-deposit.js?v=20261226-1" defer></script>
   <script src="bank-request.js?v=20261215-1" defer></script>
   <script src="login-lights.js?v=20261226-1" defer></script>
-  <script src="game.js?v=20261227-5" defer></script>
+  <script src="game.js?v=20261227-6" defer></script>
 </head>
 <body>
 
@@ -548,6 +548,10 @@
           </div>
         </div>
         <article class="profile-stat"><span>Відеокарт в інвентарі</span><strong id="infoInventory">0</strong></article>
+        <div class="lab-settings" id="farmSettings">
+          <h3>Ферма</h3>
+          <label class="setting-row"><span><strong>Без підписів під картами</strong><small>Слоти ферми показують лише відеокарту: назва карти й швидкість видобутку сховані</small></span><input type="checkbox" role="switch" id="farmLabelsSwitch"></label>
+        </div>
         <div class="lab-settings" id="labSettings" hidden>
           <h3>Лабораторія</h3>
           <label class="setting-row"><span><strong>Анімація входу</strong><small>Нічна будівля й політ у ліфт щоразу, коли заходиш у лабораторію</small></span><input type="checkbox" role="switch" id="labIntroSwitch"></label>
