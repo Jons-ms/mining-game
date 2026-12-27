@@ -22,29 +22,29 @@
   const MAX_PRICE = 7;
 
   const GPU_TYPES = [
-    { id: "starter", name: "Starter GPU", icon: "▰", price: 250, rate: 0.02, currency: "cryp", kw: 0 },
-    { id: "rtx3060", name: "RTX 3060", icon: "▰", price: 600, rate: 0.06, currency: "cryp", kw: 0 },
-    { id: "rtx4090", name: "RTX 4090", icon: "▰", price: 1200, rate: 0.15, currency: "cryp", kw: 0 },
+    { id: "starter", name: "GTX 1650", icon: "▰", price: 250, rate: 0.02, currency: "cryp", kw: 0 },
+    { id: "rtx3060", name: "RTX 3050", icon: "▰", price: 600, rate: 0.06, currency: "cryp", kw: 0 },
+    { id: "rtx4090", name: "RTX 3060", icon: "▰", price: 1200, rate: 0.15, currency: "cryp", kw: 0 },
     { id: "blue-rtx4060", name: "RTX 4060", icon: "▰", price: 2400, rate: 0.015, currency: "blue", kw: 10 },
     { id: "blue-rtx3070", name: "RTX 3070", icon: "▰", price: 10000, rate: 0.06, currency: "blue", kw: 36 },
     { id: "blue-rtx4070", name: "RTX 4070", icon: "▰", price: 15000, rate: 0.08, currency: "blue", kw: 44 },
-    { id: "bitc-1", name: "Bitc I", icon: "▰", price: 40000, rate: 4 / 3600, currency: "bitc", kw: 60 },
-    { id: "bitc-2", name: "Bitc II", icon: "▰", price: 70000, rate: 5 / 3600, currency: "bitc", kw: 75 },
-    { id: "bitc-3", name: "Bitc III", icon: "▰", price: 110000, rate: 6 / 3600, currency: "bitc", kw: 90 }
+    { id: "bitc-1", name: "RTX 5080", icon: "▰", price: 40000, rate: 4 / 3600, currency: "bitc", kw: 60 },
+    { id: "bitc-2", name: "RTX 4090", icon: "▰", price: 70000, rate: 5 / 3600, currency: "bitc", kw: 75 },
+    { id: "bitc-3", name: "RTX 5090", icon: "▰", price: 110000, rate: 6 / 3600, currency: "bitc", kw: 90 }
   ];
 
   // Shared card illustrations for the farm, shop, and inventory: a shrouded board
   // with spinning fans, a glowing light bar, an I/O bracket and PCIe fingers.
   const GPU_ART = {
-    starter:        { label: "GPU I",    fans: 2, spin: 3.2, body: "#5d676e", bodyLight: "#7b858b", bodyDark: "#39434b", fin: "#48525a", ring: "#2b3238", hub: "#6c767c", blade: "#aab4b7", led: "#d9e2e2" },
-    rtx3060:        { label: "GPU II",   fans: 3, spin: 2.4, body: "#223146", bodyLight: "#30455f", bodyDark: "#131d2a", fin: "#1b2635", ring: "#0f1823", hub: "#2c405a", blade: "#6fa3cd", led: "#53baff" },
-    rtx4090:        { label: "GPU III",  fans: 3, spin: 1.7, body: "#3a3328", bodyLight: "#554a36", bodyDark: "#1d1a14", fin: "#2c2619", ring: "#191610", hub: "#473c28", blade: "#c79a4e", led: "#ffd36b" },
-    "blue-rtx4060": { label: "BLUE I",   fans: 2, spin: 3.0, body: "#174a69", bodyLight: "#21698f", bodyDark: "#0b2537", fin: "#123c56", ring: "#0a1f2e", hub: "#1d5c7f", blade: "#79cdee", led: "#9be5ff" },
-    "blue-rtx3070": { label: "BLUE II",  fans: 3, spin: 2.2, body: "#13506f", bodyLight: "#1d7298", bodyDark: "#092a3f", fin: "#0f4158", ring: "#082233", hub: "#186283", blade: "#7fd6f7", led: "#b0efff" },
-    "blue-rtx4070": { label: "BLUE III", fans: 3, spin: 1.6, body: "#1b5287", bodyLight: "#2a73b4", bodyDark: "#0c2748", fin: "#164268", ring: "#0a1f38", hub: "#22608f", blade: "#8ed4ff", led: "#c7f2ff" },
-    "bitc-1":       { label: "BITC I",   fans: 2, spin: 2.8, body: "#332b22", bodyLight: "#4b3c2c", bodyDark: "#17120d", fin: "#271f17", ring: "#15100b", hub: "#443425", blade: "#e8a654", led: "#ffc56b" },
-    "bitc-2":       { label: "BITC II",  fans: 3, spin: 2.0, body: "#36291f", bodyLight: "#503a28", bodyDark: "#180f0a", fin: "#291e15", ring: "#160e09", hub: "#4a3423", blade: "#f2b263", led: "#ffd27e" },
-    "bitc-3":       { label: "BITC III", fans: 3, spin: 1.4, body: "#3b2a1a", bodyLight: "#5a3f24", bodyDark: "#190f07", fin: "#2d1f12", ring: "#170e07", hub: "#513722", blade: "#ffbb63", led: "#ffe09a" }
+    starter:        { label: "GTX 1650",    fans: 2, spin: 3.2, body: "#5d676e", bodyLight: "#7b858b", bodyDark: "#39434b", fin: "#48525a", ring: "#2b3238", hub: "#6c767c", blade: "#aab4b7", led: "#d9e2e2" },
+    rtx3060:        { label: "RTX 3050",   fans: 3, spin: 2.4, body: "#223146", bodyLight: "#30455f", bodyDark: "#131d2a", fin: "#1b2635", ring: "#0f1823", hub: "#2c405a", blade: "#6fa3cd", led: "#53baff" },
+    rtx4090:        { label: "RTX 3060",  fans: 3, spin: 1.7, body: "#3a3328", bodyLight: "#554a36", bodyDark: "#1d1a14", fin: "#2c2619", ring: "#191610", hub: "#473c28", blade: "#c79a4e", led: "#ffd36b" },
+    "blue-rtx4060": { label: "RTX 4060",   fans: 2, spin: 3.0, body: "#174a69", bodyLight: "#21698f", bodyDark: "#0b2537", fin: "#123c56", ring: "#0a1f2e", hub: "#1d5c7f", blade: "#79cdee", led: "#9be5ff" },
+    "blue-rtx3070": { label: "RTX 3070",  fans: 3, spin: 2.2, body: "#13506f", bodyLight: "#1d7298", bodyDark: "#092a3f", fin: "#0f4158", ring: "#082233", hub: "#186283", blade: "#7fd6f7", led: "#b0efff" },
+    "blue-rtx4070": { label: "RTX 4070", fans: 3, spin: 1.6, body: "#1b5287", bodyLight: "#2a73b4", bodyDark: "#0c2748", fin: "#164268", ring: "#0a1f38", hub: "#22608f", blade: "#8ed4ff", led: "#c7f2ff" },
+    "bitc-1":       { label: "RTX 5080",   fans: 2, spin: 2.8, body: "#332b22", bodyLight: "#4b3c2c", bodyDark: "#17120d", fin: "#271f17", ring: "#15100b", hub: "#443425", blade: "#e8a654", led: "#ffc56b" },
+    "bitc-2":       { label: "RTX 4090",  fans: 3, spin: 2.0, body: "#36291f", bodyLight: "#503a28", bodyDark: "#180f0a", fin: "#291e15", ring: "#160e09", hub: "#4a3423", blade: "#f2b263", led: "#ffd27e" },
+    "bitc-3":       { label: "RTX 5090", fans: 3, spin: 1.4, body: "#3b2a1a", bodyLight: "#5a3f24", bodyDark: "#190f07", fin: "#2d1f12", ring: "#170e07", hub: "#513722", blade: "#ffbb63", led: "#ffe09a" }
   };
   const SVG_NS = "http://www.w3.org/2000/svg";
   let gpuIconSeed = 0;
@@ -318,6 +318,8 @@
       const knownType = GPU_TYPES.find((type) => type.id === gpu.id);
       return {
         ...gpu,
+        // The catalog name wins, so cards saved under an older name show the current one.
+        name: knownType?.name || gpu.name,
         currency: knownType?.currency || (["blue", "bitc"].includes(gpu.currency) ? gpu.currency : "cryp"),
         cost: costFor(gpu)
       };
