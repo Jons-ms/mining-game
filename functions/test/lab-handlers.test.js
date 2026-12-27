@@ -270,10 +270,22 @@ test("S counts the Bitc in the vaults; hidden accounts are in neither S, D nor t
   assert.deepEqual([hidden.rate(), hidden.stored().dRate], [0, 0]);
 });
 
-test("the Podium sees neither the laboratory nor its vault", async () => {
+test("the Podium counts the Vault and the price of the building, but never the Fund", async () => {
   const rich = setup({ labData: { vault: { uah: 1e6, cryp: 1e6, blue: 1e6, bitc: 1e3 }, fund: 1e6 }, player: { cash: 100 } });
   await rich.fns.hourlyPodium();
-  assert.equal(rich.db.read("podium/current").entries[0].totalCapital, 100);
+  // 100 UAH of the farm + 500 000 for the laboratory + the Vault at the rates of the snapshot (2, 10 and a fixed 1000). The Fund of
+  // a million is left out: it can never be taken out of the laboratory.
+  assert.equal(rich.db.read("podium/current").entries[0].totalCapital, 100 + 500000 + (1e6 + 1e6 * 2 + 1e6 * 10 + 1e3 * 1000));
+  const poor = setup({ hasLab: false, labData: {}, player: { cash: 100 } });
+  await poor.fns.hourlyPodium();
+  assert.equal(poor.db.read("podium/current").entries[0].totalCapital, 100, "without a laboratory nothing is added");
+});
+
+test("the Podium counts the video cards of the farm at half of their price, on the field and in the storage alike", async () => {
+  const card = { id: "rtx4090", name: "RTX 4090", icon: "\u25b0", rate: 0.15, currency: "cryp", cost: 1200 };
+  const { db, fns } = setup({ hasLab: false, farm: [card], player: { cash: 0, inventory: [{ ...card, inventoryId: "i9" }] } });
+  await fns.hourlyPodium();
+  assert.equal(db.read("podium/current").entries[0].totalCapital, 1200);
 });
 
 // ---- Deletion ----

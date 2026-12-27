@@ -289,6 +289,13 @@ footer { color: #69758b; font-size: 10px; margin-top: 22px; justify-content: fle
 .podium-table tbody tr:last-child td { border-bottom: 0; }
 .podium-table tbody tr:first-child td:first-child { color: var(--accent); font-weight: 800; }
 .podium-table .empty-podium { padding: 24px 14px; color: var(--muted); text-align: center; }
+.podium-formula { margin-top: 14px; border-top: 1px solid var(--border); padding-top: 12px; }
+.podium-formula summary { cursor: pointer; font-weight: 650; font-size: 14px; min-height: 44px; display: flex; align-items: center; justify-content: space-between; gap: 10px; list-style: none; }
+.podium-formula summary::-webkit-details-marker { display: none; }
+.podium-formula summary::after { content: ""; width: 8px; height: 8px; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); flex: none; transform: rotate(45deg); margin-top: -4px; }
+.podium-formula[open] summary::after { transform: rotate(-135deg); margin-top: 4px; }
+.podium-formula ul { margin: 2px 0 0; padding-left: 18px; }
+.podium-formula li { margin: 5px 0; }
 @media (max-width: 760px) {
   .page-nav { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
