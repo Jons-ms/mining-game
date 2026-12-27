@@ -1073,14 +1073,15 @@
     return item;
   }
 
-  function shopShelf(className, mark, title, line, owned) {
+  function shopShelf(className, currency, title, line, owned) {
     const shelf = shopNode("section", "shop-shelf " + className);
     const head = shopNode("div", "shop-shelf-head");
     const names = shopNode("div", "shop-shelf-names");
     names.append(shopNode("h3", "", title), shopNode("p", "", line));
-    if (mark) {
-      const coin = shopNode("span", "shop-coin", mark);
+    if (currency) {
+      const coin = shopNode("span", "shop-coin");
       coin.setAttribute("aria-hidden", "true");
+      coin.append(shopNode("span", "coin-sign coin-sign-" + currency));
       head.append(coin);
     }
     head.append(names);
@@ -1096,15 +1097,15 @@
       shelf.append(grid);
       return shelf;
     };
-    const shelves = [cards(shopShelf("shelf-cryp", "C", "CRYP", "Не споживають світла"), "cryp")];
+    const shelves = [cards(shopShelf("shelf-cryp", "cryp", "CRYP", "Не споживають світла"), "cryp")];
 
-    const blue = shopShelf("shelf-blue", "B", "Blue", state.hasExtraField ? "Споживають світло" : "Відкриються з полем Blue", state.hasExtraField ? "✓ Поле є" : "");
+    const blue = shopShelf("shelf-blue", "blue", "Blue", state.hasExtraField ? "Споживають світло" : "Відкриються з полем Blue", state.hasExtraField ? "✓ Поле є" : "");
     if (!state.hasExtraField) blue.append(shopField("Поле Blue", "16 клітинок, 8 одразу відкриті", FIELD_PRICE, true, purchaseExtraField));
     shelves.push(cards(blue, "blue"));
 
     if (bitcMarketReady || state.hasThirdField) {
       const ready = state.hasExtraField && state.extraUnlockedSlots.every(Boolean);
-      const bitc = shopShelf("shelf-bitc", "₿", "Bitc", state.hasThirdField ? "Лише для поля Bitc, споживають світло" : "Відкриються з полем Bitc", state.hasThirdField ? "✓ Поле є" : "");
+      const bitc = shopShelf("shelf-bitc", "bitc", "Bitc", state.hasThirdField ? "Лише для поля Bitc, споживають світло" : "Відкриються з полем Bitc", state.hasThirdField ? "✓ Поле є" : "");
       if (!state.hasThirdField) {
         bitc.append(shopField("Поле Bitc", ready ? "8 клітинок, кожна відкривається за " + wholeMoney(THIRD_CELL_PRICE) : "Спершу відкрий усі клітинки поля Blue",
           THIRD_FIELD_PRICE, ready, purchaseThirdField));

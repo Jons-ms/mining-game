@@ -191,7 +191,6 @@
     return hours > 0 ? hours + " год " + String(minutes % 60).padStart(2, "0") + " хв" : minutes + " хв";
   }
 
-  const SIGN = { uah: "₴", cryp: "C", blue: "B", bitc: "₿" };
   const WEEKDAYS = ["нд", "пн", "вт", "ср", "чт", "пт", "сб"];
   const weekday = (day) => WEEKDAYS[new Date(day + "T12:00:00Z").getUTCDay()];
   const shortDate = (day) => day.split("-").reverse().slice(0, 2).join(".");
@@ -200,7 +199,8 @@
   // The coin badge with the name of the currency and a line under it.
   function heading(make, currency, title, note) {
     const box = make("div", "info-coin-head");
-    const coin = make("span", "info-coin", SIGN[currency]);
+    const coin = make("span", "info-coin", currency === "uah" ? "₴" : undefined);
+    if (currency !== "uah") coin.append(make("span", "coin-sign coin-sign-" + currency));
     coin.setAttribute("aria-hidden", "true");
     const text = make("div");
     text.append(make("strong", "", title), make("small", "", note));
