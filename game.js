@@ -811,7 +811,6 @@
     set("walletTotal", money(state.cash + cryptoWorth));
     set("walletCash", money(state.cash));
     set("walletCrypto", money(cryptoWorth));
-    set("walletCards", allGPUs().length + " / " + availableSlots + " карт");
     set("walletCrypMeta", (marketReady ? money(marketState.price) : "—") + " · +" + number(totalRate()) + "/с");
     set("walletCrypAmount", number(state.cryp));
     set("walletCrypValue", marketReady ? "≈ " + money(crypWorth) : "—");

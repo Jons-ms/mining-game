@@ -95,7 +95,7 @@ test('wallet: the two small blocks sit apart on a computer; the menu can stand o
   assert.match(js, /return NAV_SIDES\.includes\(stored\) \? stored : "bottom";/);
   assert.match(js, /\$\("gameApp"\)\.setAttribute\("data-side", side\);/);
   const css = read('style.css');
-  assert.match(css, /@media \(min-width: 761px\) \{\s+\.wallet-left \{ padding: 0; border: 0; background: none;/);
+  assert.match(css, /@media \(min-width: 761px\) \{\s+\.wallet \{ align-items: stretch; \}\s+\.wallet-left \{ padding: 0; border: 0; background: none;/);
   assert.match(css, /\.app\[data-nav="tabs"\]\[data-side="left"\] \.page-nav \{ left:/);
   assert.match(css, /\.app\[data-nav="tabs"\]\[data-side="right"\] \.page-nav \{ right:/);
 });
