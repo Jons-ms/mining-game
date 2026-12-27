@@ -542,7 +542,8 @@ test('the game loads none of the laboratory but its banner; the files come on th
   const banner = page.indexOf('id="labBanner"');
   assert.ok(banner > page.indexOf('</nav>') && banner < page.indexOf('class="page-section"'), 'under the menu and outside the pages: every page shows it');
   const game = read('game.js');
-  assert.match(game, /if \(labOpen && labNumbers\) els\.shop\.appendChild\(labShopGroup\(\)\)/);
+  assert.match(game, /if \(shopTab === "lab" && hasLabTab\) els\.shop\.appendChild\(labShopGroup\(\)\)/);
+  assert.match(game, /const hasLabTab = Boolean\(labOpen && labNumbers\)/);
   assert.match(game, /banner\.hidden = !labOpen/);
   assert.match(game, /setLabOpen\(Boolean\(init\.data && init\.data\.labOpen\)\)/);
   // The big pictures belong to the files that load later.
@@ -602,4 +603,13 @@ test('the wall behind the lift is a strip of the picture, not the whole building
 test('animations stop for a player who asked for less motion; no unsafe HTML', () => {
   assert.match(read('lab.css'), /prefers-reduced-motion: reduce[\s\S]*animation: none !important; transition: none !important/);
   for (const text of [read('lab.js'), read('lab-night.js'), read('lab.css')]) assert.doesNotMatch(text, /https?:\/\//);
+});
+
+test('the shop has two tabs, the farm and the laboratory; the laboratory tab exists only for those who see the lab', () => {
+  const game = read('game.js');
+  assert.match(game, /\[\["farm", "Ферма"[^\]]*\], \["lab", "Лабораторія"[^\]]*\]\]/);
+  assert.match(game, /if \(!hasLabTab\) shopTab = "farm"/);
+  assert.match(game, /toShop: \(\) => \{ shopTab = "lab"; showPage\("shop"\); \}/, 'the laboratory leads straight to its own tab');
+  assert.match(game, /fields\.append\(\.\.\.shopHeading\("fields-shop-heading", "Поля ферми"/);
+  assert.match(game, /"Сировина"[\s\S]*"Чипи"/);
 });

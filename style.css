@@ -897,7 +897,8 @@ body.electricity-open { overflow: hidden; }
 .lab-banner.locked .lab-banner-title { color: #B8AEE0; text-shadow: none; }
 .lab-banner.locked .lab-banner-line b { background: #2A2160; color: #D9D2F7; }
 
-.shop-list > .lab-shop-group { margin-top: 18px; scroll-margin-top: 12px; }
+.lab-shop-group { display: grid; gap: 18px; }
+.lab-shop-block { margin-top: 0; }
 .lab-shop-heading { color: #FF9CCB; }
 .lab-shop-group .shop-item { flex-wrap: wrap; border-color: #5b3a78; background: linear-gradient(145deg, rgba(48, 26, 74, .78), rgba(18, 14, 32, .96)); }
 .lab-shop-icon { display: grid; place-items: center; flex: 0 0 53px; height: 42px; border: 1px solid rgba(255, 79, 168, .4); border-radius: 9px; background: #0A0722; }
@@ -1085,3 +1086,18 @@ body:has(.app[data-nav="tabs"]:not([hidden])) .toast { bottom: calc(96px + env(s
   .app[data-nav="tabs"][data-side="left"] { padding-left: 124px; }
   .app[data-nav="tabs"][data-side="right"] { padding-right: 124px; }
 }
+
+/* Магазин: перемикач «Ферма / Лабораторія» і акуратні блоки товарів усередині. */
+.shop-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 5px; margin-bottom: 6px; border: 1px solid var(--border); border-radius: 14px; background: #0d1220; }
+.shop-tab { min-height: 42px; border: 1px solid transparent; border-radius: 10px; background: transparent; color: var(--muted); font-size: 14px; font-weight: 800; }
+.shop-tab:hover:not(.active) { color: var(--text); background: rgba(255, 255, 255, .04); }
+.shop-tab.active.shop-tab-farm { color: #081a15; background: var(--accent); }
+.shop-tab.active.shop-tab-lab { color: #1a0514; background: #ff9ccb; box-shadow: 0 0 14px rgba(255, 79, 168, .3); }
+.shop-tab:focus-visible { outline: 2px solid #fde68a; outline-offset: 2px; }
+.shop-field-group { display: grid; gap: 10px; margin-top: 18px; padding-top: 14px; border-top: 1px dashed rgba(255, 255, 255, .14); }
+.fields-shop-heading { color: var(--accent); }
+.shop-blurb { margin: -4px 0 2px; color: var(--muted); font-size: 12px; line-height: 1.4; }
+.shop-currency-heading::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; background: var(--accent); vertical-align: 1px; }
+.blue-shop-heading::before { background: #8fe0ff; }
+.bitc-shop-heading::before { background: #ffc56b; }
+.lab-shop-heading::before { background: #ff9ccb; }

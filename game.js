@@ -1082,11 +1082,42 @@
     return item;
   }
 
-  const SHOP_HEADINGS = { cryp: "Відеокарти для майнінгу CRYP", blue: "Відеокарти для майнінгу Blue", bitc: "Відеокарти для майнінгу Bitc" };
-  function renderShop() {
-    // The shop is drawn anew with every state from the server: a kilogram field that is being typed in keeps its focus.
-    const typing = document.activeElement && document.activeElement.dataset && document.activeElement.dataset.kg;
-    els.shop.replaceChildren();
+  const SHOP_HEADINGS = { cryp: "Відеокарти CRYP", blue: "Відеокарти Blue", bitc: "Відеокарти Bitc" };
+  // The shop has two tabs: the farm (cards and fields) and the laboratory (raw materials and chips). The tab the player chose stays until they leave.
+  let shopTab = "farm";
+
+  function shopTabs() {
+    const bar = document.createElement("div");
+    bar.className = "shop-tabs";
+    bar.setAttribute("role", "tablist");
+    bar.setAttribute("aria-label", "Розділи магазину");
+    [["farm", "Ферма", "🌱"], ["lab", "Лабораторія", "🧪"]].forEach(([id, name, mark]) => {
+      const tab = document.createElement("button");
+      tab.type = "button";
+      tab.className = "shop-tab shop-tab-" + id + (shopTab === id ? " active" : "");
+      tab.setAttribute("role", "tab");
+      tab.setAttribute("aria-selected", shopTab === id ? "true" : "false");
+      tab.textContent = mark + " " + name;
+      tab.addEventListener("click", () => { if (shopTab === id) return; shopTab = id; labShopAsk = null; renderShop(); });
+      bar.appendChild(tab);
+    });
+    return bar;
+  }
+
+  // A heading for a block of goods: the name, and under it a short line of what is sold here.
+  function shopHeading(className, title, blurb) {
+    const heading = document.createElement("h3");
+    heading.className = "shop-currency-heading " + className;
+    heading.textContent = title;
+    if (!blurb) return [heading];
+    const line = document.createElement("p");
+    line.className = "shop-blurb";
+    line.textContent = blurb;
+    return [heading, line];
+  }
+
+  function farmShopGroups() {
+    const groups = [];
     ["cryp", "blue"].concat(bitcMarketReady ? ["bitc"] : []).forEach((currency) => {
       const group = document.createElement("section");
       group.className = "shop-currency-group " + currency + "-shop-group";
@@ -1110,11 +1141,26 @@
         group.appendChild(note);
       }
       GPU_TYPES.filter((gpu) => gpu.currency === currency).forEach((gpu) => group.appendChild(shopCard(gpu)));
-      els.shop.appendChild(group);
+      groups.push(group);
     });
-    els.shop.appendChild(farmFieldShopCard());
-    if (bitcMarketReady || state.hasThirdField) els.shop.appendChild(thirdFieldShopCard());
-    if (labOpen && labNumbers) els.shop.appendChild(labShopGroup());
+    const fields = document.createElement("section");
+    fields.className = "shop-field-group";
+    fields.append(...shopHeading("fields-shop-heading", "Поля ферми", "Більше клітинок: більше карт"));
+    fields.appendChild(farmFieldShopCard());
+    if (bitcMarketReady || state.hasThirdField) fields.appendChild(thirdFieldShopCard());
+    groups.push(fields);
+    return groups;
+  }
+
+  function renderShop() {
+    // The shop is drawn anew with every state from the server: a kilogram field that is being typed in keeps its focus.
+    const typing = document.activeElement && document.activeElement.dataset && document.activeElement.dataset.kg;
+    els.shop.replaceChildren();
+    const hasLabTab = Boolean(labOpen && labNumbers);
+    if (!hasLabTab) shopTab = "farm";
+    if (hasLabTab) els.shop.appendChild(shopTabs());
+    if (shopTab === "lab" && hasLabTab) els.shop.appendChild(labShopGroup());
+    else farmShopGroups().forEach((group) => els.shop.appendChild(group));
     if (typing) {
       const field = els.shop.querySelector(`[data-kg="${typing}"]`);
       if (field) { field.focus({ preventScroll: true }); field.setSelectionRange(field.value.length, field.value.length); }
@@ -1368,7 +1414,7 @@
       if (uid !== currentUserUID) return;
       window.CrypLab.open({
         uid, player: () => state, accounts: () => bankAccounts, serverNow, request: labRequest, transfer: bankCall, isAdmin: () => isAdmin,
-        toShop: () => { showPage("shop"); if ($("labShop")) $("labShop").scrollIntoView(); },
+        toShop: () => { shopTab = "lab"; showPage("shop"); },
         toBank: () => document.querySelector('.nav-button[data-page="bank"]').click() // like a press on the menu: the history is asked for anew
       });
     } catch (error) {
@@ -1498,29 +1544,32 @@
   }
 
   function labShopGroup() {
-    const group = document.createElement("section");
-    group.className = "shop-currency-group lab-shop-group";
-    group.id = "labShop";
-    const heading = document.createElement("h3");
-    heading.className = "shop-currency-heading lab-shop-heading";
-    heading.textContent = "Лабораторія";
-    group.appendChild(heading);
+    const wrap = document.createElement("div");
+    wrap.className = "lab-shop-group";
+    wrap.id = "labShop";
     if (!state.hasLab) {
       const note = document.createElement("p");
       note.className = "small-note";
       note.textContent = "🔒 Спершу відкрий лабораторію";
-      group.appendChild(note);
+      wrap.appendChild(note);
     }
     const { PRICES, CHIPS, RAW_NAMES, CHIP_NAMES } = labNumbers;
-    ["pl", "al", "cu", "si"].forEach((id) => group.appendChild(labShopCard(id, id, RAW_NAMES[id], wholeMoney(PRICES.raw[id]) + " за 1 кг", PRICES.raw[id],
+    const raw = document.createElement("section");
+    raw.className = "shop-currency-group lab-shop-block";
+    raw.append(...shopHeading("lab-shop-heading", "Сировина", "Продається по кілограму, лягає на склад лабораторії"));
+    ["pl", "al", "cu", "si"].forEach((id) => raw.appendChild(labShopCard(id, id, RAW_NAMES[id], wholeMoney(PRICES.raw[id]) + " за 1 кг", PRICES.raw[id],
       (kg) => buyForLab("buyRaw", { item: id, kg }, RAW_NAMES[id] + ", " + kg + " кг: уже на складі лабораторії.", () => { labKilograms[id] = 1; }))));
+    const chips = document.createElement("section");
+    chips.className = "shop-currency-group lab-shop-block";
+    chips.append(...shopHeading("lab-shop-heading", "Чипи", "Серце відеокарти: від чипа залежить, яку монету вона майнить"));
     labNumbers.CHIP_IDS.forEach((id) => {
       const { min, max, per } = CHIPS[id];
       const speed = (value) => value.toLocaleString("uk-UA", { maximumFractionDigits: 3 });
-      group.appendChild(labShopCard(id, "ch_" + id, "Чип " + CHIP_NAMES[id], "Карта з ним майнить від " + speed(min) + " до " + speed(max) + " " + CHIP_NAMES[id] + (per === "h" ? "/год" : "/с"),
+      chips.appendChild(labShopCard(id, "ch_" + id, "Чип " + CHIP_NAMES[id], "Карта з ним майнить від " + speed(min) + " до " + speed(max) + " " + CHIP_NAMES[id] + (per === "h" ? "/год" : "/с"),
         PRICES.chips[id], () => buyForLab("buyChip", { chip: id }, "Чип " + CHIP_NAMES[id] + " уже на складі лабораторії.")));
     });
-    return group;
+    wrap.append(raw, chips);
+    return wrap;
   }
 
   function renderInventory() {
