@@ -501,6 +501,7 @@ exports.bankTransfer = onCall(async (request) => {
     else if (data.action === "complete") result = await service.finish(String(data.id || ""), "done", uid);
     else if (data.action === "cancel") result = await service.finish(String(data.id || ""), "cancelled", uid);
     else if (data.action === "history") result = await service.history(uid);
+    else if (data.action === "limits") result = await service.limits(uid);
     // The vault, the bank of the laboratory. Names of their own: a server that does not know them must refuse, not take the
     // money from the ordinary bank.
     else if (data.action === "labFind") result = await service.find(uid, data);

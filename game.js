@@ -147,6 +147,10 @@
   };
 
   // Electricity (electricity.js). Null only when the script is missing: the game then shows no electricity screens.
+  // Statistics of the bank (bank-info.js): kept on this device only, for 7 days. They never touch a balance.
+  const bankInfo = window.CrypBankInfo || null;
+  const stats = bankInfo ? bankInfo.createStats({ storage: (() => { try { return window.localStorage; } catch (error) { return null; } })() }) : null;
+  const SHOP_ACTIONS = ["buyGpu", "buyExtraCell", "buyExtraField", "buyThirdCell", "buyThirdField", "buyCardSkin"];
   const electricity = window.CrypElectricity || null;
   const electricityPanel = electricity ? electricity.createPanel(document) : null;
   const serverNow = () => Date.now() + serverClockOffset;
@@ -546,8 +550,15 @@
     }
     actionBusy = true;
     try {
+      const cashBefore = state.cash;
       const data = await callServer(functions.httpsCallable("gameAction"), { type, payload, opId: makeOpId() });
       applyServerState(data);
+      if (stats && data && data.state) {
+        const spent = Math.round((cashBefore - state.cash) * 100) / 100;
+        if (SHOP_ACTIONS.includes(type)) stats.add("shop", "uah", spent);
+        else if (type === "topUpElectricity") stats.add("light", "uah", spent);
+        else if (type === "sellGpu") stats.add("cardSale", "uah", -spent);
+      }
       return data;
     } catch (error) {
       console.error("Серверна операція не виконана:", error);
@@ -619,11 +630,16 @@
 
   function addMining(seconds) {
     if (seconds <= 0 || document.hidden) return;
-    state.cryp += totalRate("cryp") * payoutDue("cryp", seconds);
+    const cryp = totalRate("cryp") * payoutDue("cryp", seconds);
+    state.cryp += cryp;
+    if (stats) stats.add("mined", "cryp", cryp);
     const view = electricityView();
     if (view && view.stopped) return;
-    state.blue += totalRate("blue") * payoutDue("blue", seconds);
-    state.bitc += totalRate("bitc") * payoutDue("bitc", seconds);
+    const blue = totalRate("blue") * payoutDue("blue", seconds);
+    const bitc = totalRate("bitc") * payoutDue("bitc", seconds);
+    state.blue += blue;
+    state.bitc += bitc;
+    if (stats) { stats.add("mined", "blue", blue); stats.add("mined", "bitc", bitc); }
   }
 
   // Shared rates live on the server. market/rates ({ cryp, blue }: both rates in one document) and the chart history are
@@ -1831,6 +1847,7 @@
     const autoPaid = (state.electricity?.bills || [])
       .filter((bill) => !billsBefore.has(bill.id))
       .reduce((sum, bill) => sum + (typeof bill.card === "number" ? bill.card : (bill.status === "paid" ? bill.paid : 0)), 0);
+    if (stats) { stats.add("sold", currency, result.amount); stats.add("proceeds", "uah", state.cash - cashBefore + autoPaid); }
     showToast("Продано " + number(result.amount, info.digits) + " " + info.name + " за " + money(state.cash - cashBefore + autoPaid) + ".");
   }
 
@@ -2065,6 +2082,55 @@
   $("electricitySwipeButton").addEventListener("click", () => toggleElectricity(!electricityOpen));
   $("electricityOpenButton").addEventListener("click", () => toggleElectricity(!electricityOpen));
   $("electricityClose").addEventListener("click", () => toggleElectricity(false));
+
+  // The "Ліміти" and "Статистика" screens of the bank (bank-info.js).
+  let bankInfoScreen = null; // "limits" | "stats" | null
+  let limitsTimer = null;
+  const infoScreens = { limits: $("limitsScreen"), stats: $("statsScreen") };
+  function closeBankInfo() {
+    bankInfoScreen = null;
+    clearInterval(limitsTimer);
+    limitsTimer = null;
+    Object.values(infoScreens).forEach((screen) => { screen.hidden = true; });
+    document.body.classList.remove("info-open");
+  }
+  function paintStats() {
+    if (bankInfo && stats && stats.active()) bankInfo.renderStats($("statsBody"), stats.summary(Date.now()), document);
+  }
+  async function paintLimits() {
+    const functions = functionsClient();
+    const open = Object.keys(bankAccounts).filter((id) => bankAccounts[id]);
+    const status = $("limitsStatus");
+    if (!functions) { status.textContent = "Немає зв'язку із сервером."; return; }
+    try {
+      const answer = (await functions.httpsCallable("bankTransfer")({ action: "limits" })).data;
+      if (bankInfoScreen !== "limits") return;
+      status.textContent = "";
+      bankInfo.renderLimits($("limitsBody"), answer, open, Date.now(), document);
+    } catch (error) {
+      if (bankInfoScreen === "limits") status.textContent = "Не вдалося завантажити ліміти. Спробуй ще раз.";
+    }
+  }
+  function openBankInfo(name) {
+    if (!bankInfo) return;
+    closeBankInfo();
+    bankInfoScreen = name;
+    infoScreens[name].hidden = false;
+    infoScreens[name].scrollTop = 0;
+    document.body.classList.add("info-open");
+    if (name === "stats") paintStats();
+    else {
+      $("limitsStatus").textContent = "Завантажую…";
+      $("limitsBody").replaceChildren();
+      paintLimits();
+      limitsTimer = setInterval(paintLimits, 30000); // a transfer made meanwhile (or the new day) shows up by itself
+    }
+  }
+  ["limits", "stats"].forEach((name) => {
+    [name + "SwipeButton", name + "OpenButton"].forEach((id) => $(id).addEventListener("click", () => openBankInfo(name)));
+    $(name + "Close").addEventListener("click", closeBankInfo);
+  });
+  if (window.CrypTransfers && window.CrypTransfers.onHistory) window.CrypTransfers.onHistory((items) => { if (stats) stats.noteTransfers(items); if (bankInfoScreen === "stats") paintStats(); });
 
   // The mandatory window for a player without the free UAH card: the game stays covered until the card is open.
   const uahCardModal = $("uahCardModal");
@@ -2420,6 +2486,8 @@
       stopPodiumSync();
       if (skinsScreen) skinsScreen.close();
       if (window.CrypBank) window.CrypBank.stop();
+      if (stats) stats.stop();
+      closeBankInfo();
       if (window.CrypTransfers) window.CrypTransfers.stop();
       if (window.CrypDeposits) window.CrypDeposits.stop();
       if (window.CrypRequests) window.CrypRequests.stop();
@@ -2471,6 +2539,7 @@
         startPodiumSync(db, user.uid);
         // CRYP BANK reads its own accounts and asks the server (openBankAccount) to open one; it never changes balances.
         if (window.CrypBank && db) window.CrypBank.start(db, user.uid, functions);
+        if (stats) stats.start(user.uid);
         if (window.CrypTransfers) window.CrypTransfers.start(functions, applyServerState);
         if (window.CrypDeposits) window.CrypDeposits.start(functions, applyServerState);
         if (window.CrypRequests) window.CrypRequests.start(functions, applyServerState);

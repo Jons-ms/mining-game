@@ -69,11 +69,12 @@
   <script src="bank.js?v=20261226-3" defer></script>
   <script src="card-number.js?v=20261226-1" defer></script>
   <script src="card-skins.js?v=20261226-4" defer></script>
-  <script src="bank-transfer.js?v=20261227-1" defer></script>
+  <script src="bank-transfer.js?v=20261228-1" defer></script>
   <script src="bank-deposit.js?v=20261226-1" defer></script>
+  <script src="bank-info.js?v=20261228-1" defer></script>
   <script src="bank-request.js?v=20261215-1" defer></script>
   <script src="login-lights.js?v=20261226-1" defer></script>
-  <script src="game.js?v=20261228-2" defer></script>
+  <script src="game.js?v=20261228-3" defer></script>
 </head>
 <body>
 
@@ -419,12 +420,22 @@
             <span class="bank-action-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 4 14h7l-1 8 9-12h-7l1-8z"/></svg><span class="nav-badge action-badge" id="electricitySwipeBadge" hidden></span></span>
             <span>Електроенергія</span>
           </button>
+          <button type="button" class="bank-action" id="limitsSwipeButton">
+            <span class="bank-action-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 18a8 8 0 1 1 16 0"/><path d="M12 18l4-6"/><path d="M6 18h.01M18 18h.01"/></svg></span>
+            <span>Ліміти</span>
+          </button>
+          <button type="button" class="bank-action" id="statsSwipeButton">
+            <span class="bank-action-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg></span>
+            <span>Статистика</span>
+          </button>
         </div>
         <div class="transfer-desktop">
           <button type="button" class="primary-button" id="transferOpenButton" hidden>Переказ коштів</button>
           <button type="button" class="primary-button" id="depositOpenButton" hidden>Депозит<span class="nav-badge" id="depositOpenBadge" hidden></span></button>
           <button type="button" class="primary-button" id="requestOpenButton" hidden>Запит коштів</button>
           <button type="button" class="primary-button" id="electricityOpenButton" aria-controls="electricityScreen" aria-expanded="false" hidden>Електроенергія<span class="nav-badge" id="electricityOpenBadge" hidden></span></button>
+          <button type="button" class="primary-button" id="limitsOpenButton">Ліміти</button>
+          <button type="button" class="primary-button" id="statsOpenButton">Статистика</button>
           <div class="transfer-choose" id="transferChoose" hidden></div>
           <div class="transfer-choose" id="requestChoose" hidden></div>
         </div>
@@ -657,6 +668,27 @@
           </div>
         </div>
       </div>
+    </div>
+  </div>
+
+  <div class="electricity-screen" id="limitsScreen" role="dialog" aria-modal="true" aria-labelledby="limitsTitle" hidden>
+    <div class="electricity-inner">
+      <header class="electricity-head">
+        <button type="button" class="electricity-back" id="limitsClose" aria-label="Назад до Банку"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></button>
+        <h2 id="limitsTitle">Ліміти переказів</h2>
+      </header>
+      <p class="small-note" id="limitsStatus" role="status" aria-live="polite"></p>
+      <div class="info-list" id="limitsBody"></div>
+    </div>
+  </div>
+
+  <div class="electricity-screen" id="statsScreen" role="dialog" aria-modal="true" aria-labelledby="statsTitle" hidden>
+    <div class="electricity-inner">
+      <header class="electricity-head">
+        <button type="button" class="electricity-back" id="statsClose" aria-label="Назад до Банку"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></button>
+        <h2 id="statsTitle">Статистика</h2>
+      </header>
+      <div class="info-list" id="statsBody"></div>
     </div>
   </div>
 

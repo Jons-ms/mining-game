@@ -121,3 +121,20 @@ test("the same nickname may be saved for several cards: one player's card in eac
   const after = await service.removeContact("u1", numbers[0]);
   assert.deepEqual(after.items.map((item) => item.cardNumber), [numbers[1], numbers[2], numbers[3]]);
 });
+
+test("the limits screen: what was sent today counts, yesterday's total and an unused currency read as zero", async () => {
+  const today = rules.dayKey(Date.now());
+  const { db } = seed([]);
+  db.store.set("transferLimits/u1", { day: today, uah: 12000.5, blue: 250 });
+  const service = createService(db, FieldValue);
+  const answer = await service.limits("u1");
+  assert.equal(answer.day, today);
+  const by = Object.fromEntries(answer.items.map((item) => [item.currency, item]));
+  assert.deepEqual(by.uah, { currency: "uah", limit: 50000, used: 12000.5, left: 37999.5, hard: false });
+  assert.deepEqual(by.blue, { currency: "blue", limit: 1000, used: 250, left: 750, hard: true });
+  assert.deepEqual(by.cryp, { currency: "cryp", limit: 10000, used: 0, left: 10000, hard: true });
+  assert.deepEqual(by.bitc, { currency: "bitc", limit: 20, used: 0, left: 20, hard: true });
+  db.store.set("transferLimits/u1", { day: "2000-01-01", uah: 99999 });
+  assert.equal((await service.limits("u1")).items.find((item) => item.currency === "uah").used, 0);
+  assert.equal((await createService(fakeDb(), FieldValue).limits("nobody")).items.length, 4);
+});

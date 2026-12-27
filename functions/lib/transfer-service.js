@@ -508,7 +508,21 @@ function createService(db, FieldValue) {
     return contacts(uid);
   }
 
-  return { quote, find, create, finish, settleDue, history, contacts, addContact, removeContact, countLookup };
+  // What the player has sent to other players today (Kyiv day) from the ordinary bank, per currency, against the daily limits.
+  // The browser has no access to transferLimits, so the limits screen of the bank asks for it. Read only.
+  async function limits(uid) {
+    const snapshot = await limitsRef(uid).get();
+    const stored = snapshot.exists ? snapshot.data() : {};
+    const day = rules.dayKey(Date.now());
+    const items = Object.keys(rules.RULES).map((currency) => {
+      const rule = rules.RULES[currency];
+      const used = rules.usedToday(stored, currency, day);
+      return { currency, limit: rule.dailyLimit, used, left: Math.max(0, engine.round(rule.dailyLimit - used, rule.digits)), hard: rule.hard };
+    });
+    return { day, items };
+  }
+
+  return { quote, find, create, finish, settleDue, history, limits, contacts, addContact, removeContact, countLookup };
 }
 
 module.exports = { createService };
