@@ -2210,7 +2210,21 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
       watcher.observe(el.col);
     }
 
-    function open(next) {
+    // Back in the game after a break (the phone kept the page, above all the game on the home screen): the way in plays
+    // again, as on a fresh start. Not after a short break (to copy a card number, for example), and not without the intro.
+    const AGAIN_MS = 5 * 60000; // as LONG_BREAK_MS in game.js
+    let hiddenAt = null;
+    function onShow() {
+      if (document.hidden) { hiddenAt = Date.now(); return; }
+      const away = hiddenAt === null ? 0 : Date.now() - hiddenAt;
+      hiddenAt = null;
+      if (!el || away < AGAIN_MS || leaving || wait || night || !introOn() || calm() || !host.player().hasLab) return;
+      const back = host;
+      stop();
+      open(back, true);
+    }
+
+    function open(next, again = false) {
       if (el) return;
       session += 1;
       host = next;
@@ -2226,8 +2240,9 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
       el.root.classList.add("still"); // until stir()
       document.documentElement.classList.add("lab-open");
       cover(true);
-      history.pushState({ crypLab: true }, "");
+      if (!again || !(history.state && history.state.crypLab)) history.pushState({ crypLab: true }, ""); // one entry, also when it plays again
       window.addEventListener("popstate", out);
+      document.addEventListener("visibilitychange", onShow);
       document.addEventListener("keydown", onKey);
       ticker = setInterval(() => { if (!document.hidden && !swipe) render(); if (lab) { watchTransfer(); lookAgain(); } }, 1000);
       if (host.player().hasLab) enter();
@@ -2272,6 +2287,7 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
       lastView = null;
       watcher.disconnect();
       window.removeEventListener("popstate", out);
+      document.removeEventListener("visibilitychange", onShow);
       document.removeEventListener("keydown", onKey);
       document.documentElement.classList.remove("lab-open");
       cover(false);
