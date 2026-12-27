@@ -74,13 +74,11 @@
   }
 
   function rest(seconds) { clearTimeout(timer); timer = visible && dim ? setTimeout(begin, seconds * 1000) : 0; }
-  // Поки людина вводить дані або триває вхід, логотип просто горить і не відволікає.
-  const busy = () => document.hidden || document.querySelector('.auth-card input:focus, .auth-submit:disabled');
   // Черга кубів у випадковому порядку: місце кожного куба від 0 до останнього.
   const shuffle = () => { const place = []; LIGHTS.map(n => [Math.random(), n]).sort((a, b) => a[0] - b[0]).forEach(([, n], k) => { place[n] = k; }); return place; };
   function begin() {
     if (!visible || !dim) return;
-    if (busy()) return rest(3);
+    if (document.hidden) return rest(3);            // введення даних анімації не зупиняє, так вирішив власник 27.12.2026
     if (!start) prepare();
     rise = shuffle();
     t = 0; last = 0; draw(); box.classList.add('is-live'); frame = requestAnimationFrame(tick);
