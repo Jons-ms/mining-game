@@ -247,7 +247,8 @@ function createService(db, FieldValue) {
   }
 
   // Issuing, buying, selling, closing a batch: the player's laboratory, the coins and the vaults of whoever gets money in one transaction.
-  async function exchange(uid, data) {
+  // `as`: as in trade() above — only the market maker of the administration ever passes it.
+  async function exchange(uid, data, as = null) {
     await checkAccess(uid);
     const request = coins.checkRequest(data.payload), opId = opOf(data), loaded = await ready();
     if (loaded.error) fail("unavailable", "Лабораторія ще не завантажилась. Спробуй ще раз.");
@@ -257,7 +258,7 @@ function createService(db, FieldValue) {
       const before = coinsOf(drawn);
       const seen = (value, board) => ({ lab: { ...lab.publicLab(value), coins: coins.publicBoard(board, uid, nowMs) } });
       if (me.settled.ops.includes(opId)) return seen(me.settled, before);
-      const done = coins.trade({ board: before, lab: me.settled, uid, nick: me.nick }, request, nowMs);
+      const done = coins.trade({ board: before, lab: me.settled, uid, nick: me.nick, as }, request, nowMs);
       done.lab.ops = done.lab.ops.concat(opId).slice(-lab.MAX_OPS);
       const gifts = await readShares(transaction, done.gifts);
       const fresh = await newCards(transaction, done.board, uid, done.lab.coinCards);
@@ -310,8 +311,14 @@ function createService(db, FieldValue) {
     return { lab: { ...lab.publicLab(lab.normalizeLab(stored.data())), market: auction.publicBoard(board, uid) } };
   }
 
-  // A bid, a purchase, a sale, an order: the player's laboratory, the board and the laboratory of the other side in one transaction.
-  async function trade(uid, data) {
+  /*
+   * A bid, a purchase, a sale, an order: the player's laboratory, the board and the laboratory of the other side in one
+   * transaction.
+   * `as` is a name to put on the lot in the place of the player's nickname. ONLY the market maker of the administration
+   * passes it (lib/admin-service.js), so that its lots do not all carry one nickname; `labAction` never forwards
+   * anything from the browser here, or a player could sign a lot with somebody else's name.
+   */
+  async function trade(uid, data, as = null) {
     await checkAccess(uid);
     const request = auction.checkRequest(data.payload);
     const opId = opOf(data);
@@ -325,7 +332,7 @@ function createService(db, FieldValue) {
       const card = request.cardId ? await transaction.get(cardsRef(uid).doc(request.cardId)) : null;
       const own = card && card.exists ? { ...card.data(), id: request.cardId } : null;
       const design = own && designs.hasMade(own.look) ? await transaction.get(designRef(uid)) : null;
-      const done = auction.trade({ board: before, lab: settled, uid, nick }, request, { nowMs, newId, card: own, design: design && design.exists ? design.data() : null });
+      const done = auction.trade({ board: before, lab: settled, uid, nick: as || nick }, request, { nowMs, newId, card: own, design: design && design.exists ? design.data() : null });
       done.lab.ops = done.lab.ops.concat(opId).slice(-lab.MAX_OPS);
       const gifts = await readGifts(transaction, done.gifts);
       const rate = await moveRate(transaction, uid, done.lab, nowMs, loaded, null);
@@ -344,10 +351,11 @@ function createService(db, FieldValue) {
   }
 
   // One request of the browser (labAction). On the way in the player sees the auction and the market of coins too: two reads more.
-  async function action(uid, data) {
-    if (data.type === "market") return trade(uid, data);
+  // `as` is never taken from the browser: index.js calls this with two arguments, and only lib/admin-service.js with three.
+  async function action(uid, data, as = null) {
+    if (data.type === "market") return trade(uid, data, as);
     if (data.type === "marketLook") return look(uid, data.payload);
-    if (data.type === "coins") return exchange(uid, data);
+    if (data.type === "coins") return exchange(uid, data, as);
     if (data.type === "coinsLook") return lookAtCoins(uid, data.payload);
     if (data.type !== "state" && data.type !== "buy") return act(uid, data);
     await checkAccess(uid);

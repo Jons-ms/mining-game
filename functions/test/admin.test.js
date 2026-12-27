@@ -11,6 +11,7 @@ const engine = require("../lib/engine.js");
 const lab = require("../lib/lab-engine.js");
 const rules = require("../lib/lab-rules.js");
 const admin = require("../lib/admin.js");
+const coinRules = require("../lib/lab-coins.js");
 const bitcMarket = require("../lib/bitc-market.js");
 const { makeFirestore, loadFunctions, withAuth } = require("./support/firestore.js");
 
@@ -52,6 +53,20 @@ function setup({ who = {}, config = { admins: ["a1"] } } = {}) {
   }
   const { exports: fns } = loadFunctions(db);
   return { db, fns, config: () => db.read(admin.CONFIG_COLLECTION + "/" + admin.CONFIG_DOC), log: () => (db.read(admin.CONFIG_COLLECTION + "/log") || {}).lines || [] };
+}
+
+// An open batch of a coin of `uid`: `n` coins at `price`, with a reserve behind them. Written straight to labCoins/main,
+// the way the game itself stores it (lib/lab-coins.js, pack).
+function putCoin(db, uid, { nick, n = 30, price = 12, share = 40, fund = 50000 } = {}) {
+  const board = coinRules.newBoard();
+  const coin = coinRules.create(board, uid, { drawn: "c1", name: "Монета", tick: "ONE" });
+  coinRules.work(board, coin.id, n * 2);
+  board.fund = { [uid]: fund };
+  board.cash = { [uid]: 0 };
+  coinRules.issue(board, uid, { id: coin.id, n, price, share }, NOW);
+  board.names[uid] = nick;
+  db.put("labCoins/main", coinRules.pack(board));
+  return coin.id;
 }
 
 // ---- Who may use the console ----
@@ -196,7 +211,9 @@ test("the bot is off until it is switched on, and then it fills the empty auctio
   assert.equal(board.lots.filter((lot) => lot.mode === "lot").length, 2, "two lots to buy at once");
   assert.equal(board.lots.filter((lot) => lot.mode === "bid").length, 1, "one bidding");
   assert.equal(board.orders.length, 2, "two orders, so a player has somebody to sell to");
-  assert.ok(board.lots.every((lot) => lot.uid === "a1" && lot.nick === "Admin"), "the bot trades as the admin, under its own nickname");
+  assert.ok(board.lots.every((lot) => lot.uid === "a1"), "the goods and the money are the admin account's");
+  assert.ok(board.lots.every((lot) => admin.TRADERS.includes(lot.nick)), "but the lots are signed by traders, not by one nickname on everything");
+  assert.ok(new Set(board.lots.map((lot) => lot.nick)).size > 1, "and not all by the same trader");
   assert.ok(board.lots.every((lot) => lot.price > 0 || lot.start > 0));
   assert.ok(board.orders.every((order) => order.price > 0));
   // The money of the orders really left the vault: the bot plays by the rules of the game.
@@ -219,6 +236,26 @@ test("a second tick adds nothing while the minimums are met, and never touches w
   assert.deepEqual(again.result.ran, [], "the boards already have what the settings ask for");
   assert.equal(JSON.stringify(db.read("labMarket/main")), before, "the board is left exactly as it was");
   assert.equal(db.read("labMarket/main").lots.filter((lot) => lot.uid === "u1").length, 1, "the player's own lot stays");
+});
+
+test("a trader of the bot never borrows the nickname of a real player", async () => {
+  // Every name of the list but one belongs to a player, so the bot has exactly one left to sign with.
+  const who = { a1: { nick: "Admin", hasLab: true, uah: 5000000, cards: [card("c1"), card("c2"), card("c3")] } };
+  admin.TRADERS.slice(1).forEach((name, index) => { who["p" + index] = { nick: name }; });
+  const { fns, db } = setup({ who });
+  await ask(fns, "a1", { do: "bot", set: { ...BOT_ON, orders: 0 } });
+  await ask(fns, "a1", { do: "tick" });
+  const nicks = db.read("labMarket/main").lots.map((lot) => lot.nick);
+  assert.ok(nicks.length > 0);
+  assert.deepEqual([...new Set(nicks)], [admin.TRADERS[0]], "only the one name nobody has");
+});
+
+test("the same thing always comes from the same trader, and the real name map of the coins is untouched", () => {
+  assert.equal(admin.traderFor("card-7"), admin.traderFor("card-7"));
+  assert.ok(admin.TRADERS.includes(admin.traderFor("card-7")));
+  // A name somebody already has is skipped, whatever the key.
+  const taken = new Set(admin.TRADERS.slice(0, admin.TRADERS.length - 1).map((name) => name.toLowerCase()));
+  for (const key of ["a", "bb", "c3", "part-mem-400"]) assert.equal(admin.traderFor(key, taken), admin.TRADERS[admin.TRADERS.length - 1]);
 });
 
 test("a player can really buy what the bot put up, and the money reaches the admin's vault", async () => {
@@ -251,6 +288,60 @@ test("with an empty vault the bot only sells; restock fills the storage and the 
   const after = await ask(fns, "a1", { do: "tick" });
   assert.ok(after.result.ran.some((step) => step.do === "order"), "with money in the vault the orders are put back on the board");
   assert.ok(db.read("labMarket/main").orders.length > 0);
+});
+
+test("the bot keeps the market of coins alive: it buys a batch nobody bought and puts the coins back up for sale", async () => {
+  const { fns, db } = setup({
+    who: {
+      a1: { nick: "Admin", hasLab: true, uah: 5000000, cards: [card("c1")] },
+      u1: { nick: "Bob", hasLab: true, uah: 100000 }
+    }
+  });
+  const id = putCoin(db, "u1", { nick: "Bob", n: 30, price: 12 });
+  await ask(fns, "a1", { do: "bot", set: { ...BOT_ON, lots: 0, bids: 0, orders: 0, coinBuy: 5, coinOffers: 1 } });
+  const { result } = await ask(fns, "a1", { do: "tick" });
+  assert.deepEqual(result.failed, [], "the game accepts every step of the coin plan");
+  assert.deepEqual(result.ran.map((step) => step.do), ["buy", "offer"]);
+
+  const board = coinRules.unpack(db.read("labCoins/main"));
+  assert.equal((((board.hold || {}).a1 || {})[id] || { n: 0 }).n, 0, "everything it bought went straight back on the market");
+  const ours = board.offers.filter((offer) => offer.uid === "a1");
+  assert.equal(ours.length, 1);
+  assert.equal(ours[0].n, 5, "the five coins it bought");
+  assert.ok(ours[0].price > 0);
+  assert.ok(admin.TRADERS.includes(ours[0].as), "the offer is signed by a trader, not by the admin's nickname");
+  assert.equal(board.names.a1, undefined, "and the real name map of the board is left alone");
+  // The creator was paid and told who bought.
+  assert.ok(db.read("labs/u1").vault.uah > 100000, "the money reached the creator of the coin");
+  const news = (db.read("labs/u1").coinNews || []).find((line) => line.kind === "sold");
+  assert.ok(admin.TRADERS.includes(news.nick), news && news.nick);
+});
+
+test("a second tick on the market of coins adds nothing while the minimum of offers is met", async () => {
+  const { fns, db } = setup({
+    who: { a1: { nick: "Admin", hasLab: true, uah: 5000000 }, u1: { nick: "Bob", hasLab: true, uah: 100000 } }
+  });
+  putCoin(db, "u1", { nick: "Bob" });
+  await ask(fns, "a1", { do: "bot", set: { ...BOT_ON, lots: 0, bids: 0, orders: 0, coinOffers: 1 } });
+  await ask(fns, "a1", { do: "tick" });
+  const before = JSON.stringify(db.read("labCoins/main"));
+  const again = await ask(fns, "a1", { do: "tick" });
+  assert.deepEqual(again.result.ran, []);
+  assert.equal(JSON.stringify(db.read("labCoins/main")), before);
+});
+
+test("the bot never touches its own coins and never buys more than it can pay for", async () => {
+  const { fns, db } = setup({
+    who: { a1: { nick: "Admin", hasLab: true, uah: 5000000 }, u1: { nick: "Bob", hasLab: true, uah: 100000 } }
+  });
+  // A coin of the admin itself: nothing to do with it.
+  putCoin(db, "a1", { nick: "Admin" });
+  await ask(fns, "a1", { do: "bot", set: { ...BOT_ON, lots: 0, bids: 0, orders: 0 } });
+  assert.deepEqual((await ask(fns, "a1", { do: "tick" })).result.ran, []);
+  // And with the budget of one step at zero it buys nothing at all.
+  putCoin(db, "u1", { nick: "Bob" });
+  await ask(fns, "a1", { do: "bot", set: { ...BOT_ON, lots: 0, bids: 0, orders: 0, spend: 0 } });
+  assert.deepEqual((await ask(fns, "a1", { do: "tick" })).result.ran, []);
 });
 
 test("without a laboratory the bot says so instead of failing", async () => {
