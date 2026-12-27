@@ -33,6 +33,16 @@
 .admin-table tbody tr:hover { background: rgba(128, 240, 189, .04); }
 .admin-row-actions { white-space: nowrap; }
 
+/* Казна: смужка на кожну групу статей (світло, комісії, штрафи, покупки). */
+.treasury-bars { display: grid; gap: 10px; margin: 4px 0 14px; }
+.treasury-bar { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; font-size: 13px; }
+.treasury-bar strong { font-weight: 600; }
+.treasury-bar .track { display: block; grid-column: 1 / -1; height: 7px; border-radius: 999px; background: var(--panel-soft); border: 1px solid var(--border); overflow: hidden; }
+.treasury-bar .fill { display: block; height: 100%; background: var(--accent); }
+.treasury-bar.is-penalty .fill { background: var(--danger); }
+.treasury-bar.is-shop .fill { background: var(--purple); }
+.treasury-bar.is-light .fill { background: #f2c14e; }
+
 .admin-chip { margin-left: 6px; font-size: 10.5px; color: var(--muted); border: 1px solid var(--border); border-radius: 999px; padding: 2px 7px; }
 .admin-chip.is-admin { color: var(--accent); border-color: var(--accent-dark); background: var(--accent-dark); }
 .admin-chip.is-banned { color: var(--danger); border-color: var(--danger); }

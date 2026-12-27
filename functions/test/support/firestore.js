@@ -47,13 +47,21 @@ function makeFirestore() {
     if (Array.isArray(value)) value.forEach((item, index) => { if (Array.isArray(item)) throw new Error(`Nested arrays are not supported (${where}).`); checkValue(item, `${where}[${index}]`); });
     else if (isMap(value)) Object.entries(value).forEach(([key, item]) => checkValue(item, `${where}.${key}`));
   };
+  // Like Firestore: FieldValue.increment(n) adds to what is stored (a missing field counts as 0). The treasury of the
+  // game (lib/treasury-store.js) is written only this way.
+  const solve = (value, old) => {
+    if (isMap(value) && typeof value.__increment === "number") return (Number(old) || 0) + value.__increment;
+    if (!isMap(value)) return value;
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, solve(item, isMap(old) ? old[key] : undefined)]));
+  };
   const writeCount = { value: 0 };
   const queryReads = { value: 0 };
   const apply = (writes) => {
-    for (const { docPath, data, merge, remove } of writes) {
-      if (!remove) checkValue(data, docPath);
+    for (const { docPath, data: sent, merge, remove } of writes) {
       writeCount.value += 1;
       if (remove) { docs.delete(docPath); continue; }
+      const data = solve(sent, docs.get(docPath));
+      checkValue(data, docPath);
       docs.set(docPath, merge ? deepMerge(docs.get(docPath) || {}, clone(data)) : clone(data));
     }
   };
@@ -156,7 +164,7 @@ function loadFunctions(db, preexistingApps = []) {
         if (!apps.some((app) => app.name === "[DEFAULT]")) throw Object.assign(new Error("The default Firebase app does not exist."), { code: "app/no-app" });
         return db;
       },
-      FieldValue: { serverTimestamp: () => ({ __serverTimestamp: true }) }
+      FieldValue: fieldValue()
     }
   };
   const originalLoad = Module._load;
@@ -189,4 +197,7 @@ async function withAuth(work) {
   return deleted;
 }
 
-module.exports = { makeFirestore, loadFunctions, withAuth, INDEXES };
+// The FieldValue of the Admin SDK, as far as the game uses it.
+const fieldValue = () => ({ serverTimestamp: () => ({ __serverTimestamp: true }), increment: (amount) => ({ __increment: amount }) });
+
+module.exports = { makeFirestore, loadFunctions, withAuth, fieldValue, INDEXES };

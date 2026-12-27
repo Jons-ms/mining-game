@@ -105,5 +105,12 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // Казна гри (treasury/main, functions/lib/treasury.js): скільки грошей вийшло з гри — світло, комісії, штрафи,
+    // покупки. Пише її лише сервер (Admin SDK), читає лише консоль через Cloud Function adminAction, і то лише
+    // адміністраторові. Для браузера документ закритий повністю: гравцеві ця система не показується.
+    match /treasury/{docId} {
+      allow read, write: if false;
+    }
+
   }
 }

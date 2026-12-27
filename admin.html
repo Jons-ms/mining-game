@@ -35,6 +35,7 @@
       <nav class="admin-tabs" aria-label="Розділи консолі">
         <button class="nav-button active" type="button" data-tab="overview">Огляд</button>
         <button class="nav-button" type="button" data-tab="players">Гравці</button>
+        <button class="nav-button" type="button" data-tab="treasury">Казна</button>
         <button class="nav-button" type="button" data-tab="market">Ринок і аукціон</button>
         <button class="nav-button" type="button" data-tab="log">Журнал</button>
       </nav>
@@ -55,6 +56,17 @@
           </div>
           <div class="admin-table-wrap"><table class="admin-table" id="playersTable"></table></div>
           <p class="small-note">Видалення стирає гравця назавжди: збереження, лабораторію з картами, банківські рахунки й сам вхід. Блокування нічого не стирає — акаунт просто не може грати.</p>
+        </div>
+      </section>
+
+      <section class="admin-tab" id="tab-treasury" hidden>
+        <div class="stats" id="treasuryStats"></div>
+        <div class="panel">
+          <div class="section-heading"><h2>Куди пішли гроші</h2><span class="admin-count" id="treasuryWhen"></span></div>
+          <p class="hint">Казна — це лічильник усього, що виходить із гри назавжди: оплата електроенергії, комісії Банку й Аукціону, штрафи за борг та все, що забирають магазини. Ці гроші нікуди далі не йдуть і нікому не повертаються — казна нічим не керує й нічого не роздає. Її бачать лише адміністратори; гравцям вона не показується ніде.</p>
+          <div id="treasuryBars" class="treasury-bars"></div>
+          <div class="admin-table-wrap"><table class="admin-table" id="treasuryTable"></table></div>
+          <p class="small-note">Лічильники рахують із того дня, коли казну ввімкнули, тож те, що гра забрала раніше, тут не враховано. Криптовалюта рахується окремо від гривень і в підсумок у ₴ не переводиться.</p>
         </div>
       </section>
 

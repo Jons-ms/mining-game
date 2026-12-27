@@ -24,7 +24,7 @@
 
   let call = null; // the callable, once Firebase is ready
   let me = null; // the UID of the admin who is looking: an admin never revokes or deletes themselves
-  let data = { overview: null, players: [], log: [] };
+  let data = { overview: null, players: [], log: [], treasury: null };
   let busy = false;
 
   function say(message, kind = "info") {
@@ -45,6 +45,7 @@
       if (result.overview) data.overview = result.overview;
       if (result.players) data.players = result.players;
       if (result.log) data.log = result.log;
+      if (result.treasury) data.treasury = result.treasury;
       if (!quiet) say("");
       render();
       return result;
@@ -78,6 +79,31 @@
       ["Пропозицій монет", String(view.coins.offers), view.coins.offers > 0 ? "ok" : "warn"]
     ];
     $("adminHealth").innerHTML = rows.map(([name, value, kind]) => `<div class="admin-health-row"><span class="dot ${kind}"></span><span>${escape(name)}</span><strong>${escape(value)}</strong></div>`).join("");
+  }
+
+  // ---- The treasury ----
+
+  // What the game has taken out of circulation for good: the light, the fees, the penalties, the shops. Read-only: the
+  // console shows it and can do nothing with it, and no player ever sees this screen (functions/lib/treasury.js).
+  function renderTreasury() {
+    const view = data.treasury;
+    if (!view) return;
+    const coin = (value, name) => (value > 0 ? `${money(value)} ${name}` : "");
+    const crypto = [coin(view.totals.cryp, "CRYP"), coin(view.totals.blue, "Blue"), coin(view.totals.bitc, "Bitc")].filter(Boolean).join(", ");
+    const top = view.rows[0];
+    const cards = [
+      ["У казні", money(view.totals.uah) + " ₴", crypto ? "а ще: " + crypto : "криптовалюта ще не виводилась"],
+      ["Частка від усіх грошей", view.share === undefined ? "—" : view.share + " %", view.inGame === undefined ? "" : `у гравців зараз: ${money(view.inGame)} ₴`],
+      ["Операцій", money(view.operations), view.last ? "останнє: " + when(view.last.at) : "поки нічого не виводилось"],
+      ["Найбільша стаття", top ? top.label : "—", top ? money(top.uah) + " ₴" : ""]
+    ];
+    $("treasuryStats").innerHTML = cards.map(([name, value, note]) => `<div class="stat-card"><span>${escape(name)}</span><strong>${escape(value)}</strong><small>${escape(note)}</small></div>`).join("");
+    $("treasuryWhen").textContent = view.updatedAt ? "оновлено " + when(view.updatedAt) : "";
+    const most = view.groups.reduce((max, group) => Math.max(max, group.uah), 0);
+    $("treasuryBars").innerHTML = view.groups.map((group) => `<div class="treasury-bar is-${escape(group.id)}"><span>${escape(group.label)} <small class="admin-count">${group.n} оп.</small></span><strong>${escape(money(group.uah))} ₴</strong><span class="track"><span class="fill" style="width: ${most > 0 ? Math.round(100 * group.uah / most) : 0}%"></span></span></div>`).join("");
+    const head = `<thead><tr><th>Стаття</th><th>₴</th><th>CRYP</th><th>Blue</th><th>Bitc</th><th>Операцій</th></tr></thead>`;
+    const rows = view.rows.map((row) => `<tr><td>${escape(row.label)}</td><td>${money(row.uah)}</td><td>${row.cryp ? money(row.cryp) : "—"}</td><td>${row.blue ? money(row.blue) : "—"}</td><td>${row.bitc ? money(row.bitc) : "—"}</td><td>${row.n}</td></tr>`);
+    $("treasuryTable").innerHTML = head + `<tbody>${rows.join("") || '<tr><td colspan="6">Поки з гри нічого не виводилось.</td></tr>'}</tbody>`;
   }
 
   // ---- The players ----
@@ -155,6 +181,7 @@
     renderPlayers();
     renderLog();
     renderBot();
+    renderTreasury();
   }
 
   // ---- Asking before something that cannot be undone ----
@@ -264,12 +291,15 @@
       button.addEventListener("click", () => {
         document.querySelectorAll(".admin-tabs .nav-button").forEach((one) => one.classList.toggle("active", one === button));
         document.querySelectorAll(".admin-tab").forEach((section) => { section.hidden = section.id !== "tab-" + button.dataset.tab; });
+        // The treasury is one read more, so it is asked for only when somebody opens its tab.
+        if (button.dataset.tab === "treasury" && !data.treasury) send({ do: "treasury" }, { quiet: true });
       });
     });
     $("playersFilter").addEventListener("input", renderPlayers);
     $("adminRefresh").addEventListener("click", async () => {
       await send({ do: "overview" });
       await send({ do: "players" });
+      if (data.treasury) await send({ do: "treasury" }, { quiet: true });
     });
     $("playersTable").addEventListener("click", (event) => {
       const button = event.target.closest("[data-act]");

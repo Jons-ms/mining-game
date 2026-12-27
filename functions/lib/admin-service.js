@@ -18,6 +18,8 @@ const lab = require("./lab-engine.js");
 const rules = require("./lab-rules.js");
 const market = require("./market.js");
 const transferRules = require("./transfers.js");
+const treasury = require("./treasury.js");
+const treasuryStore = require("./treasury-store.js");
 const { errorCode } = require("./errors.js");
 
 const { GameError } = engine;
@@ -167,6 +169,18 @@ function createService(db, FieldValue, { labs, removeAccount, labAction }) {
     };
   }
 
+  /*
+   * The treasury of the game (treasury/main, lib/treasury.js): everything that ever left the game — the light, the fees,
+   * the penalties and what the shops took. It is shown to administrators only, and it does nothing: no money comes back
+   * out of it, nothing in the game reads it. One read of one document, plus the players of `capital`, so that the console
+   * can say what part of all the money of the game has already left it.
+   */
+  async function treasuryView() {
+    const [stored, list] = await Promise.all([treasuryStore.storeFor(db, FieldValue).read(), players()]);
+    const capital = engine.roundCash(list.reduce((sum, one) => sum + (Number(one.capital) || 0), 0));
+    return treasury.publicTreasury(stored, { capital });
+  }
+
   // ---- What the console changes ----
 
   /*
@@ -194,9 +208,13 @@ function createService(db, FieldValue, { labs, removeAccount, labAction }) {
         transaction.set(labs().labRef(uid), { vault: { [currency]: next }, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
         return { nick, left: next };
       }
-      const state = engine.settleMining(engine.normalizeState(snapshot.data(), nowMs), nowMs).state;
+      // The treasury of this attempt (lib/treasury.js): giving money to the farm settles it first, so an hourly bill for
+      // the light can be paid right here, and that money leaves the game.
+      const sink = treasury.newSink();
+      const state = engine.settleMining(engine.normalizeState(snapshot.data(), nowMs), nowMs, sink).state;
       const next = transferRules.addBalance(currency, state[key], amount);
       if (next < 0) fail("failed-precondition", "У гравця стільки немає: баланс не може стати відʼємним.");
+      treasuryStore.storeFor(db, FieldValue).add(transaction, sink, nowMs);
       transaction.set(playerRef(uid), { ...state, [key]: next, serverManaged: true, schema: 2, updatedAt: FieldValue.serverTimestamp() });
       return { nick, left: next };
     });
@@ -344,6 +362,7 @@ function createService(db, FieldValue, { labs, removeAccount, labAction }) {
       case "revoke": return { result: await role(uid, request, false), players: await players() };
       case "remove": return { result: await remove(uid, request), players: await players() };
       case "give": return { result: await give(uid, request), players: await players() };
+      case "treasury": return { treasury: await treasuryView() };
       case "bot": return { result: await bot(uid, request), overview: await overview(uid) };
       case "restock": return { result: await restock(uid) };
       case "tick": return { result: await tick(uid), overview: await overview(uid) };
@@ -351,7 +370,7 @@ function createService(db, FieldValue, { labs, removeAccount, labAction }) {
     }
   }
 
-  return { config, forget, banned, checkPlayer, checkAdmin, act, tick, players, overview };
+  return { config, forget, banned, checkPlayer, checkAdmin, act, tick, players, overview, treasuryView };
 }
 
 function serviceFor(db, FieldValue, wires) {
