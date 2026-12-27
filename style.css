@@ -1045,7 +1045,9 @@ body:has(.app[data-nav="tabs"]:not([hidden])) .toast { bottom: calc(96px + env(s
 
 /* Комп'ютер: капітал окремою карткою, а «Гроші» й «У криптовалюті» — двома окремими блоками в порожньому місці під нею. */
 @media (min-width: 761px) {
-  .wallet-left { padding: 0; border: 0; background: none; gap: 16px; }
+  .wallet { align-items: stretch; }
+  .wallet-left { padding: 0; border: 0; background: none; gap: 16px; grid-template-rows: 1fr 1fr; }
+  .wallet-split > div { align-content: center; }
   .wallet-hero { padding: 18px; border: 1px solid #26304a; border-radius: 20px; background: linear-gradient(160deg, #1a2440, #121828); }
   .wallet-split { gap: 16px; }
   .wallet-split > div { padding: 18px; border-radius: 20px; border-color: #26304a; background: linear-gradient(160deg, rgba(34, 46, 82, .7), rgba(22, 29, 50, .7)); }
