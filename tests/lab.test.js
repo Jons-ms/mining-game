@@ -548,6 +548,39 @@ test('the night outside: the old picture on a phone, the city behind the cut-out
   assert.match(read('game.js'), /src: "lab-night\.js\?v=" \+ LAB_VERSION/);
 });
 
+test('the way in is light: the lift comes nearer without scale(), the city paints the building over itself, nothing else moves', () => {
+  // The same picture as with scale(size) after translate(x, y), but the browser draws no layer bigger than it is.
+  const [first, ...rest] = lab.zoom(24, -82, 60, (t) => t), last = rest.pop().transform;
+  assert.equal(first.transform, 'perspective(1000px) translate3d(0.000px,0.000px,0.000px)');
+  const [, eye, x, y, z] = last.match(/^perspective\((\d+)px\) translate3d\(([-\d.]+)px,([-\d.]+)px,([-\d.]+)px\)$/).map(Number), size = eye / (eye - z);
+  assert.ok(Math.abs(size - 24) < 0.01 && Math.abs(x * size + 82) < 0.1 && Math.abs(y * size - 60) < 0.1, last);
+  assert.equal(lab.zoom(12, 5, 5, (t) => t, true).pop().transform, 'translate(0.00px,0.00px) scale(1.0000)', 'out of the lift: it ends as it stands');
+  assert.match(read('lab.css'), /\.lab-root\.still \.lab :not\(\.lab-pet \*\)[^{]*\{ animation: none !important; \}/);
+
+  const log = [], context = () => new Proxy({}, { get: (own, name) => (name in own ? own[name] : name === 'createRadialGradient' ? () => ({ addColorStop() {} }) : (...args) => { if (name === 'drawImage') log.push(args[0].name); }), set: (own, name, value) => { own[name] = value; return true; } });
+  const old = { document: global.document, Image: global.Image }, pictures = [];
+  global.document = { hidden: false, createElement: () => ({ name: 'moving', getContext: context }) };
+  global.Image = class { constructor() { this.name = 'city'; pictures.push(this); } };
+  try {
+    const night = city.start({ getContext: context }, 'city.png', true);
+    let from = null;
+    night.cover((g, left) => { from = left; log.push('building'); });
+    assert.deepEqual(log, [], 'the picture is not here yet');
+    pictures[0].onload();
+    assert.deepEqual([log[0], log.at(-1), from], ['city', 'building', 500]);
+    log.length = 0;
+    night.cover(() => log.push('again'));
+    assert.deepEqual([log[0], log.at(-1)], ['city', 'again'], 'the frame on the screen is painted anew at once');
+    night.stop();
+  } finally { Object.assign(global, old); }
+});
+
+test('the wall behind the lift is a strip of the picture, not the whole building once more', () => {
+  const strip = lab.art(context(publicLab())).split('<div style="left:1574px;width:92px">')[1];
+  assert.equal((strip.match(/<img/g) || []).length, 4);
+  assert.equal((strip.match(new RegExp(`style="left:0;width:92px;object-fit:cover;object-position:-${lab.WORLD.lift}px 0"`, 'g')) || []).length, 4);
+});
+
 test('animations stop for a player who asked for less motion; no unsafe HTML', () => {
   assert.match(read('lab.css'), /prefers-reduced-motion: reduce[\s\S]*animation: none !important; transition: none !important/);
   for (const text of [read('lab.js'), read('lab-night.js'), read('lab.css')]) assert.doesNotMatch(text, /https?:\/\//);

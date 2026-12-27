@@ -218,13 +218,13 @@
   // building.png and its frames, then one layer for each thing the player has (docs/lab/DESIGN.md, section 3).
   function art({ lab, cards, now }) {
     const { vault, debt, working } = live(lab, now);
-    const picture = (x) => ["building", "building-f1", "building-f2", "building-f3"].map((name, i) => `<img alt="" draggable="false" class="${FRAMES[i]}" src="${partOf(name)}" style="left:${x}px">`).join("");
+    const picture = (style) => ["building", "building-f1", "building-f2", "building-f3"].map((name, i) => `<img alt="" draggable="false" class="${FRAMES[i]}" src="${partOf(name)}" style="${style}">`).join("");
     const box = (x, y, w, h, style, inner = "", tone = "") => `<span class="${tone}" style="left:${x * 2}px;top:${y * 2}px;width:${w * 2}px;height:${h * 2}px;${style}">${inner}</span>`;
     const shown = {
       chip: hasCoins(lab), mem: Boolean(lab.machines.mem.job) || hasParts(lab, "mem"), multi: Boolean(lab.multi), store: !isStoreEmpty(lab, cards),
       fund: lab.fund > 0, meter: working.length > 0, vault: Object.values(vault).some((value) => value > 0)
     };
-    let html = picture(0);
+    let html = picture("left:0");
     Object.entries(LAYERS).forEach(([name, [x, y, w, h]]) => {
       if (shown[name]) html += box(x, y, w, h, "", FRAMES.map((tone, i) => `<i class="${tone}" style="background:url(${partOf(name === "chip" && lab.multi ? "chip-multi" : name)}) ${-i * w * 2}px 0/${w * 8}px ${h * 2}px"></i>`).join(""));
     });
@@ -272,7 +272,7 @@
       });
     }
     // The lift shaft stands between x = 1508 and the outer wall, so the picture is shown in two parts.
-    return `<div style="left:0;width:${WORLD.lift}px">${html}</div><div style="left:1574px;width:92px">${picture(-WORLD.lift)}</div>`;
+    return `<div style="left:0;width:${WORLD.lift}px">${html}</div><div style="left:1574px;width:92px">${picture(`left:0;width:92px;object-fit:cover;object-position:${-WORLD.lift}px 0`)}</div>`;
   }
 
   // The dark floors, and the chip machine: it makes only chips of the players' own coins, and there are none yet.
@@ -1141,11 +1141,16 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
   let calmPref = false;
   const calm = () => calmPref || (typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches);
 
-  // Steps of an even zoom: the scale grows by the same ratio each moment. `out`: from the big picture back to 1.
+  // Steps of an even zoom: the size grows by the same ratio each moment. `out`: from the big picture back to 1.
+  // Into the lift the picture comes nearer (perspective) and is not made bigger with scale(): for scale() a browser first draws every
+  // layer as big as it will ever be in the movement, and a laptop froze on that for almost a second. On the way out the big moment is the
+  // first one, behind the light, and scale() is the lighter of the two.
+  const EYE = 1000;
   function zoom(big, dx, dy, ease, out) {
     return Array.from({ length: 41 }, (_, i) => {
-      const t = ease(i / 40), u = out ? 1 - t : t;
-      return { transform: `translate(${(dx * u).toFixed(2)}px,${(dy * u).toFixed(2)}px) scale(${Math.exp(u * Math.log(big)).toFixed(4)})` };
+      const t = ease(i / 40), u = out ? 1 - t : t, size = Math.exp(u * Math.log(big));
+      if (out) return { transform: `translate(${(dx * u).toFixed(2)}px,${(dy * u).toFixed(2)}px) scale(${size.toFixed(4)})` };
+      return { transform: `perspective(${EYE}px) translate3d(${(dx * u / size).toFixed(3)}px,${(dy * u / size).toFixed(3)}px,${(EYE - EYE / size).toFixed(3)}px)` };
     });
   }
 
@@ -1411,6 +1416,11 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
       studio.adopt(design);
     }
 
+    // The pixel letters on coins and cards. enter() waits for them; if they are late, what was drawn without them is drawn again.
+    const LETTERS = ['8px "Press Start 2P"', "АБВїєABC"];
+    const letters = () => (document.fonts && document.fonts.load ? document.fonts.load(...LETTERS) : Promise.reject(new Error("no fonts"))).then(() => true, () => false);
+    function lettersLater(again) { if (!(document.fonts && document.fonts.check && document.fonts.check(...LETTERS))) letters().then((here) => { if (here) again(); }); }
+
     // ---- The auction hall ----
     // What this device has already told the player: the ids of the news.
     const newsKey = () => "crypLabNews:" + host.uid;
@@ -1432,7 +1442,7 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
             return data;
           }
         });
-        if (document.fonts && document.fonts.load) document.fonts.load('8px "Press Start 2P"', "АБВїєABC").then(() => { if (auction) { auction.fonts(); render(); } }, () => {});
+        lettersLater(() => { if (auction) { auction.fonts(); render(); } });
       }
       if (auction.adopt(market, lab.news)) { cards = null; wonAsked = false; if (!wait) needCards(); }
       if (market) askedAt = host.serverNow();
@@ -1450,7 +1460,7 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
           design: () => (studio ? studio.design() : {}), nick: () => host.player().playerName || "CRYP", goto: (id, more) => go(id, more), toServer, send: async (type, payload) => { const data = await send("coins", { ...payload, do: type }); if (!data) coinsAskedAt = 0; return data; }, // somebody was faster: what is there now is asked for at once
           lab: () => lab, cards: () => (cards || []).filter((card) => !lab.field[card.id]).concat(Object.values(lab.field)), placed: () => placed(lab), mined: (id) => state().vault["own:" + id] || 0
         });
-        if (document.fonts && document.fonts.load) document.fonts.load('8px "Press Start 2P"', "АБВїєABC").then(() => { if (exchange) { exchange.fonts(); render(); } }, () => {});
+        lettersLater(() => { if (exchange) { exchange.fonts(); render(); } });
       }
       if (coins !== shownCoins) coinsAskedAt = host.serverNow();
       shownCoins = coins;
@@ -1573,6 +1583,24 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
       const aside = flat() && sheet ? sheet.offsetWidth / 2 : 0;
       if (fit) fit.style.transform = `translateX(${-aside}px) scale(${scale}) translateX(-195px)`;
       return { width, height, scale };
+    }
+
+    // For the flight the night becomes one picture on one canvas: growing, a canvas keeps its sharp pixels and costs nothing.
+    function flatten() {
+      const scene = el.night.querySelector(".lab-scene"), layers = [...scene.querySelectorAll("img")];
+      if (!layers.every((image) => image.complete && image.naturalWidth)) return; // a slow network: they fly as they are
+      const paint = (g, left) => {
+        g.globalAlpha = 1;
+        layers.forEach((image) => { g.globalCompositeOperation = image.classList.contains("lab-neon") ? "screen" : "source-over"; g.drawImage(image, left, 0); });
+        g.globalCompositeOperation = "source-over";
+      };
+      if (city) city.cover(paint);
+      else {
+        const canvas = Object.assign(document.createElement("canvas"), { className: "lab-tall", width: 195, height: 422 });
+        paint(canvas.getContext("2d"), 0);
+        scene.prepend(canvas);
+      }
+      layers.forEach((image) => { image.hidden = true; });
     }
 
     // The city moves only while it is on the screen.
@@ -2137,12 +2165,13 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
       lab = cards = night = tries = made = book = bank = swipe = gaveUp = null;
       looked = false;
       wait = skipped = false;
-      leaving = null;
+      leaving = hurry = null;
       ui = freshUi();
       markOpen(true);
       calmPref = calmOn();
       build();
       el.root.classList.toggle("calm", calmPref);
+      el.root.classList.add("still"); // until stir()
       document.documentElement.classList.add("lab-open");
       cover(true);
       history.pushState({ crypLab: true }, "");
@@ -2275,11 +2304,18 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
       // On a computer there is a whole city to look at: a little longer, and from the moment it is seen.
       const look = calm() || quick ? null : wide ? Promise.resolve(seen).then(() => sleep(1200)) : sleep(760);
       const touched = new Promise((resolve) => { hurry = resolve; });
-      const loading = Promise.all([load(), buildingPictures(), Promise.race([look, touched])]);
-      try {
-        await loading;
+      // The laboratory is drawn behind the night while the player looks at the building: nothing heavy is left for the flight.
+      const ready = Promise.all([load(), buildingPictures(), Promise.race([letters(), sleep(1500)])]).then(async () => {
+        // The coins and the cards of a floor are painted once and kept: floor by floor, so that the city does not stop for them.
+        for (const floor of quick ? [] : [exchange, auction, studio]) { if (mine === session && floor) { floor.world(); await sleep(20); } }
         if (mine !== session) return;
         settleIn();
+        if (!quick) await sleep(80);
+      });
+      try {
+        await Promise.all([ready, Promise.race([look, touched])]);
+        if (mine !== session) return;
+        hurry = null;
         if (skipped) arrive(); else fly();
       } catch (error) {
         if (mine !== session) return;
@@ -2295,8 +2331,8 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
       render(false);
     }
 
-    // Before the laboratory is drawn there is nowhere to go yet: enter() goes in as soon as everything is loaded.
-    function skip() { skipped = true; if (hurry) hurry(); if (lab && !el.lab.hidden) arrive(); }
+    // While enter() still waits for something, it goes in itself as soon as everything is loaded.
+    function skip() { skipped = true; if (hurry) hurry(); else if (lab && !el.lab.hidden) arrive(); }
 
     async function buyLab() {
       const data = await send("buy");
@@ -2325,7 +2361,9 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
       stopTimers();
       if (calm()) return arrive();
       const { width, height, scale } = fitNight();
-      const long = 1500;
+      const long = 1500, landing = 1400;
+      flatten();
+      at(long * 0.6, () => { if (city) city.stop(); }); // the lift fills the screen: the city is behind its light
       el.veil.className = "lab-veil light";
       play(el.night.querySelector(".lab-scene"), zoom(24, -82, height / 2 / scale - 428, (t) => Math.pow(t, 1.7)), { duration: long, easing: "linear" });
       play(el.veil, [{ opacity: 0 }, { opacity: 0, offset: .55, easing: "ease-in-out" }, { opacity: 1, offset: .96 }, { opacity: 1 }], { duration: long });
@@ -2333,9 +2371,10 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
         const cabin = cabinAt(ui.floor), { k, lift, up } = frameOf(width, height, cabin);
         const x = lift + 33 * k, y = (cabin + 19) * k - up; // the middle of the cabin
         el.lab.style.transformOrigin = `${x}px ${y}px`;
-        play(el.lab, zoom(12, width / 2 - x, height / 2 - y, (t) => 1 - Math.pow(1 - t, 3), true), { duration: 1400, easing: "linear", fill: "backwards" });
+        play(el.lab, zoom(12, width / 2 - x, height / 2 - y, (t) => 1 - Math.pow(1 - t, 3), true), { duration: landing, easing: "linear", fill: "backwards" });
         play(el.veil, [{ opacity: 1 }, { opacity: 0 }], { duration: 850, delay: 80, easing: "ease-in-out" });
         inside();
+        at(landing + 120, stir);
       });
     }
 
@@ -2344,7 +2383,10 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
       stopTimers();
       el.veil.getAnimations().forEach((animation) => animation.cancel());
       inside();
+      stir();
     }
+    // The machines, the servers and the lights begin to move only when the camera has stopped: about a hundred layers less for the way in.
+    function stir() { el.root.classList.remove("still"); }
     function inside() {
       night = null;
       el.lab.classList.remove("away");
@@ -2366,5 +2408,5 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
   }
 
   const running = typeof document === "undefined" ? {} : create();
-  return { ...running, WORLD, THINGS, cabinAt, scrollUp, nearestFloor, isFlat, fitOf, live, art, plates, minimap, alerts, panel, tagOf, hintOf, nightPanel, nightScene, effectOf, timeLeft, uah, num, count };
+  return { ...running, WORLD, THINGS, cabinAt, scrollUp, nearestFloor, isFlat, fitOf, live, art, plates, minimap, alerts, panel, tagOf, hintOf, nightPanel, nightScene, zoom, effectOf, timeLeft, uah, num, count };
 });
