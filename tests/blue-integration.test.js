@@ -1031,3 +1031,30 @@ test('Bitc on the market: read from market/bitc and decays with the server tau u
   api.applyBitcMarketDoc(null);
   assert.equal(elements.get('bitcMarketCount').textContent, '—');
 });
+
+test('mining is paid in portions: CRYP every 3 s, Blue every 10 s, Bitc every 15 s', () => {
+  const { api } = createGame();
+  api.setRenderNoop();
+  const state = api.newState(0);
+  state.slots[0] = { id: 'starter', name: 'GTX 1650', rate: 0.02, currency: 'cryp', cost: 250 };
+  state.slots[1] = { id: 'blue-rtx4060', name: 'RTX 4060', rate: 0.015, currency: 'blue', cost: 2400 };
+  state.hasThirdField = true;
+  state.thirdSlots[0] = { id: 'bitc-1', name: 'RTX 5080', rate: 4 / 3600, currency: 'bitc', cost: 40000 };
+  api.setState(state);
+  const seen = [];
+  for (let second = 1; second <= 30; second += 1) {
+    api.addMining(1);
+    const s = api.getState();
+    seen.push([second, s.cryp, s.blue, s.bitc]);
+  }
+  const at = (second) => seen[second - 1];
+  assert.equal(at(2)[1], 0, 'no CRYP before 3 s');
+  assert.ok(Math.abs(at(3)[1] - 0.06) < 1e-9, 'CRYP portion at 3 s = 0.02 x 3');
+  assert.ok(Math.abs(at(5)[1] - 0.06) < 1e-9, 'CRYP stays between portions');
+  assert.equal(at(9)[2], 0, 'no Blue before 10 s');
+  assert.ok(Math.abs(at(10)[2] - 0.15) < 1e-9, 'Blue portion at 10 s = 0.015 x 10');
+  assert.equal(at(14)[3], 0, 'no Bitc before 15 s');
+  assert.ok(Math.abs(at(15)[3] - 15 * 4 / 3600) < 1e-9, 'Bitc portion at 15 s');
+  assert.ok(Math.abs(at(30)[1] - 0.6) < 1e-9 && Math.abs(at(30)[2] - 0.45) < 1e-9 && Math.abs(at(30)[3] - 30 * 4 / 3600) < 1e-9,
+    'over 30 s the total equals the old per-second mining');
+});
