@@ -11,7 +11,7 @@
    * of a card is in the card (`look`) and changes only while the card lies in the storage. A change is shown at once and sent to
    * the server a moment later (save()); only a purchase waits for the server. The server's rules: functions/lib/lab-design.js.
    */
-  const { Painter, Sheet, PAL, INKS, LISTS, FAMILY, WORD, PARTS, FORMS, SCENES, METALS, LOOK, spot, money, mix, loadSkins } = root.CrypLabPaint;
+  const { Painter, Sheet, PAL, INKS, LISTS, FAMILY, WORD, PARTS, FORMS, METALS, LOOK, spot, money, loadSkins, skinHtml, lineCss } = root.CrypLabPaint;
 
   const HOME = ["view", "print", "press", "grave", "plot", "neon", "paint", "show"]; // from left to right; the lift is on the right
   const ROW = ["paint", "neon", "plot", "grave", "press", "print", "show", "view"]; // the rows of design-body.png and its light
@@ -36,7 +36,6 @@
   const SAVE_EVERY_MS = 30000;
   const SHEETS = [["scene", "Картина"], ["sky", "Кольори"], ["frame", "Рамка"], ["ink", "Напис"], ["gleam", "Ефект"]]; // the parts of a bank card
   const LIGHTS = [["glow", "Сяйво"], ["fan", "Вентилятори"], ["colour", "Кольори"]]; // the parts of the neon workshop
-  const SKIN_ROWS = Object.keys(SCENES).length;
   const KINDS = { card: "Відеокарти", coin: "Монети", bank: "Банківські картки" }; // what can stand in the showcase
   const TAKEN = ["CRYP", "BLUE", "BITC"]; // short names of the game's own coins
   const UNDO = "M9 5L4 10l5 5M4 10h10a5 5 0 010 10h-4";
@@ -271,10 +270,10 @@
     // The picture of a bank card with its colours, its frame and its effect. Until the pictures have come it is plain.
     function skin(one) {
       const face = cached("skin" + [one.scene, one.sky, one.frame], () => { const sheet = painter.skin(one); return sheet ? url(sheet) : ""; });
-      return `<i class="skin" style="${face ? `background:url(${face}) 0 0/100% 100%` : `background-position:0 ${SCENES[one.scene][2] / (SKIN_ROWS - 1) * 100}%`}">${one.gleam === "none" ? "" : `<i class="gleam ${one.gleam}"></i>`}</i>`;
+      return skinHtml(one, face);
     }
     // The colour of its letters: a class, and the colour of the picture for the two that follow it.
-    const inkOf = (one) => ({ tone: "ink-" + one.ink, line: cached("line" + [one.scene, one.sky], () => `rgb(${mix(painter.lineOf(one), [255, 255, 255], .5).map(Math.round)})`) });
+    const inkOf = (one) => ({ tone: "ink-" + one.ink, line: cached("line" + [one.scene, one.sky], () => lineCss(painter, one)) });
     // The bank card of the player's coin, as in the vault.
     function bankCard() {
       const now = coin(), { tone, line } = inkOf(now);
@@ -325,13 +324,13 @@
     }
     // All the coins of the player: drafts and issued ones.
     function shelf() {
-      const now = coinNow(), full = design.coins.length >= COINS_MAX;
+      const now = coinNow(), full = drafts() >= COINS_MAX;
       const tile = (one) => coinTile(one, "coin", one.id === now.id);
       return `<div class="lab-tiles shelf"><h3>Мої монети</h3><div>${full ? "" : `<button type="button" class="new" ${act("newCoin")}><b>+</b><span>Нова</span></button>`}${design.coins.map(tile).join("")}</div></div>`
         + `<div class="lab-pair even">${button("Зробити копію", "copyCoin", "", "lab-quiet", full)}${button("Видалити", "dropCoin", "", "lab-quiet", now.issued)}</div>`
         + (host.coins && host.coins() && !now.issued ? button("Далі: зробити чип", "way", "", "lab-btn", !now.name.trim() || !now.tick.trim()) : "")
         + (host.trial && !now.issued ? button("Випустити (проба)", "ask", "", "lab-btn gold") : "")
-        + note(host.coins && host.coins() && !now.issued ? "Коли монета намальована, їй потрібен чип: він її майнитиме." : !host.trial && !now.issued ? "Випускати монети можна буде, коли відкриється Ринок монет. Чернетки збережуться." : full ? `Більше ${COINS_MAX} дизайнів не поміститься. Видали чернетку, щоб почати нову.` : "Хочеш кілька виглядів для однієї монети? Зроби копії, зміни кожну й випусти найкращу.");
+        + note(host.coins && host.coins() && !now.issued ? "Коли монета намальована, їй потрібен чип: він її майнитиме." : !host.trial && !now.issued ? "Випускати монети можна буде, коли відкриється Ринок монет. Чернетки збережуться." : full ? `Більше ${COINS_MAX} чернеток не поміститься. Видали одну, щоб почати нову.` : "Хочеш кілька виглядів для однієї монети? Зроби копії, зміни кожну й випусти найкращу.");
     }
     const lockedNote = () => `<div class="lab-warn">Монету ${plain(coinNow().tick)} випущено. Її назва, вигляд і картка вже не зміняться.</div>` + button("Зробити копію і змінити", "copyCoin", "edit", "lab-btn");
     // A card on a server or in repair is only looked at.
@@ -496,7 +495,7 @@
       unstick: () => { keep(); change((old) => ({ stickers: old.stickers.slice(0, -1) })); },
       keepColour: () => {
         tidy();
-        if (Object.keys(open() === "press" ? design.metals : design.paints).length >= MADE_MAX) { host.toast(`Більше ${MADE_MAX} своїх кольорів не поміститься.`); return; }
+        if ((open() === "press" ? loose("metals", ["metal", "edge"]) : loose("paints")) >= MADE_MAX) { host.toast(`Більше ${MADE_MAX} своїх кольорів не поміститься.`); return; }
         if (open() === "press") {
           const id = nextId("metal", design.metals);
           design = { ...design, metals: { ...design.metals, [id]: painter.metalsOf(coinNow()).mix.map(toHex) } };
@@ -534,7 +533,7 @@
         changed();
         tilesSoon(0);
       },
-      draw: (kind) => { tidy(); if (Object.keys(design.drawings).length >= DRAWINGS_MAX) { host.toast(`Більше ${DRAWINGS_MAX} своїх малюнків не поміститься.`); return; } s = { ...s, trial: null, wipe: false, draw: { group: kind, dots: Array(256).fill(".") } }; host.render(); drawPad(); },
+      draw: (kind) => { tidy(); if (loose("drawings", ["icon"]) >= DRAWINGS_MAX) { host.toast(`Більше ${DRAWINGS_MAX} своїх малюнків не поміститься.`); return; } s = { ...s, trial: null, wipe: false, draw: { group: kind, dots: Array(256).fill(".") } }; host.render(); drawPad(); },
       ink: (ink) => { s = { ...s, ink }; host.render(); },
       drawBack: () => { s = { ...s, draw: null }; host.render(); },
       drawClear: () => { s.draw.dots.fill("."); drawPad(); },
@@ -571,8 +570,11 @@
     const sign = (value) => JSON.stringify(value, (_, one) => (one && typeof one === "object" && !Array.isArray(one) ? Object.fromEntries(Object.entries(one).sort()) : one));
     const freshId = () => { let n = design.coins.length + 1; while (design.coins.some((one) => one.id === "c" + n)) n += 1; return "c" + n; };
     function openCoin(id) { tag = null; s = { ...s, coin: id, trial: null, ask: false }; host.render(); tilesSoon(0); }
+    // Only the drafts are counted, and of the player's own colours and drawings only what is not on an issued coin: it stays there for ever.
+    const drafts = () => design.coins.filter((one) => !one.issued).length;
+    const loose = (list, fields = []) => { const kept = design.coins.filter((one) => one.issued).flatMap((one) => fields.map((field) => one[field])); return Object.keys(design[list]).filter((id) => !kept.includes(id)).length; };
     function addCoin(like, edit = false) {
-      if (design.coins.length >= COINS_MAX) { host.toast(`Більше ${COINS_MAX} дизайнів монет не поміститься.`); return; }
+      if (drafts() >= COINS_MAX) { host.toast(`Більше ${COINS_MAX} чернеток монет не поміститься.`); return; }
       keep();
       const id = freshId(), i = design.coins.indexOf(coinNow()) + 1, coins = [...design.coins];
       coins.splice(like.metal ? i : coins.length, 0, { ...COIN, ...like, id }); // a copy lies next to its original

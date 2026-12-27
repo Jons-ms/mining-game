@@ -328,6 +328,12 @@ test('a transfer: the number itself tells the bank and the currency, the server 
   assert.match(who(kira, { who: KIRA }), /Kira_27 Сховище Той самий банк лабораторії/);
   assert.match(who(OWN.cryp.cardNumber, { who: { nickname: 'Maks_GG' } }), /Maks_GG Звичайний Банк Це переказ в інший банк/);
   assert.match(who(OWN.cryp.cardNumber, { who: { nickname: 'Гравець 1', own: true } }), /Гравець 1 Звичайний Банк Твоя картка в іншому банку/);
+  // The coins of the players: every one has four digits of its own, known from the market.
+  const market = { coins: [{ id: 'm1', code: '3005', tick: 'OWL' }, { id: 'm7', code: '3012', tick: '<b>' }] }, mine = { ...NUMBERS, 'coin:m1': cardNo('3005') };
+  const hint = (to, currency = 'cryp') => { const found = lab.hintOf(to, currency, mine, market); return found && found.text; };
+  assert.equal(hint('3005'), 'Це картка OWL, а ти переказуєш CRYP.');
+  assert.equal(hint('3012'), 'Це картка &#60;b&#62;, а ти переказуєш CRYP.');
+  assert.match(hint('3006'), /Такого номера немає/);
   assert.match(vaultOf({ step: 'send', currency: 'cryp', to: kira, who: { ...KIRA, nickname: '<img src=x>' } }), /&#60;img src=x&#62;/, 'a nickname is never a part of the page');
 });
 
@@ -500,7 +506,17 @@ test('worn cards: the note on the entry, the card, the way to the multi-machine'
   assert.match(multi({ step: 'worn' }), /Жодна карта не потребує ремонту/);
   assert.match(multi({ step: 'repair', view: 'a' }, undefined, { cards }), /Відремонтувати карту\? .*Триватиме 30 хв .*Запущену роботу скасувати не можна\. Назад Запустити$/);
   assert.match(multi({ tab: 'melt', step: 'melt', view: 'mem:248' }), /Переплавити деталь\? Пам’ять 62 % Повернеться 18 г міді · 12 г пластику · 45 г кремнію Триватиме 10 хв/);
-  assert.match(multi({ tab: 'level' }), /Ремонт карти 30 хв → 20 хв Переплавка 10 хв → 7 хв .*Покращити мультистанок · 40\s000 ₴$/);
+  assert.match(multi({ tab: 'level' }), /Ремонт або переплавка карти 30 хв → 20 хв Переплавка деталі 10 хв → 7 хв .*Покращити мультистанок · 40\s000 ₴$/);
+  // A whole card: the weakest first, worn ones too; a card that is being repaired cannot be chosen.
+  const bitc = engine.publicCard(card('m', { chip: 'bitc', parts: [400, 400, 400, 400, 400] })), melt = (ui, more = { cards: [bitc, ...cards] }, change) => multi({ tab: 'melt', ...ui }, change, more);
+  assert.match(melt({}), /Деталь 10 хв Карта 30 хв Обрати карту Обрати деталь$/);
+  assert.match(melt({ step: 'meltCards' }), /Обери карту .*CRYP .*20 % .*Bitc 12 Bitc\/год .* 100 % Карту із сервера спершу зніми на склад\.$/);
+  assert.match(melt({ step: 'meltCards' }, { cards: [] }), /На складі немає карт/);
+  assert.match(melt({ step: 'meltCard', view: 'm' }), /Переплавити карту\? .*Повернеться 180 г міді · 138 г алюмінію · 129 г пластику · 87 г кремнію Триватиме 30 хв Карта зникне назавжди, разом із її дизайном\. Чип із Магазину сировини не дає\. Назад Переплавити$/);
+  const melting = (over) => (stored) => { stored.multi.job = { kind: 'melt', part: 'card', chip: 'bitc', startedAt: NOW, endsAt: NOW + 30 * 60000, ...over }; };
+  assert.match(melt({}, undefined, melting({})), /Переплавка карти 30 хв/);
+  assert.match(melt({}, undefined, melting({ endsAt: NOW })), /Переплавка карти завершено Сировина чекає в мультистанку/);
+  assert.match(melt({ result: { kind: 'melt', part: 'card', chip: 'own:c1' } }), /Карту переплавлено Мідь \+ 192 г Алюміній \+ 138 г Пластик \+ 135 г Кремній \+ 177 г/);
   // A card in repair lies in the storage list, but nothing can be done with it.
   const busy = publicLab((stored) => { stored.multi = { level: 1, job: { kind: 'repair', cardId: 'a', startedAt: NOW, endsAt: NOW + 30 * 60000 } }; });
   assert.match(words(lab.panel(context(busy, { sel: 'store', tab: 'cards' }, { cards }))), /CRYP У ремонті 20 %/);

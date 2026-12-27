@@ -44,6 +44,7 @@
   fund,
   electricity: { meterHour, meterKwMs, autoPay: false, bills: [], debt: 0, prepaid: 0 },
   dRate,                               // Bitc per hour this lab has in D right now
+  coinCards: {},                       // { m1: "3005…" }: the cards of the coins of other players this one has ever bought
   numbers: null,                       // or { uah: "3001…", cryp: "3002…", blue: "3003…", bitc: "3004…" }: the cards of the vault
   topUp: { day, uah },                 // ₴ from the ordinary bank into the own vault today (Kyiv day)
   days: { "2026-12-23": { cryp, blue, bitc, light, fund } }, // mined, ₴ paid for the light, ₴ that came into the Fund; the last 14 days, no zeros
@@ -59,7 +60,7 @@
 ```
 
 - **Відсоток зберігаємо цілим числом чвертей** `q = відсоток × 4` (0–400), бо крок вдалості 0,25 %. Ключ у `parts` — `q`, значення — кількість. Так документ не росте разом зі складом.
-- `job`: `{ kind: "make" | "improve" | "repair" | "melt", startedAt, endsAt, ... }`; для `improve` — `sliders`, для `repair` — `cardId`, для `melt` — `part`, `q`.
+- `job`: `{ kind: "make" | "improve" | "repair" | "melt", startedAt, endsAt, ... }`; для `improve` — `sliders`, для `repair` — `cardId`, для `melt` — `part`, `q`, а для цілої карти `part: "card"` і `chip` (самої карти вже немає).
 
 ### `labs/{uid}/cards/{cardId}` — карти на складі й у ремонті
 
@@ -115,17 +116,21 @@ Card = { id, chip, parts: [q mem, cool, power, board, firm], limitMs, workedMs, 
 
 ```js
 {
-  ids, names: { [uid]: nick },
-  coins: { m1: { id: "m1", uid, drawn: "c1", name, tick, design, batch, openedAt, start, issued, left, reserve, share, rest, last, earned,
+  ids, codes: 3005,                       // the last first-four-digits given to a coin
+  names: { [uid]: nick },
+  coins: { m1: { id: "m1", uid, code: "3005", drawn: "c1", name, tick, design, batch, openedAt, start, issued, left, reserve, share, rest, last, earned,
                  flow: { first, days }, hist: [[at, price]] } },   // up to 64 points
   offers: [{ id, uid, coin: "m1", n, price, cost }],
-  hold: { [uid]: { m1: { n, cost } } }
+  hold: { [uid]: { m1: { n, cost } } },
+  sent: [{ id, from, to, coin: "m1", n, fee, cost }]   // on the way from card to card; id: the transfer in transfers/
 }
 ```
 
 - У монети дві назви: `m1` на Ринку і `c1` (`drawn`) у дизайні творця. Творець бачить і надсилає `c1`, інші — `m1`. `publicBoard()` не віддає `uid`; `share`, `rest`, `earned`, `closing` бачить лише творець.
 - `design` — вигляд монети разом зі своїми кольорами й малюнком творця (`packCoin`, поле `made`), бо в інших гравців їх немає.
-- Монету створює перша прив'язка чипа (`bind`), в одній транзакції з лабораторією й дизайном.
+- Монету створює перша прив'язка чипа (`bind`), в одній транзакції з лабораторією й дизайном. Скільки монет у гравця, не рахуємо: до 5 відкритих партій перевіряє `issue`, а місце в документі — `create` (`ROOM`, 600 КБ). Графік закритої партії не зберігаємо.
+- `code` — перші чотири цифри карток монети. Монети, створені до карток, отримують їх під час читання (`newBoard`) за порядком появи; зберігаються з першим записом документа.
+- **Картка купленої монети:** `exchange()` після купівлі, а для куплених раніше `lateCards()` на вході (`state`). Номер лежить у `labs/{uid}.coinCards` і в `cardNumbers/{номер} = { uid, currency: "coin:m1", bank: "lab" }`. `deleteAccount` їх видаляє.
 - **Фонд → резерви.** `toFund()` ділить кожне надходження одразу, але частки монет збираються в `labs/{uid}.feeds.due`, щоб не писати спільний документ із кожним heartbeat. У резерв їх переносить `feed()`: перед кожною дією творця на Ринку, а інакше раз на годину гри (`pourDue` в `enter()` і `act()`). Тож ціна резерву може відставати щонайбільше на годину гри творця.
 - `perDay` (прогноз) — середнє надходження Фонду за останні 7 днів × частка. Творець перестав грати — за тиждень прогноз падає до нуля.
 - Гроші іншим гравцям (продаж, 3 %, закриття) додаються до їхніх `vault.uah` і `coinNews` тією ж транзакцією, без дорахунку часу, як на Аукціоні.
@@ -210,7 +215,7 @@ Card = { id, chip, parts: [q mem, cool, power, board, firm], limitMs, workedMs, 
 | `install` / `remove` | `{ cardId, server, slot }` / `{ server, slot }` | слот відкритий і вільний |
 | `buyServer` / `buyColumn` | `{ server }` | |
 | `repair` | `{ cardId }` | мультистанок вільний, карта на складі, `worn`, вистачає сировини |
-| `melt` | `{ part, q }` | мультистанок вільний, деталь є |
+| `melt` | `{ part, q }` або `{ cardId }` | мультистанок вільний, деталь є; карта на складі й не в ремонті. Карту видаляємо одразу, сировина приходить із `take` |
 | `pay` | `{ amount }` або `{ all: true }` | ₴ зі Сховища, не більше за борг і рахунки. `result` — для надрукованого чека: `{ amount, parts: [{ hour, amount, debt }], owed, prepaid }` |
 | `prepay` | `{ amount }` | ₴ зі Сховища, мінімум 0,01, до 2 знаків. Спершу борг, потім рахунки, решта в `prepaid`. `result` — як у `pay` |
 | `autoPay` | `{ on }` | |
@@ -219,7 +224,7 @@ Card = { id, chip, parts: [q mem, cool, power, board, firm], limitMs, workedMs, 
 | `designCard` | `{ cardId, look }` | карта лежить на складі (не на сервері й не в ремонті); `look: null` знімає фарбу. `result: { card }` |
 | `market` | `{ do: "bid", id, amount }`, `"buy"`, `"drop"`, `"undo"` з `{ id }`, `"sell"` з `{ mode, price, hours?, cardId }` або `{ mode, price, hours?, part, q }`, `"order"` з `{ want, price }`, `"give"` з `{ id, cardId }` або `{ id, part, q }` | Аукціон (RULES.md, розділ 13). `result: { saved: [карти, що прийшли на склад], dropped: [id карт, що пішли], item? }` |
 | `marketLook` | `{ rev }` | лише подивитись, без записів. Якщо `rev` той самий, відповідь — `{ result: { same: true } }` |
-| `bind` | `{ q, coin }` | мультистанок куплено й вільний, чип покращено, монета має назву й вільне коротке ім'я, до 5 монет |
+| `bind` | `{ q, coin }` | мультистанок куплено й вільний, чип покращено, монета має назву й вільне коротке ім'я |
 | `coins` | `{ do: "issue", id, n, price, share }`, `"reprice"` з `{ id, price }`, `"promise"` з `{ id, share }`, `"offer"` з `{ id, n, price }`, `"take"` з `{ offer }`, `"buy"` з `{ id, n, most }`, `"giveBack"` з `{ id, n }`, `"close"` з `{ id }` | Ринок монет (RULES.md, розділ 14). `most` — скільки гравець погодився заплатити: якщо ціна зросла, дія відхиляється |
 | `coinsLook` | `{ rev }` | як `marketLook`, для Ринку монет |
 | `bookOpened` | | |
@@ -238,6 +243,8 @@ Card = { id, chip, parts: [q mem, cool, power, board, firm], limitMs, workedMs, 
 | `labCreate` | `{ currency, amount, cardNumber, fee, all?, comment?, opId }` | `{ id, status: "pending" або "done", executeAt, amount, receive, lab, state? }`. Комісію рахує й браузер; не збіглась — `aborted`. `all: true` — суму визначає сервер, бо монети далі майняться |
 | `labHistory` | | `{ items, pending }` |
 | `complete` / `cancel` | `{ id }` | спільні з Банком |
+
+**Куплені монети** (`currency: "coin:m1"`) ідуть тими самими діями, але своїм шляхом: `createCoins()` і `finishCoins()`. Монети лежать у `labCoins/main`, тож лабораторії гравців не змінюються; на 10 секунд вони переходять у `sent`, а `land()` віддає їх отримувачу або повертає. Що каже `sent`, те й діє: немає там запису — переказ скасовано (партію закрито, акаунт видалено). Ціна: пошук 3 читання й 1 запис, переказ 8 і 4, завершення 5 і 3 (`functions/test/lab-coin-cards.test.js`).
 
 Назви окремі, щоб старий сервер відмовив, а не зняв гроші зі звичайного Банку. `quote` і `create` звичайного Банку самі бачать, що картка належить Сховищу.
 
@@ -265,7 +272,7 @@ Card = { id, chip, parts: [q mem, cool, power, board, firm], limitMs, workedMs, 
 - Останні спроби — з сервера (`lab.tries`). Старий список пристрою (`localStorage`, ключ з `uid`) переїжджає на сервер один раз, під час входу (`bringTries`).
 - Дизайн зберігається у фоні: поки гравець малює, не частіше ніж раз на 30 с, а також коли він закриває меню, виходить, ховає гру, ставить карту на сервер або віддає в ремонт (`designSave`, потім `designCard` для кожної зміненої карти). Ці дві дії не блокують інших. Незбережене через збій лишається в браузері й іде з наступною зміною.
 - Ціна Аукціону у Firestore (рахує `functions/test/lab-market.test.js`): вхід у лабораторію +1 читання; ставка, купівля, продаж, замовлення — 3–5 читань і 3–6 записів. Поки меню Аукціону відкрите, гра питає ринок раз на 10 с: 1 читання, якщо нічого не змінилось, 2 — якщо змінилось, записів немає. Поки меню закрите, але в гравця є свої речі, ставки чи замовлення, — раз на хвилину; інакше й коли вкладка прихована — ніколи.
-- Ціна Ринку монет у Firestore (рахує `functions/test/lab-exchange.test.js`): вхід у лабораторію +1 читання; прив'язка, випуск, купівля, продаж — 3–4 читання й 3–4 записи; монета в продажу коштує творцеві ще 1 читання й 1 запис на годину гри. Поки меню Ринку відкрите — 1 читання на хвилину (2, якщо щось змінилось), без записів (рішення власника 2026-12-26); закрите, але в гравця щось продається, — раз на 2 хвилини; інакше ніколи.
+- Ціна Ринку монет у Firestore (рахує `functions/test/lab-exchange.test.js`): вхід у лабораторію +1 читання; прив'язка, випуск, купівля, продаж — 3–4 читання й 3–4 записи (перша купівля монети ще по одному: номер картки); монета в продажу коштує творцеві ще 1 читання й 1 запис на годину гри. Поки меню Ринку відкрите — 1 читання на хвилину (2, якщо щось змінилось), без записів (рішення власника 2026-12-26); закрите, але в гравця щось продається, — раз на 2 хвилини; інакше ніколи.
 - Ціна дизайну у Firestore: вхід у лабораторію +1 читання; якщо у вітрині карта зі складу, перший приїзд на поверх читає список складу (раз за вхід); `designSave` і `designBuy` — 3 читання й 3 записи; `designCard` — 4 читання й 3 записи. Без змін запитів немає: heartbeat документ дизайну не читає, слухачів немає.
 - Вкладка прихована → heartbeat зупиняється, як зараз; для лабораторії це «гравець вийшов».
 

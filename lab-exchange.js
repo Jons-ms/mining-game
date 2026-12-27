@@ -8,17 +8,17 @@
    *  - world(): a coin of the market on the stand, the coins the player has bought over the table, a lamp for every coin the player creates;
    *  - panel(room): one menu with three tabs: the market, my coins, create. One screen asks one thing, the rest is under «Докладніше».
    * `market` comes from the server (lab.coins; functions/lib/lab-coins.js, publicBoard): { rev, coins, offers }, with the Fund and the news of the
-   * laboratory (lab.fund, lab.fundDay, lab.coinNews). A coin: { id, name, tick, nick, mine, design, batch, openedAt, start, issued, left,
+   * laboratory (lab.fund, lab.fundDay, lab.coinNews). A coin: { id, code (the first four digits of its cards in the vault), name, tick, nick, mine, design, batch, openedAt, start, issued, left,
    * reserve, last, perDay, hist: [[at, price]], hold: { n, cost }, and for the creator: share, rest, earned, closing: { sold, mine, out, rest } }.
    * An offer: { id, coin, nick, mine, n, price }. A coin of the player has the id it has in lab.design ("c3"), a coin of another player one of
    * its own. A drawn coin without a chip (lab.design) is here too, as a draft: its page shows the way to go.
    * All the money goes through the vault. What is only shown here is decided by the server.
    */
   const N = root.CrypLabNumbers;
-  const { Painter, Sheet, METALS } = root.CrypLabPaint;
+  const { Painter, Sheet, METALS, skinHtml, lineCss } = root.CrypLabPaint;
   const FLOOR = 0, LEFT = 32, TOP = 33, DAY = 24 * N.HOUR_MS;
   const PEACH = "#FFC59A", SKY = "#9BD8FF", LILAC = "#C9A8FF", MINT = "#7BEFA6";
-  const FEE = 0.03, CLOSE_DAYS = 30, SLOTS = 5;
+  const FEE = 0.03, CLOSE_DAYS = 30, SLOTS = 5; // SLOTS: coins of one player on the market at a time
   // The places of the hall: [name, colour, what the camera looks at, from, to (native pixels), icon]
   const ROOMS = {
     rates: ["Ринок", PEACH, 640, 600, 736, "M12 3a9 9 0 100 18 9 9 0 000-18M12 8v8M9 10h4"],
@@ -86,7 +86,9 @@
     const coinNow = () => byId(s.view) || null;
     const open = () => market.coins.filter((coin) => coin.left > 0);
     const mine = () => market.coins.filter((coin) => coin.mine);
-    const own = () => mine().concat(drafts());
+    // Those on the market first, then those that may go there; the lamps show the first five.
+    const own = () => { const place = (coin) => (coin.left ? 0 : ready(coin) ? 1 : coin.draft ? 3 : 2); return mine().concat(drafts()).sort((a, b) => place(a) - place(b)); };
+    const isFull = () => mine().filter((coin) => coin.left > 0).length >= SLOTS;
     const minedOf = (coin) => (coin.draft ? 0 : host.mined(coin.id)), ready = (coin) => Math.floor(minedOf(coin) + 1e-9);
     const held = () => open().filter((coin) => !coin.mine && coin.hold.n > 0).sort((a, b) => worthOf(b) - worthOf(a));
     const worthOf = (coin) => (coin.mine ? N.round(coin.hold.n * priceOf(coin), 2) : returnOf(coin, coin.hold.n).get); // what they bring at once
@@ -136,6 +138,15 @@
     });
     const toneOf = (coin) => { const { edge, made } = coin.design, tone = METALS[edge], own = ((made || (coin.draft && host.design()) || {}).metals || {})[edge]; return own ? own[1] : tone && tone[2] ? tone[2][1] : "#FFD95E"; };
     const picture = (coin) => `<img class="coin" alt="" src="${face(coin)}">`;
+    // The cards in the vault: a card for every coin the player has ever bought, as its creator has drawn it. Until the pictures of the cards
+    // have come nothing is kept.
+    const kept = (key, make) => { if (!faces.has(key)) { const value = make(); if (!value) return ""; faces.set(key, value); } return faces.get(key); };
+    function cards(numbers) {
+      return market.coins.filter((coin) => !coin.mine && numbers[coin.id]).map((coin) => {
+        const { scene, sky, frame, ink } = coin.design, painter = painterOf(coin), sheet = kept("skin" + [scene, sky, frame], () => { const drawn = painter.skin(coin.design); return drawn && url(drawn); });
+        return { id: coin.id, code: coin.code, name: plain(coin.name), tick: plain(coin.tick), nick: plain(coin.nick), colour: toneOf(coin), tone: "ink-" + ink, skin: skinHtml(coin.design, sheet), line: sheet ? kept("line" + [scene, sky], () => lineCss(painter, coin.design)) : "#FFFFFF", worth: worthOf(coin), cost: coin.hold.cost };
+      });
+    }
 
     // ---- Words ----
     const money = (value) => (value >= 10000 ? num(value) + " ₴" : uah(value));
@@ -293,7 +304,7 @@
         + (named && free ? `<div class="lab-offer"><h3>Фонд пропонує віддати в резерв</h3><div class="lab-seg share" role="group" aria-label="Відсоток Фонду">${offered}</div>${slide("Або свій відсоток", share, 0, free)}</div>` : "")
         + `${named ? (free ? "" : hint(tip)) + promiseOf(price, (coin.rest + behind(fundNow(), share)) / n) : ""}`
         + `${more(text(`Резерв — це гроші за монетою: з них покупцеві платять, якщо він захоче здати її. ${share} % — це частина того, що вже є у Фонді (${uah(market.fund)}), і така сама частина всього, що приходитиме (≈ ${uah(Math.round(market.fundDay))} на день).`))}</div>`,
-        foot: (rest < 0 ? text(`Намайнено лише ${coins(all)}.`, "hot") : "") + go(named ? `Випустити ${num(n)} по ${money(price)}` : !n ? "Впиши кількість" : price >= 0.01 ? "Випустити" : "Впиши ціну", "step", "issueSure", { off: !named }) };
+        foot: (isFull() ? hint(`На Ринку вже ${SLOTS} твоїх монет. Закрий партію однієї з них, і вийде ця.`) : "") + (rest < 0 ? text(`Намайнено лише ${coins(all)}.`, "hot") : "") + go(named ? `Випустити ${num(n)} по ${money(price)}` : !n ? "Впиши кількість" : price >= 0.01 ? "Випустити" : "Впиши ціну", "step", "issueSure", { off: !named || isFull() }) };
     }
     function priceForm(coin) {
       const now1 = offersOf(coin.id).find((one) => one.mine), price = typed(s.price), named = price >= 0.01, left = coin.hold.n + (now1 ? now1.n : 0), base = now1 ? now1.price : coin.start;
@@ -345,7 +356,7 @@
       },
       issue: () => {
         const list = own();
-        return { body: `<div class="lab-total"><span>Усього у Фонді</span><b>${uah(Math.round(market.fund))}</b><em class="up">+${uah(Math.round(market.fundDay))} за день</em></div>` + (list.length ? `<div class="lab-lots" data-key="issue">${list.map(issueRow).join("")}</div>` : "")  + more(text(`У Фонд іде 30 % грошей за світло лабораторії, 20 % вартості того, що вона намайнила, і весь заробіток карт із твоїми чипами. Забрати ці гроші не можна: вони йдуть лише в резерв твоїх монет.`)), foot: (mine().length >= SLOTS ? hint(`Одночасно можна мати до ${SLOTS} власних монет.`) : "") + go("Нова монета", "goto", "d_press", { off: mine().length >= SLOTS }) };
+        return { body: `<div class="lab-total"><span>Усього у Фонді</span><b>${uah(Math.round(market.fund))}</b><em class="up">+${uah(Math.round(market.fundDay))} за день</em></div>` + (list.length ? `<div class="lab-lots" data-key="issue">${list.map(issueRow).join("")}</div>` : "")  + more(text(`У Фонд іде 30 % грошей за світло лабораторії, 20 % вартості того, що вона намайнила, і весь заробіток карт із твоїми чипами. Забрати ці гроші не можна: вони йдуть лише в резерв твоїх монет.`)), foot: go("Нова монета", "goto", "d_press") };
       }
     };
 
@@ -404,7 +415,7 @@
     };
 
     return {
-      adopt, every, rev: () => market.rev, world, panel, bigScreen,
+      adopt, every, rev: () => market.rev, world, panel, bigScreen, cards, coinFace: (id) => face(byId(id)),
       // The way of this coin (from the studio); the chip that has just been bound (from the multi-machine).
       show: (id) => { s = { ...fresh("issue"), view: id }; },
       bound: (id, q) => { show = { id, title: "ПРИВ’ЯЗАНО", words: ["Монет за годину", "до " + num(q / 4, 1)], rows: "", table: q }; }, isShown: () => Boolean(show), closeShown: () => ACTS.showEnd(),

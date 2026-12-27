@@ -11,11 +11,11 @@ const engine = require('../functions/lib/lab-engine.js');
 
 // The module with a painter that draws nothing.
 class Sheet { constructor() { this.d = []; } put() {} show() {} }
-class Painter { coinSheet() { return new Sheet(); } }
+class Painter { coinSheet() { return new Sheet(); } skin() { return images.skins ? new Sheet() : null; } }
 const document = { createElement: () => ({ toDataURL: () => 'data:', getContext: () => ({ drawImage() {} }) }) };
 const images = []; // the pictures the module has asked for
 class Image { constructor() { images.push(this); } }
-const self = { CrypLabNumbers: N, CrypLabPaint: { Painter, Sheet, METALS: {} } };
+const self = { CrypLabNumbers: N, CrypLabPaint: { Painter, Sheet, METALS: {}, skinHtml: (one, face) => `<i>${one.scene} ${face}</i>`, lineCss: () => 'rgb(1,2,3)' } };
 vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'lab-exchange.js'), 'utf8'), { self, document, Image, setTimeout: (run) => { images.retry = run; } });
 const { sharesFor, priceFor, returnOf } = self.CrypLabExchange;
 const plain = (value) => JSON.parse(JSON.stringify(value));
@@ -99,6 +99,36 @@ test('the lists: own coins and bought ones, nothing typed by a player becomes a 
   assert.match(menu(w.seen('bob')).text(), /від ANN 500 ₴/);
   assert.match(menu(w.seen('bob'), { room: 'purse' }).text(), /куплена монета 9 700 ₴/);
   for (const uid of ['ann', 'bob']) for (const room of ['rates', 'purse', 'issue']) { const m = menu(w.seen(uid), { room }); assert.doesNotMatch(m.panel().body + m.world(), /<b>Сова|undefined|NaN/); }
+});
+
+test('the cards of the vault: every coin the player has a number for, also when none of them is left', () => {
+  const w = world();
+  w.act('ann', { do: 'issue', id: 'c1', n: 100, price: 500, share: 50 });
+  w.act('bob', { do: 'buy', id: 'm1', n: 10, most: 5000 });
+  const m = menu(w.seen('bob')), [card] = plain(m.cards({ m1: '3005000000000000' }));
+  assert.deepEqual([card.id, card.code, card.name, card.tick, card.nick, card.worth, card.cost], ['m1', '3005', '&#60;b&#62;Сова&#60;/b&#62;', 'OWL', 'ANN', 9700, 5000]);
+  assert.match(card.skin, /<i>.* <\/i>/, 'the pictures of the cards have not come yet');
+  images.skins = true;
+  assert.match(m.cards({ m1: '1' })[0].skin, /data:/);
+  images.skins = false;
+  assert.equal(m.cards({}).length, 0);
+  assert.equal(menu(w.seen('ann')).cards({ m1: '1', c1: '1' }).length, 0, 'the creator has no such card');
+  w.act('bob', { do: 'giveBack', id: 'm1', n: 10 });
+  assert.equal(menu(w.seen('bob')).cards({ m1: '1' })[0].worth, 0);
+});
+
+test('five coins on the market: the sixth waits, but new ones may be made; those on the market come first', () => {
+  const w = world(), board = w.board();
+  for (let i = 2; i <= 7; i += 1) { C.create(board, 'ann', { drawn: 'c' + i, name: 'Монета ' + i, tick: 'T' + i }); w.labs.ann.mined['c' + i] = 5; }
+  for (const i of [2, 3, 4, 5]) w.act('ann', { do: 'issue', id: 'c' + i, n: 5, price: 1, share: 0 });
+  const form = () => { const m = menu(w.seen('ann'), { room: 'issue' }); m.act('manage:c7'); m.input({ dataset: { exchange: 'price' }, value: '9', selectionStart: 1 }); return m; };
+  assert.doesNotMatch(form().panel().foot, /disabled/);
+  w.act('ann', { do: 'issue', id: 'c6', n: 5, price: 1, share: 0 });
+  assert.match(form().text(), /На Ринку вже 5 твоїх монет\. Закрий партію однієї з них/);
+  assert.match(form().panel().foot, /disabled/);
+  const list = menu(w.seen('ann'), { room: 'issue' });
+  assert.doesNotMatch(list.panel().foot, /disabled/, 'a new coin');
+  assert.deepEqual([...list.panel().body.matchAll(/manage:(c\d)/g)].map((one) => one[1]), ['c2', 'c3', 'c4', 'c5', 'c6', 'c1', 'c7']);
 });
 
 test('the batch: all the mined coins until another number is typed; the server takes what the screen sends', async () => {
