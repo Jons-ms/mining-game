@@ -31,6 +31,8 @@ const lab = require("./lab-engine.js");
 const designs = require("./lab-design.js");
 const auction = require("./lab-market.js");
 const coins = require("./lab-coins.js");
+const treasury = require("./treasury.js");
+const treasuryStore = require("./treasury-store.js");
 const { errorCode } = require("./errors.js");
 
 const ACCESS_CACHE_MS = 60000;
@@ -49,6 +51,7 @@ function createService(db, FieldValue) {
   const coinsRef = () => db.collection("labCoins").doc("main");
   const newId = () => crypto.randomBytes(9).toString("base64url");
   const bitc = () => bitcStore.storeFor(db, FieldValue);
+  const vault = () => treasuryStore.storeFor(db, FieldValue); // the treasury of the game (lib/treasury.js)
   let accessCache = null;
 
   // Who may see the laboratory: { open, testers: Set, hidden: Set }. Cached for a minute.
@@ -103,12 +106,14 @@ function createService(db, FieldValue) {
    *  - market: the Bitc market with the changed D, or null. A caller that changes the market too goes on with this one.
    * `check`: a heartbeat also looks whether something happened in the laboratory while the player was here.
    * `always`: a transfer from or to the own vault needs the laboratory settled to this very moment.
+   * `sink`: the treasury of the caller's transaction (lib/treasury.js). What the laboratory paid for its light while the
+   * player was away goes there; the caller writes it once, together with everything else it counted.
    */
-  async function enter(transaction, uid, player, nowMs, loaded, { check = false, always = false } = {}) {
+  async function enter(transaction, uid, player, nowMs, loaded, { check = false, always = false, sink = null } = {}) {
     const entered = { state: { ...player, seenAt: nowMs }, seen: false, lab: null, market: null, commit() {} };
     if (!player.hasLab) return entered;
     entered.seen = nowMs - player.seenAt >= engine.MIN_HEARTBEAT_GAP_MS || nowMs < player.seenAt;
-    const times = { seenAt: player.seenAt, nowMs };
+    const times = { seenAt: player.seenAt, nowMs, sink };
     if (!check && !always && nowMs - player.seenAt <= rules.ONLINE_GAP_MS) return entered;
     const snapshot = await transaction.get(labRef(uid));
     if (!snapshot.exists) return entered;
@@ -254,11 +259,12 @@ function createService(db, FieldValue) {
     if (loaded.error) fail("unavailable", "Лабораторія ще не завантажилась. Спробуй ще раз.");
     return db.runTransaction(async (transaction) => {
       const nowMs = Date.now();
-      const [me, drawn] = await Promise.all([readTrader(transaction, uid, nowMs), transaction.get(coinsRef())]);
+      const sink = treasury.newSink();
+      const [me, drawn] = await Promise.all([readTrader(transaction, uid, nowMs, sink), transaction.get(coinsRef())]);
       const before = coinsOf(drawn);
       const seen = (value, board) => ({ lab: { ...lab.publicLab(value), coins: coins.publicBoard(board, uid, nowMs) } });
       if (me.settled.ops.includes(opId)) return seen(me.settled, before);
-      const done = coins.trade({ board: before, lab: me.settled, uid, nick: me.nick, as }, request, nowMs);
+      const done = coins.trade({ board: before, lab: me.settled, uid, nick: me.nick, as }, request, nowMs, sink);
       done.lab.ops = done.lab.ops.concat(opId).slice(-lab.MAX_OPS);
       const gifts = await readShares(transaction, done.gifts);
       const fresh = await newCards(transaction, done.board, uid, done.lab.coinCards);
@@ -269,6 +275,7 @@ function createService(db, FieldValue) {
       giveCards(transaction, uid, fresh);
       writeShares(transaction, gifts);
       if (rate) bitc().write(transaction, rate);
+      vault().add(transaction, sink, nowMs);
       transaction.set(playerRef(uid), { seenAt: nowMs }, { merge: true });
       return seen(done.lab, done.board);
     });
@@ -279,13 +286,14 @@ function createService(db, FieldValue) {
     const opId = String(data.opId || "");
     return /^[A-Za-z0-9_-]{8,64}$/.test(opId) ? opId : fail("invalid-argument", "Відсутній ідентифікатор операції.");
   }
-  // Who trades: { nick, settled: the laboratory counted up to now }. Reads only.
-  async function readTrader(transaction, uid, nowMs) {
+  // Who trades: { nick, settled: the laboratory counted up to now }. Reads only. `sink`: the treasury of the caller's
+  // transaction, for the light the laboratory paid while nobody was looking.
+  async function readTrader(transaction, uid, nowMs, sink = null) {
     const [snapshot, stored] = await Promise.all([playerRef(uid), labRef(uid)].map((ref) => transaction.get(ref)));
     if (!snapshot.exists || snapshot.data().serverManaged !== true) fail("failed-precondition", "Збереження ще не підключено до сервера. Перезавантаж гру.");
     if (!stored.exists) fail("failed-precondition", "Лабораторію ще не куплено.");
     const player = engine.normalizeState(snapshot.data(), nowMs);
-    return { nick: String(player.playerName || "Гравець").slice(0, 20), settled: lab.settleLab(lab.normalizeLab(stored.data()), { seenAt: player.seenAt, nowMs }) };
+    return { nick: String(player.playerName || "Гравець").slice(0, 20), settled: lab.settleLab(lab.normalizeLab(stored.data()), { seenAt: player.seenAt, nowMs, sink }) };
   }
 
   // The board for somebody who looks. One read, unless the time of a bidding is over.
@@ -293,9 +301,15 @@ function createService(db, FieldValue) {
     const board = boardOf(await boardRef().get());
     if (!auction.isDue(board, Date.now())) return board;
     return db.runTransaction(async (transaction) => {
-      const settled = auction.settleBoard(boardOf(await transaction.get(boardRef())), { nowMs: Date.now(), newId });
+      const nowMs = Date.now();
+      const sink = treasury.newSink(); // inside the transaction: Firestore may run it again
+      const settled = auction.settleBoard(boardOf(await transaction.get(boardRef())), { nowMs, newId, sink });
       const gifts = await readGifts(transaction, settled.gifts);
-      if (settled.gifts.size) { storeBoard(transaction, settled.board); writeGifts(transaction, gifts); }
+      if (settled.gifts.size) {
+        storeBoard(transaction, settled.board);
+        writeGifts(transaction, gifts);
+        vault().add(transaction, sink, nowMs); // the fee of every lot that was sold here
+      }
       return settled.board;
     });
   }
@@ -326,13 +340,14 @@ function createService(db, FieldValue) {
     if (loaded.error) fail("unavailable", "Лабораторія ще не завантажилась. Спробуй ще раз.");
     return db.runTransaction(async (transaction) => {
       const nowMs = Date.now();
-      const [{ nick, settled }, drawn] = await Promise.all([readTrader(transaction, uid, nowMs), transaction.get(boardRef())]);
+      const sink = treasury.newSink();
+      const [{ nick, settled }, drawn] = await Promise.all([readTrader(transaction, uid, nowMs, sink), transaction.get(boardRef())]);
       const before = boardOf(drawn);
       if (settled.ops.includes(opId)) return { lab: { ...lab.publicLab(settled), market: auction.publicBoard(before, uid) } };
       const card = request.cardId ? await transaction.get(cardsRef(uid).doc(request.cardId)) : null;
       const own = card && card.exists ? { ...card.data(), id: request.cardId } : null;
       const design = own && designs.hasMade(own.look) ? await transaction.get(designRef(uid)) : null;
-      const done = auction.trade({ board: before, lab: settled, uid, nick: as || nick }, request, { nowMs, newId, card: own, design: design && design.exists ? design.data() : null });
+      const done = auction.trade({ board: before, lab: settled, uid, nick: as || nick }, request, { nowMs, newId, sink, card: own, design: design && design.exists ? design.data() : null });
       done.lab.ops = done.lab.ops.concat(opId).slice(-lab.MAX_OPS);
       const gifts = await readGifts(transaction, done.gifts);
       const rate = await moveRate(transaction, uid, done.lab, nowMs, loaded, null);
@@ -342,6 +357,7 @@ function createService(db, FieldValue) {
       done.dropped.forEach((id) => transaction.delete(cardsRef(uid).doc(id)));
       done.saved.forEach((item) => transaction.set(cardsRef(uid).doc(item.id), item));
       if (rate) bitc().write(transaction, rate);
+      vault().add(transaction, sink, nowMs);
       transaction.set(playerRef(uid), { seenAt: nowMs }, { merge: true });
       return {
         lab: { ...lab.publicLab(done.lab), market: auction.publicBoard(done.board, uid) },
@@ -382,11 +398,14 @@ function createService(db, FieldValue) {
       const player = engine.normalizeState(snapshot.data(), nowMs);
       const stored = player.hasLab ? await transaction.get(labRef(uid)) : null;
       const before = stored && stored.exists ? lab.normalizeLab(stored.data()) : null;
-      const times = { seenAt: player.seenAt, nowMs };
+      // The treasury of THIS attempt: made inside the transaction, because Firestore may run it again and the counters
+      // of the game would double. It is written only where the laboratory itself is written (see below).
+      const sink = treasury.newSink();
+      const times = { seenAt: player.seenAt, nowMs, sink };
       const settled = before && lab.settleLab(before, times);
       // Money moves: the farm is counted up to now first, like in gameAction.
       const money = lab.isMoney(request.type);
-      const state = { ...(money ? engine.settleMining(player, nowMs).state : player), seenAt: nowMs };
+      const state = { ...(money ? engine.settleMining(player, nowMs, sink).state : player), seenAt: nowMs };
 
       const cardId = lab.neededCardId(settled, request);
       const card = cardId ? await transaction.get(cardsRef(uid).doc(cardId)) : null;
@@ -399,6 +418,7 @@ function createService(db, FieldValue) {
         nowMs,
         randomInt: (min, max) => crypto.randomInt(min, max),
         newId,
+        sink,
         card: card && card.exists ? { ...card.data(), id: cardId } : null
       });
       const numbers = done.lab.numbers ? null : await freeNumbers(transaction);
@@ -419,6 +439,9 @@ function createService(db, FieldValue) {
         store(transaction, uid, done.lab);
         if (board) storeCoins(transaction, board);
         if (market) bitc().write(transaction, market);
+        // Nothing is stored for a reading action that changed nothing: then the settled laboratory is thrown away, so
+        // what it "paid" must not be counted either — it will be paid again, for real, on the next action.
+        vault().add(transaction, sink, nowMs);
       }
       for (const [currency, number] of Object.entries(numbers || {})) transaction.set(numberRef(number), { uid, currency, bank: "lab", createdAt: FieldValue.serverTimestamp() });
       if (done.design) transaction.set(designRef(uid), { ...done.design, updatedAt: FieldValue.serverTimestamp() });

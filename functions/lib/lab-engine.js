@@ -13,6 +13,7 @@ const engine = require("./engine.js");
 const rules = require("./lab-rules.js");
 const designs = require("./lab-design.js");
 const coins = require("./lab-coins.js");
+const treasury = require("./treasury.js");
 const { dayKey } = require("./transfers.js");
 
 const { MACHINES, CRAFT, RAW, CHIP_IDS, PRICES, HOUR_MS, MINUTE_MS, Q_MAX, isOwnChip } = rules;
@@ -158,15 +159,17 @@ function toFund(lab, sum) {
   Object.entries(parts).forEach(([id, part]) => { lab.feeds[id].due = roundCash(lab.feeds[id].due + part); });
   lab.fund = roundCash(lab.fund + rest);
 }
-// 30 % of everything paid for the light.
-function lightToFund(lab, paid, atMs) {
+// 30 % of everything paid for the light goes to the Fund; the other 70 % leaves the game, into the treasury
+// (lib/treasury.js). `sink` is the treasury of this transaction, or null when nobody counts.
+function lightToFund(lab, paid, atMs, sink = null) {
   const sum = roundCash(paid * rules.FUND_RATE);
   addToDay(lab, atMs, "fund", sum);
   toFund(lab, sum);
+  treasury.uah(sink, "labLight", roundCash(paid - sum));
 }
 
 // Pays what is owed: the debt first, then the bills from the oldest. Returns { parts: [{ hour, amount, debt }], left }.
-function payOwed(lab, amount, nowMs) {
+function payOwed(lab, amount, nowMs, sink = null) {
   const e = lab.electricity;
   const parts = [];
   let left = amount;
@@ -181,7 +184,7 @@ function payOwed(lab, amount, nowMs) {
       parts.push({ hour: bill.hour, amount: part, debt: status === "debt" });
     });
   }
-  lightToFund(lab, roundCash(amount - left), nowMs);
+  lightToFund(lab, roundCash(amount - left), nowMs, sink);
   return { parts, left };
 }
 
@@ -191,7 +194,7 @@ const lightOwed = (lab) => roundCash(lab.electricity.bills.reduce((sum, bill) =>
  * The clock reaches `atMs`: the finished hour closes into a bill, then the bills past their time become debt.
  * `dueAt`: until when a bill issued at this moment can be paid.
  */
-function closeHour(lab, atMs, dueAt) {
+function closeHour(lab, atMs, dueAt, sink = null) {
   const e = lab.electricity;
   const hour = hourStart(atMs);
   if (e.meterHour < hour) {
@@ -207,7 +210,7 @@ function closeHour(lab, atMs, dueAt) {
       lab.vault.uah = roundCash(lab.vault.uah - fromVault);
       addToDay(lab, atMs, "light", fromVault);
       bill.paid = roundCash(fromPrepaid + fromVault);
-      lightToFund(lab, bill.paid, atMs);
+      lightToFund(lab, bill.paid, atMs, sink);
       if (bill.paid >= amount) bill.status = "paid";
       else if (e.autoPay || fromPrepaid > 0) {
         bill.status = "debt";
@@ -236,7 +239,7 @@ function closeHour(lab, atMs, dueAt) {
  * and from then on every card worked for its own time without the player.
  * Goes from event to event: an hour boundary, the due time of a bill, a breakdown, the end of a card's time, nowMs.
  */
-function settleLab(source, { seenAt, nowMs }) {
+function settleLab(source, { seenAt, nowMs, sink = null }) {
   const lab = clone(source);
   const e = lab.electricity;
   let at = lab.settledAt;
@@ -269,7 +272,7 @@ function settleLab(source, { seenAt, nowMs }) {
     });
     e.meterKwMs += Math.round(kw * ms); // whole kW x ms, like the farm's meter
     at = next;
-    closeHour(lab, at, online || at <= seenAt ? hourStart(at) + HOUR_MS : returnDue);
+    closeHour(lab, at, online || at <= seenAt ? hourStart(at) + HOUR_MS : returnDue, sink);
   }
   Object.entries(mined).forEach(([chip, amount]) => {
     if (!isOwnChip(chip)) lab.vault[chip] = roundCoin(lab.vault[chip] + amount);
@@ -297,9 +300,11 @@ function bitcRatePerHour(lab) {
 
 // ---- Actions ----
 
-function spend(state, price, message = "Недостатньо гривень на балансі.") {
+// Everything the laboratory buys is paid from the player's own UAH card and leaves the game: `sink` is the treasury.
+function spend(state, price, message = "Недостатньо гривень на балансі.", sink = null) {
   if (state.cash < price) fail("failed-precondition", message);
   state.cash = roundCash(state.cash - price);
+  treasury.uah(sink, "labShop", price);
 }
 
 function takeRaw(lab, recipe) {
@@ -369,15 +374,15 @@ function moneyAmount(value, digits, minimum) {
  * is `result`.
  */
 const ACTIONS = {
-  buyRaw(lab, state, { item, kg }) {
+  buyRaw(lab, state, { item, kg }, ctx) {
     if (!own(PRICES.raw, item)) fail("invalid-argument", "Невідома сировина.");
     if (!Number.isInteger(kg) || kg < 1 || kg > rules.MAX_RAW_KG) fail("invalid-argument", `Сировину продають цілими кілограмами, від 1 до ${rules.MAX_RAW_KG}.`);
-    spend(state, PRICES.raw[item] * kg);
+    spend(state, PRICES.raw[item] * kg, undefined, ctx.sink);
     lab.raw[item] += kg * 1000;
   },
-  buyChip(lab, state, { chip }) {
+  buyChip(lab, state, { chip }, ctx) {
     if (!own(PRICES.chips, chip)) fail("invalid-argument", "Невідомий чип.");
-    spend(state, PRICES.chips[chip]);
+    spend(state, PRICES.chips[chip], undefined, ctx.sink);
     lab.chips[chip] += 1;
   },
   make(lab, state, { machine: id }, { nowMs, randomInt }) {
@@ -419,15 +424,15 @@ const ACTIONS = {
     ctx.save(card);
     return { kind: "repair", machine: id, card: publicCard(card) };
   },
-  upgrade(lab, state, { machine: id }) {
+  upgrade(lab, state, { machine: id }, ctx) {
     const machine = anyMachineOf(lab, id);
     if (machine.level >= rules.MAX_LEVEL) fail("failed-precondition", "Це найвищий рівень.");
-    spend(state, PRICES.levels[machine.level]);
+    spend(state, PRICES.levels[machine.level], undefined, ctx.sink);
     machine.level += 1;
   },
-  buyMulti(lab, state) {
+  buyMulti(lab, state, payload, ctx) {
     if (lab.multi) fail("failed-precondition", "Мультистанок уже куплено.");
-    spend(state, PRICES.multi);
+    spend(state, PRICES.multi, undefined, ctx.sink);
     lab.multi = { level: 1, job: null };
   },
   assemble(lab, state, { chip, parts }, ctx) {
@@ -465,16 +470,16 @@ const ACTIONS = {
     delete lab.field[id];
     if (card) ctx.save(card);
   },
-  buyServer(lab, state, { server }) {
+  buyServer(lab, state, { server }, ctx) {
     if (!Number.isInteger(server) || server < 0 || server >= rules.SERVER_COUNT) fail("invalid-argument", "Невідомий сервер.");
     if (lab.servers[server]) fail("failed-precondition", "Цей сервер уже куплено.");
-    spend(state, PRICES.servers[server]);
+    spend(state, PRICES.servers[server], undefined, ctx.sink);
     lab.servers[server] = { columns: 1, slots: Array(rules.SLOTS_PER_SERVER).fill(null) };
   },
-  buyColumn(lab, state, { server: serverIndex }) {
+  buyColumn(lab, state, { server: serverIndex }, ctx) {
     const server = serverOf(lab, serverIndex);
     if (server.columns > 1) fail("failed-precondition", "Другий стовпчик уже куплено.");
-    spend(state, PRICES.columns[serverIndex]);
+    spend(state, PRICES.columns[serverIndex], undefined, ctx.sink);
     server.columns = 2;
   },
   repair(lab, state, payload, ctx) {
@@ -515,7 +520,7 @@ const ACTIONS = {
     takePart(lab, part, q);
     start(machine, { kind: "melt", part, q }, rules.meltMs(machine.level), nowMs);
   },
-  pay(lab, state, payload, { nowMs }) {
+  pay(lab, state, payload, { nowMs, sink }) {
     const owed = lightOwed(lab);
     if (owed <= 0) fail("failed-precondition", "Немає неоплачених рахунків за світло.");
     const amount = payload.all === true ? roundCash(Math.min(owed, lab.vault.uah)) : moneyAmount(payload.amount, 2, rules.MIN_AMOUNT);
@@ -523,17 +528,17 @@ const ACTIONS = {
     if (amount < rules.MIN_AMOUNT || amount > lab.vault.uah + 1e-9) fail("failed-precondition", "У Сховищі недостатньо гривень. Перекажи їх зі звичайного Банку на картку Сховища.");
     lab.vault.uah = roundCash(lab.vault.uah - amount);
     addToDay(lab, nowMs, "light", amount);
-    const { parts } = payOwed(lab, amount, nowMs);
+    const { parts } = payOwed(lab, amount, nowMs, sink);
     return { amount, parts, owed: lightOwed(lab), prepaid: lab.electricity.prepaid };
   },
   // Money for the light ahead of the bills. It pays the debt and the bills first, the rest waits for the next ones; it never
   // goes back to the vault. The Fund gets its share when a bill is paid, not when the money comes in.
-  prepay(lab, state, payload, { nowMs }) {
+  prepay(lab, state, payload, { nowMs, sink }) {
     const amount = moneyAmount(payload.amount, 2, rules.MIN_AMOUNT);
     if (amount > lab.vault.uah + 1e-9) fail("failed-precondition", "У Сховищі недостатньо гривень. Перекажи їх зі звичайного Банку на картку Сховища.");
     lab.vault.uah = roundCash(lab.vault.uah - amount);
     addToDay(lab, nowMs, "light", amount);
-    const { parts, left } = payOwed(lab, amount, nowMs);
+    const { parts, left } = payOwed(lab, amount, nowMs, sink);
     lab.electricity.prepaid = roundCash(lab.electricity.prepaid + left);
     return { amount, parts, owed: lightOwed(lab), prepaid: lab.electricity.prepaid };
   },
@@ -546,8 +551,8 @@ const ACTIONS = {
     lab.bookOpened = true;
   },
   // The design floor. A template is paid for once; a look changes only the picture of a card, and only in the storage.
-  designBuy(lab, state, payload, { design }) {
-    spend(state, designs.priceOf(design, payload));
+  designBuy(lab, state, payload, { design, sink }) {
+    spend(state, designs.priceOf(design, payload), undefined, sink);
     design.own[`${payload.group}:${payload.id}`] = true;
   },
   designSave(lab, state, { design: sent }, { design }) {
@@ -622,7 +627,7 @@ function applyLabAction({ lab, state, design = null }, action, ctx) {
   if (type === "buy") {
     if (lab || state.hasLab) fail("failed-precondition", "Лабораторію вже куплено.");
     if (!state.hasThirdField) fail("failed-precondition", "Спершу купи поле Bitc у Магазині.");
-    spend(player, PRICES.lab, "Недостатньо гривень для лабораторії.");
+    spend(player, PRICES.lab, "Недостатньо гривень для лабораторії.", ctx.sink);
     player.hasLab = true;
     return done({ ...newLab(ctx.nowMs, ctx.randomInt), ops: [action.opId] }, player);
   }

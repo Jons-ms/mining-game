@@ -18,6 +18,7 @@ const engine = require("./engine.js");
 const rules = require("./lab-rules.js");
 const lab = require("./lab-engine.js");
 const designs = require("./lab-design.js");
+const treasury = require("./treasury.js");
 
 const { CRAFT, CHIP_IDS, HOUR_MS, Q_MAX } = rules;
 const { GameError, roundCash } = engine;
@@ -122,13 +123,15 @@ function receive(value, gift) {
 const isOver = (lot, nowMs) => lot.mode === "bid" && lot.endsAt <= nowMs;
 const isDue = (board, nowMs) => board.lots.some((lot) => isOver(lot, nowMs));
 
-// The hammer falls on everything whose time is over (changes the board).
-function closeDue(board, nowMs, give) {
+// The hammer falls on everything whose time is over (changes the board). `sink`: the treasury of the game — the fee of the
+// auction is withheld from the seller and leaves the game (lib/treasury.js).
+function closeDue(board, nowMs, give, sink = null) {
   board.lots.filter((lot) => isOver(lot, nowMs)).forEach((lot) => {
     const last = lastOf(lot), item = brief(lot.item);
     if (!last) { give(lot.uid, { item: asWas(lot.item), news: { kind: "unsold", item } }); return; }
     give(last.uid, { item: asNew(lot.item), news: { kind: "won", item, amount: last.amount } });
     give(lot.uid, { uah: roundCash(last.amount - feeOf(last.amount)), news: { kind: "sold", item, nick: last.nick, price: last.amount } });
+    treasury.uah(sink, "auctionFee", feeOf(last.amount));
   });
   board.lots = board.lots.filter((lot) => !isOver(lot, nowMs));
 }
@@ -138,7 +141,7 @@ const asNew = (item) => (item.type === "card" ? { type: "card", card: handedOver
 // Everything that is due, for somebody who only looks. Returns { board, gifts }.
 function settleBoard(source, ctx) {
   const board = clone(source), gifts = makeGifts(ctx);
-  closeDue(board, ctx.nowMs, gifts.give);
+  closeDue(board, ctx.nowMs, gifts.give, ctx.sink);
   return { board, gifts: gifts.all };
 }
 
@@ -180,13 +183,14 @@ const ACTIONS = {
     if (!lot.bidders.includes(uid)) lot.bidders.push(uid);
     if (lot.endsAt - nowMs < RULES.lateMs) lot.endsAt += RULES.lateMs;
   },
-  buy({ board, value, uid, nick, give }, { id }) {
+  buy({ board, value, uid, nick, give }, { id }, ctx) {
     const lot = lotOf(board, id, "lot") || fail("not-found", "Цей лот уже купили або зняли.");
     if (lot.uid === uid) fail("failed-precondition", "Це твоя річ.");
     pay(value, lot.price);
     board.lots = board.lots.filter((one) => one !== lot);
     give(uid, { item: asNew(lot.item) });
     give(lot.uid, { uah: roundCash(lot.price - feeOf(lot.price)), news: { kind: "sold", item: brief(lot.item), nick, price: lot.price } });
+    treasury.uah(ctx.sink, "auctionFee", feeOf(lot.price));
     return { item: brief(lot.item) };
   },
   // Back to the storage: a lot at any time, a bidding only while nobody has bid.
@@ -220,6 +224,7 @@ const ACTIONS = {
     if (!suits(order.want, item)) fail("failed-precondition", "Ця річ не підходить до замовлення.");
     board.orders = board.orders.filter((one) => one !== order);
     give(uid, { uah: roundCash(order.price - feeOf(order.price)) });
+    treasury.uah(ctx.sink, "auctionFee", feeOf(order.price));
     give(order.uid, { item: asNew(item), news: { kind: "brought", item: brief(item), nick, price: order.price } });
   }
 };
@@ -239,7 +244,7 @@ function trade({ board: source, lab: before, uid, nick }, request, ctx) {
     mine.give(uid, gift);
     saved.push(...receive(value, mine.all.get(uid)));
   };
-  closeDue(board, ctx.nowMs, give);
+  closeDue(board, ctx.nowMs, give, ctx.sink);
   const result = ACTIONS[request.do]({ board, value, uid, nick, give }, request, { ...ctx, drop: (id) => dropped.push(id) }) || null;
   return { board, lab: value, saved, dropped, gifts: gifts.all, result };
 }

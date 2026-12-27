@@ -29,6 +29,7 @@
  */
 const { GameError } = require("./engine.js");
 const { dayKey } = require("./transfers.js");
+const treasury = require("./treasury.js");
 
 const FEE = 0.03, CLOSE_DAYS = 30, HOUR_MS = 3600000, DAY_MS = 24 * HOUR_MS, MAX_COINS = 5, MAX_OFFERS = 10, MIN_PRICE = 0.01, MAX_PRICE = 999999999;
 const ALL_OFFERS = 1000; // of all players: the board is one document of 1 MiB at most
@@ -194,7 +195,8 @@ function promise(board, uid, { id, share }, at) {
 }
 
 // The rest of the reserve between two batches: `to` "fund" or "vault". Returns what has come.
-function takeRest(board, uid, { id, to }) {
+// To the vault it costs REST_FEE, and that fee leaves the game: into the treasury (lib/treasury.js).
+function takeRest(board, uid, { id, to }, at, as, sink = null) {
   const coin = ownOf(board, uid, id);
   if (to !== "fund" && to !== "vault") fail("Невідома дія.", "invalid-argument");
   if (coin.left > 0) fail("Залишок резерву можна забрати, коли партію закрито.");
@@ -202,6 +204,7 @@ function takeRest(board, uid, { id, to }) {
   const sum = coin.rest, get = to === "fund" ? sum : cents(sum - cents(sum * REST_FEE));
   coin.rest = 0;
   if (to === "fund") board.fund[uid] = cents((board.fund[uid] || 0) + get); else pay(board, uid, get);
+  treasury.uah(sink, "coinRestFee", cents(sum - get));
   return get;
 }
 
@@ -391,7 +394,7 @@ function receive(lab, { uah, news }) {
  * `lab` is the player's laboratory, already settled to `at`. Returns { board, lab, gifts } and leaves the input untouched. The money goes
  * through the vault; the Fund and the mined coins are lent to the board while the action runs.
  */
-function trade({ board: source, lab: before, uid, nick, as = null }, request, at) {
+function trade({ board: source, lab: before, uid, nick, as = null }, request, at, sink = null) {
   const board = newBoard(clone(source)), lab = clone(before), { do: name, ...args } = request;
   if (!as) board.names[uid] = nick;
   feed(board, lab, uid, at);
@@ -402,7 +405,7 @@ function trade({ board: source, lab: before, uid, nick, as = null }, request, at
   if (name === "buy" && lab.electricity.debt > 0) fail("Поки є борг за світло, купувати не можна.");
   Object.assign(board, { cash: { [uid]: lab.vault.uah }, fund: { [uid]: lab.fund } });
   coinsBy(board, uid).forEach((coin) => { coin.mined = lab.mined[coin.drawn] || 0; });
-  ACTIONS[name](board, uid, args, at, as);
+  ACTIONS[name](board, uid, args, at, as, sink);
   coinsBy(board, uid).forEach((coin) => { if (coin.mined > 0) lab.mined[coin.drawn] = coin.mined; else delete lab.mined[coin.drawn]; coin.mined = 0; });
   lab.vault.uah = board.cash[uid]; lab.fund = board.fund[uid];
   if (board.news[uid]) receive(lab, { uah: 0, news: board.news[uid] });

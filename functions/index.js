@@ -32,6 +32,8 @@ const bitcMarket = require("./lib/bitc-market.js");
 const labService = require("./lib/lab-service.js");
 const adminService = require("./lib/admin-service.js");
 const labEngine = require("./lib/lab-engine.js");
+const treasury = require("./lib/treasury.js");
+const treasuryStore = require("./lib/treasury-store.js");
 const { errorCode } = require("./lib/errors.js");
 
 // The Admin SDK is started on first use, never while this file is loaded. Loading must not touch credentials:
@@ -54,6 +56,10 @@ setGlobalOptions({ region: "europe-west1", maxInstances: 5, memory: "256MiB" });
 
 const PLAYERS = "players";
 const bitc = () => bitcStore.storeFor(getDb(), FieldValue);
+// The treasury of the game (treasury/main, lib/treasury.js): everything that leaves the game — the light, the fees, the
+// penalties and what the shops take — is counted there. One `sink` per transaction, written with FieldValue.increment,
+// so the free-quota design holds: no read of its own, and one write only when something really left the game.
+const vault = () => treasuryStore.storeFor(getDb(), FieldValue);
 // The laboratory. Every handler that pays mining goes through labs().enter() (lib/lab-service.js): the time the player was
 // away must be settled in the laboratory before the player counts as being in the game again.
 const labs = () => labService.serviceFor(getDb(), FieldValue);
@@ -180,6 +186,9 @@ exports.initPlayer = onCall(async (request) => {
     const loaded = await labs().ready();
     const result = await getDb().runTransaction(async (transaction) => {
       const nowMs = Date.now();
+      // The treasury of this attempt: always made inside the transaction, because Firestore may run it again and the
+      // counters of the game would be doubled.
+      const sink = treasury.newSink();
       const snapshot = await transaction.get(ref);
       // A player who already had a save must open the free UAH card before playing on (owner's rule).
       const needsUahCard = snapshot.exists && !(await transaction.get(uahCardRef(uid))).exists;
@@ -191,8 +200,8 @@ exports.initPlayer = onCall(async (request) => {
         // Logging in is a return after an absence: the same rule as a heartbeat applies (at most 60 s of background
         // mining, never more than the real time away), and the mining clock restarts now, so the first heartbeat pays
         // exactly the time since login. No write when nothing changes (a very recent heartbeat, or no cards installed).
-        entered = await labs().enter(transaction, uid, existing, nowMs, loaded, { check: true });
-        const beat = engine.applyHeartbeat(entered.state, nowMs);
+        entered = await labs().enter(transaction, uid, existing, nowMs, loaded, { check: true, sink });
+        const beat = engine.applyHeartbeat(entered.state, nowMs, sink);
         state = beat.state;
         dirty = beat.changed || entered.seen;
       } else {
@@ -217,6 +226,7 @@ exports.initPlayer = onCall(async (request) => {
         }
       }
       if (entered) entered.commit(transaction);
+      vault().add(transaction, sink, nowMs);
       if (dirty) transaction.set(ref, storedDoc(state), { merge: true });
       if (claimed) transaction.set(nameRef(claimed), { uid });
       return { state, needsUahCard };
@@ -247,7 +257,8 @@ exports.gameAction = onCall(async (request) => {
         throw new engine.GameError("failed-precondition", "Збереження ще не підключено до сервера. Перезавантаж гру.");
       }
       const nowMs = Date.now();
-      const entered = await labs().enter(transaction, uid, engine.normalizeState(snapshot.data(), nowMs), nowMs, loaded);
+      const sink = treasury.newSink();
+      const entered = await labs().enter(transaction, uid, engine.normalizeState(snapshot.data(), nowMs), nowMs, loaded, { sink });
       const { state } = entered;
       const action = { type: data.type, payload: data.payload, opId: data.opId };
       const sellsBitc = data.type === "sellCurrency" && data.payload && data.payload.currency === "bitc";
@@ -268,7 +279,7 @@ exports.gameAction = onCall(async (request) => {
         if (!isDefaultName(state.playerName)) oldHolder = await transaction.get(nameRef(state.playerName));
       }
       const oldName = state.playerName;
-      const applied = engine.applyAction(state, action, { nowMs, rates, hasUahCard, random: Math.random, bitc: bitcCtx, hidden: Boolean(loaded.config && loaded.config.hidden.has(uid)) });
+      const applied = engine.applyAction(state, action, { nowMs, rates, hasUahCard, random: Math.random, bitc: bitcCtx, sink, hidden: Boolean(loaded.config && loaded.config.hidden.has(uid)) });
       if (renaming && !applied.duplicate) {
         if (newHolder && newHolder.exists && newHolder.data().uid !== uid) {
           throw new engine.GameError("already-exists", "Цей нікнейм уже зайнятий. Обери інший.");
@@ -281,6 +292,8 @@ exports.gameAction = onCall(async (request) => {
       if (!applied.duplicate) {
         transaction.set(ref, storedDoc(applied.state));
         entered.commit(transaction, null);
+        // Nothing is stored for a repeated request, so nothing is counted for it either.
+        vault().add(transaction, sink, nowMs);
         if (bitcCtx && (bitcCtx.changed || entered.market)) bitc().write(transaction, bitcCtx.market);
       }
       return { ...applied, bitcRate: bitcCtx && !applied.duplicate ? { price: Number(bitcMarket.priceOf(bitcCtx.market).toFixed(2)), at: nowMs } : null };
@@ -305,11 +318,14 @@ exports.heartbeat = onCall(async (request) => {
         throw new engine.GameError("failed-precondition", "Збереження ще не підключено до сервера.");
       }
       const nowMs = Date.now();
-      const entered = await labs().enter(transaction, uid, engine.normalizeState(snapshot.data(), nowMs), nowMs, loaded, { check: true });
-      const beat = engine.applyHeartbeat(entered.state, nowMs);
+      const sink = treasury.newSink();
+      const entered = await labs().enter(transaction, uid, engine.normalizeState(snapshot.data(), nowMs), nowMs, loaded, { check: true, sink });
+      const beat = engine.applyHeartbeat(entered.state, nowMs, sink);
       // An owner of a laboratory is marked as present even when the farm is empty.
       if (beat.changed || entered.seen) transaction.set(ref, storedDoc(beat.state));
       entered.commit(transaction);
+      // The hourly bill of the farm and of the laboratory is closed here: that is the heartbeat's own write.
+      vault().add(transaction, sink, nowMs);
       return { state: beat.state, lab: entered.lab };
     });
     await notePlayerOnline(isLegacyClient(request));
@@ -425,8 +441,9 @@ exports.openBankAccount = onCall(async (request) => {
           if (!player.exists || player.data().serverManaged !== true) {
             throw new engine.GameError("failed-precondition", "Збереження ще не підключено до сервера. Перезавантаж гру.");
           }
-          const entered = await labs().enter(transaction, uid, engine.normalizeState(player.data(), nowMs), nowMs, loaded);
-          const state = engine.settleMining(entered.state, nowMs).state;
+          const sink = treasury.newSink();
+          const entered = await labs().enter(transaction, uid, engine.normalizeState(player.data(), nowMs), nowMs, loaded, { sink });
+          const state = engine.settleMining(entered.state, nowMs, sink).state;
           if (currency === "blue" && !state.hasExtraField) {
             throw new engine.GameError("failed-precondition", "Картка Blue відкривається після купівлі другого поля.");
           }
@@ -438,8 +455,11 @@ exports.openBankAccount = onCall(async (request) => {
             throw new engine.GameError("failed-precondition", `Недостатньо коштів: картка ${label} коштує ${price.amount} ${label}.`);
           }
           state[price.balanceKey] = engine.roundCoin(state[price.balanceKey] - price.amount);
+          // The price of the card leaves the game (the 20 Bitc of a Bitc card leave S at the next hourly count).
+          treasury.add(sink, "cardOpen", currency, price.amount);
           transaction.set(playerRef, storedDoc(state));
           entered.commit(transaction);
+          vault().add(transaction, sink, nowMs);
         }
         transaction.set(cardRef, { uid, currency, createdAt: FieldValue.serverTimestamp() });
         transaction.set(accountRef, { uid, currency, cardNumber, openedAt: FieldValue.serverTimestamp() });

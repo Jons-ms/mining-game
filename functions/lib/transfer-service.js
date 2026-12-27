@@ -31,6 +31,8 @@ const rules = require("./transfers.js");
 const labService = require("./lab-service.js");
 const labEngine = require("./lab-engine.js");
 const coins = require("./lab-coins.js");
+const treasury = require("./treasury.js");
+const treasuryStore = require("./treasury-store.js");
 
 const fail = (code, message) => { throw new engine.GameError(code, message); };
 const HISTORY_SIZE = 30;
@@ -46,6 +48,11 @@ function createService(db, FieldValue) {
   const inboxRef = (uid) => db.collection("bankInbox").doc(uid);
   const nameOf = (data) => String((data && data.playerName) || "Гравець").slice(0, 20);
   const labs = labService.serviceFor(db, FieldValue);
+  const vault = () => treasuryStore.storeFor(db, FieldValue); // the treasury of the game (lib/treasury.js)
+
+  // Which article of the treasury a fee belongs to: the penalty for the light, the fee for topping up the own Vault, or
+  // the ordinary fee of a transfer above the daily limit.
+  const feeSource = (side, found, currency) => (found.debtFee ? "debtFee" : (side === BANK && found.own && currency === "uah" ? "topUpFee" : "transferFee"));
 
   async function countLookup(uid) {
     await db.runTransaction(async (transaction) => {
@@ -232,7 +239,9 @@ function createService(db, FieldValue) {
       if (found.limits.pending && !found.own) fail("failed-precondition", "Попередній переказ ще виконується.");
       if (Number(input.fee) !== found.fee) fail("aborted", "Комісія змінилася. Перевір переказ ще раз.");
       const { nowMs } = found;
-      const entered = await labs.enter(transaction, uid, found.state, nowMs, loaded, { always: Boolean(found.lab) });
+      // The treasury of this attempt (lib/treasury.js): made inside the transaction, because Firestore may run it again.
+      const sink = treasury.newSink();
+      const entered = await labs.enter(transaction, uid, found.state, nowMs, loaded, { always: Boolean(found.lab), sink });
       const { state, lab } = entered;
       // Where the money leaves: a balance of the player or a wallet of the vault.
       const [purse, key] = side === LAB ? [lab.vault, input.currency] : [state, found.rule.balanceKey];
@@ -251,10 +260,15 @@ function createService(db, FieldValue) {
         target[targetKey] = rules.addBalance(input.currency, target[targetKey], receive);
         if (side === BANK && input.currency === "uah") lab.topUp = { day: found.day, uah: engine.roundCash((lab.topUp.day === found.day ? lab.topUp.uah : 0) + found.amount) };
       }
+      // The fee leaves the game only when the transfer really happens: an own transfer is done at once, a transfer to
+      // somebody else waits for finish() below.
+      if (found.own) treasury.add(sink, feeSource(side, found, input.currency), input.currency, found.fee);
       entered.commit(transaction);
+      vault().add(transaction, sink, nowMs);
       transaction.set(player(uid), { ...state, serverManaged: true, schema: 2, updatedAt: FieldValue.serverTimestamp() });
       transaction.set(transferRef(id), {
         from: uid, to: found.to, currency: input.currency, amount: found.amount, fee: found.fee, receive, charged,
+        ...(found.debtFee ? { debtFee: true } : {}), // which article of the treasury the fee goes to when it is finished
         ...(feeFromCard ? { feeFromCard: true } : {}), ...(comment ? { comment } : {}), day: found.day, status, createdAt: nowMs, executeAt, ...(found.own ? { doneAt: nowMs } : {}), ...(request ? { requestId: request.id } : {}),
         ...(side === LAB ? { fromBank: LAB } : {}), ...(found.toBank === LAB ? { toBank: LAB } : {})
       });
@@ -298,6 +312,9 @@ function createService(db, FieldValue) {
       }
       const status = wanted === "done" && recipient.exists && recipientAccount.exists ? "done" : "cancelled";
       if (status === "done") {
+        // The fee leaves the game now (a cancelled transfer gives everything back, so it counts nothing).
+        const sink = treasury.add(treasury.newSink(), item.debtFee === true ? "debtFee" : "transferFee", item.currency, item.fee);
+        vault().add(transaction, sink, Date.now());
         // The fee (the debt penalty) leaves the game: what left the sender minus what the recipient got. For Bitc it
         // leaves S at the next hourly count (lib/bitc-store.js, recountHeld).
         if (toLab) transaction.set(labs.labRef(item.to), inVault(recipientAccount, item.receive), { merge: true });

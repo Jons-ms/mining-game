@@ -7,6 +7,7 @@
 
 const bitcMarket = require("./bitc-market.js");
 const cardSkins = require("./card-skins.js");
+const treasury = require("./treasury.js");
 
 const SLOT_COUNT = 16;
 const FIELD_PRICE = 5000;
@@ -241,8 +242,10 @@ function blueStopped(state) {
 /*
  * Moves the electricity clock to `atMs`: every clock hour that ended closes into a bill (an hour with no kWh gives no
  * bill), auto-pay is applied, and bills past their due time turn into debt. Mutates `state` (cash and electricity).
+ * `sink`: the treasury of the game (lib/treasury.js). Only money that really pays a bill leaves the game and is counted
+ * there; what turns into debt is not paid yet and is counted when the player pays it.
  */
-function advanceElectricity(state, atMs) {
+function advanceElectricity(state, atMs, sink = null) {
   const e = state.electricity;
   const target = hourStart(atMs);
   while (e.meterHour < target) {
@@ -255,6 +258,7 @@ function advanceElectricity(state, atMs) {
         if (fromPrepaid > 0) {
           e.prepaid = roundCash(e.prepaid - fromPrepaid);
           bill.paid = fromPrepaid;
+          treasury.uah(sink, "light", fromPrepaid);
         }
         const rest = roundCash(amount - bill.paid);
         if (rest <= 0) {
@@ -263,6 +267,7 @@ function advanceElectricity(state, atMs) {
           // The card gives what it has (owner's rule): all of the rest if it can, otherwise everything on it.
           const fromCard = roundCash(Math.min(Math.max(0, state.cash), rest));
           state.cash = roundCash(state.cash - fromCard);
+          treasury.uah(sink, "light", fromCard);
           bill.card = fromCard;
           bill.paid = roundCash(bill.paid + fromCard);
           const missing = roundCash(amount - bill.paid);
@@ -308,13 +313,13 @@ function electricityOwed(state) {
 }
 
 /*
- * Credits mining for the time since the last credit, using SERVER time only.
+ * Credits mining for the time since the last credit, using SERVER time only. `sink`: the treasury (see advanceElectricity).
  * Every credit moves lastMiningAt forward, so the same seconds can never be paid twice,
  * whichever device or tab asks. Returns { state, credited: {cryp, blue}, gapMs }.
  * The credited time (at most MAX_CREDIT_MS, right after the last credit) is cut at clock hours, so the kWh of each
  * hour go to that hour's bill, and Blue is checked against the debt cap at the start of every piece.
  */
-function settleMining(state, nowMs) {
+function settleMining(state, nowMs, sink = null) {
   const last = Number(state.lastMiningAt) || 0;
   const gapMs = nowMs - last;
   const result = { ...state, lastMiningAt: nowMs, electricity: JSON.parse(JSON.stringify(state.electricity || newElectricity(last || nowMs))) };
@@ -330,7 +335,7 @@ function settleMining(state, nowMs) {
     let bitcMined = 0;
     let cursor = last;
     while (cursor < creditEnd) {
-      advanceElectricity(result, cursor);
+      advanceElectricity(result, cursor, sink);
       const pieceEnd = Math.min(creditEnd, hourStart(cursor) + HOUR_MS);
       const seconds = (pieceEnd - cursor) / 1000;
       crypMined += crypRate * seconds;
@@ -350,7 +355,7 @@ function settleMining(state, nowMs) {
     credited.bitc = roundCoin(bitcMined);
     result.bitc = roundCoin((state.bitc || 0) + credited.bitc);
   }
-  if (nowMs > 0) advanceElectricity(result, nowMs);
+  if (nowMs > 0) advanceElectricity(result, nowMs, sink);
   return { state: result, credited, gapMs };
 }
 
@@ -422,6 +427,7 @@ function sellBitc(state, payload, ctx) {
   }
   state.bitc = roundCoin(Math.max(0, state.bitc - amount));
   state.cash = roundCash(state.cash + gross - fee);
+  treasury.uah(ctx.sink, "debtFee", fee); // the penalty leaves the game: into the treasury
   ctx.bitc.market = sale.market;
   ctx.bitc.sale = { amount, gross, fee };
 }
@@ -439,6 +445,7 @@ const ACTIONS = {
     }
     if (state.cash < type.price) throw new GameError("failed-precondition", "Недостатньо гривень для цієї відеокарти.");
     state.cash = roundCash(state.cash - type.price);
+    treasury.uah(ctx.sink, "shop", type.price);
     state.inventory.push({
       inventoryId: newInventoryId(ctx.nowMs, ctx.random), id: type.id, name: type.name, icon: type.icon,
       rate: type.rate, currency: type.currency, cost: type.price
@@ -492,6 +499,7 @@ const ACTIONS = {
       throw new GameError("aborted", "З'явився борг за електроенергію: біржа утримує 20%. Перевір суму й продай ще раз.");
     }
     state.cash = roundCash(state.cash + gross - fee);
+    treasury.uah(ctx.sink, "debtFee", fee);
   },
   buyExtraField(state, payload, ctx) {
     if (state.hasExtraField) throw new GameError("failed-precondition", "Додаткове поле вже придбано.");
@@ -499,34 +507,38 @@ const ACTIONS = {
     if (ctx.hasUahCard !== true) throw new GameError("failed-precondition", "Спершу відкрий банківську ₴-картку (Банк, безкоштовно).");
     if (state.cash < FIELD_PRICE) throw new GameError("failed-precondition", "Недостатньо гривень для нового поля.");
     state.cash = roundCash(state.cash - FIELD_PRICE);
+    treasury.uah(ctx.sink, "shop", FIELD_PRICE);
     state.hasExtraField = true;
   },
-  buyThirdField(state) {
+  buyThirdField(state, payload, ctx) {
     if (state.hasThirdField) throw new GameError("failed-precondition", "Третє поле вже придбано.");
     if (!state.hasExtraField || !state.extraUnlockedSlots.every(Boolean)) {
       throw new GameError("failed-precondition", "Спершу відкрий усі клітинки другого поля.");
     }
     if (state.cash < THIRD_FIELD_PRICE) throw new GameError("failed-precondition", "Недостатньо гривень для третього поля.");
     state.cash = roundCash(state.cash - THIRD_FIELD_PRICE);
+    treasury.uah(ctx.sink, "shop", THIRD_FIELD_PRICE);
     state.hasThirdField = true;
   },
-  buyThirdCell(state, payload) {
+  buyThirdCell(state, payload, ctx) {
     const index = slotIndexOf(payload.index, THIRD_SLOT_COUNT);
     if (!state.hasThirdField || state.thirdUnlockedSlots[index]) throw new GameError("failed-precondition", "Цю клітинку не можна придбати.");
     if (state.cash < THIRD_CELL_PRICE) throw new GameError("failed-precondition", "Недостатньо гривень для клітинки.");
     state.cash = roundCash(state.cash - THIRD_CELL_PRICE);
+    treasury.uah(ctx.sink, "shop", THIRD_CELL_PRICE);
     state.thirdUnlockedSlots[index] = true;
   },
-  buyExtraCell(state, payload) {
+  buyExtraCell(state, payload, ctx) {
     const index = slotIndexOf(payload.index);
     if (!state.hasExtraField || state.extraUnlockedSlots[index]) throw new GameError("failed-precondition", "Цю клітинку не можна придбати.");
     if (state.cash < FIELD_CELL_PRICE) throw new GameError("failed-precondition", "Недостатньо гривень для клітинки.");
     state.cash = roundCash(state.cash - FIELD_CELL_PRICE);
+    treasury.uah(ctx.sink, "shop", FIELD_CELL_PRICE);
     state.extraUnlockedSlots[index] = true;
   },
   // Electricity: pays debt first, then the unpaid bills oldest first. Partial payments are allowed (owner's rule).
   // `all: true` pays everything owed, or as much as the UAH balance allows.
-  payElectricity(state, payload) {
+  payElectricity(state, payload, ctx) {
     const e = state.electricity;
     const owed = electricityOwed(state);
     if (owed <= 0) throw new GameError("failed-precondition", "Немає неоплачених рахунків за електроенергію.");
@@ -538,6 +550,7 @@ const ACTIONS = {
     if (requested > state.cash + 1e-9) throw new GameError("failed-precondition", "Недостатньо гривень на картці.");
     let left = roundCash(requested);
     state.cash = roundCash(state.cash - left);
+    treasury.uah(ctx.sink, "light", left); // everything paid here goes to a bill or to the debt for one
     const toDebt = Math.min(left, e.debt);
     e.debt = roundCash(e.debt - toDebt);
     left = roundCash(left - toDebt);
@@ -551,7 +564,7 @@ const ACTIONS = {
   },
   // Prepayment: tops up the electricity balance from the UAH card. The money first pays the debt and the unpaid bills
   // (like payElectricity), the rest stays on the balance for the next bills. No maximum; it never comes back to the card.
-  topUpElectricity(state, payload) {
+  topUpElectricity(state, payload, ctx) {
     const e = state.electricity;
     const requested = Number(payload.amount);
     if (!Number.isFinite(requested) || requested < MIN_PAYMENT) throw new GameError("invalid-argument", "Мінімальна сума поповнення: 0,01 ₴.");
@@ -570,6 +583,8 @@ const ACTIONS = {
       left = roundCash(left - part);
       if (bill.paid >= bill.amount) bill.status = "paid";
     });
+    // What went to the debt and the bills has left the game; what stays prepaid is counted when a bill takes it.
+    treasury.uah(ctx.sink, "light", roundCash(amount - left));
     e.prepaid = roundCash((e.prepaid || 0) + left);
   },
   // Auto-pay applies to the bills issued from now on; bills already issued are paid with payElectricity.
@@ -579,7 +594,7 @@ const ACTIONS = {
   },
   // A skin of a bank card: bought once and put on the chosen card at once. Whether that card is open is not checked: a skin
   // changes only the look, and a card opened later simply gets it.
-  buyCardSkin(state, payload) {
+  buyCardSkin(state, payload, ctx) {
     const skin = cardSkins.skinById(payload.skin);
     if (!skin) throw new GameError("invalid-argument", "Невідомий скін.");
     if (!cardSkins.isCard(payload.currency)) throw new GameError("invalid-argument", "Невідома картка.");
@@ -587,6 +602,7 @@ const ACTIONS = {
     if (skin.retired) throw new GameError("failed-precondition", "Цей скін більше не продається.");
     if (state.cash < skin.price) throw new GameError("failed-precondition", "Недостатньо гривень для цього скіна.");
     state.cash = roundCash(state.cash - skin.price);
+    treasury.uah(ctx.sink, "shop", skin.price);
     state.cardSkins = cardSkins.put({ owned: state.cardSkins.owned.concat(skin.id), on: state.cardSkins.on }, payload.currency, skin.id);
   },
   // Moves an owned skin to a card, or takes the skin off the card (`skin: null`). Free.
@@ -606,6 +622,8 @@ const ACTIONS = {
 /*
  * Applies one player action to a state. Mining is settled first (at the OLD rates), the action is applied
  * to a copy, and the operation id is remembered so a retried request cannot be applied twice.
+ * `ctx.sink`: the treasury of the game (lib/treasury.js), filled with everything this action takes out of the game.
+ * It is filled only on the way that really changes the save, so a duplicate request or a refused action counts nothing.
  * Returns { state, duplicate }. Throws GameError and leaves the input untouched on any failure.
  */
 function applyAction(state, action, ctx) {
@@ -616,7 +634,7 @@ function applyAction(state, action, ctx) {
   if (!/^[A-Za-z0-9_-]{8,64}$/.test(opId)) throw new GameError("invalid-argument", "Відсутній ідентифікатор операції.");
   if (state.recentOps.includes(opId)) return { state, duplicate: true };
 
-  const settled = settleMining(state, ctx.nowMs).state;
+  const settled = settleMining(state, ctx.nowMs, ctx.sink).state;
   const next = JSON.parse(JSON.stringify(settled));
   // Bitc: a sale moves N and S of the shared market (ctx.bitc.market, moved to now), and a change of the installed Bitc
   // cards changes D. S itself is counted once an hour (lib/bitc-store.js, recountHeld), never here.
@@ -637,13 +655,14 @@ function applyAction(state, action, ctx) {
   return { state: next, duplicate: false };
 }
 
-// Heartbeat: credits mining; too-frequent calls are ignored so they cannot cost writes.
+// Heartbeat: credits mining; too-frequent calls are ignored so they cannot cost writes. `sink`: the treasury, filled
+// when a bill of this hour was paid (nothing is paid when the heartbeat changes nothing).
 // A player with no installed cards earns nothing, so no write is needed either, unless an electricity bill was issued,
 // auto-paid or turned into debt (e.g. the last hour's bill after every card was taken off the field).
-function applyHeartbeat(state, nowMs) {
+function applyHeartbeat(state, nowMs, sink = null) {
   const gapMs = nowMs - (Number(state.lastMiningAt) || 0);
   if (gapMs >= 0 && gapMs < MIN_HEARTBEAT_GAP_MS) return { state, changed: false, credited: { cryp: 0, blue: 0, bitc: 0 } };
-  const settled = settleMining(state, nowMs);
+  const settled = settleMining(state, nowMs, sink);
   const earns = CURRENCY_IDS.some((currency) => totalRate(state, currency) > 0);
   const billsOf = (s) => JSON.stringify([s.electricity && s.electricity.bills, s.electricity && s.electricity.debt, s.electricity && s.electricity.prepaid, s.cash]);
   if (!earns && billsOf(settled.state) === billsOf(state)) return { state, changed: false, credited: settled.credited };

@@ -12,6 +12,8 @@
 const engine = require("./engine.js");
 const bank = require("./bank.js");
 const labService = require("./lab-service.js");
+const treasury = require("./treasury.js");
+const treasuryStore = require("./treasury-store.js");
 
 const fail = (code, message) => { throw new engine.GameError(code, message); };
 
@@ -54,12 +56,16 @@ function createService(db, FieldValue, { countLookup }) {
       if (holder.exists && holder.data().uid !== uid) fail("already-exists", "Цей номер уже зайнятий. Обери інший.");
       const price = bank.changedDigits(current, number) * bank.DIGIT_PRICE;
       if (Number(input.price) !== price) fail("aborted", "Номер картки вже змінився. Перезавантаж гру й спробуй ще раз.");
-      const entered = await labs.enter(transaction, uid, saved, nowMs, loaded);
-      const { state } = engine.settleMining(entered.state, nowMs);
+      // The treasury of this attempt (lib/treasury.js): what the player pays for the number leaves the game.
+      const sink = treasury.newSink();
+      const entered = await labs.enter(transaction, uid, saved, nowMs, loaded, { sink });
+      const { state } = engine.settleMining(entered.state, nowMs, sink);
       if (state.cash < price) fail("failed-precondition", "Недостатньо гривень для зміни номера.");
       state.cash = engine.roundCash(state.cash - price);
+      treasury.uah(sink, "cardNumber", price);
       transaction.set(playerRef(uid), { ...state, serverManaged: true, schema: 2, updatedAt: FieldValue.serverTimestamp() });
       entered.commit(transaction);
+      treasuryStore.storeFor(db, FieldValue).add(transaction, sink, nowMs);
       if (!holder.exists) transaction.set(numberRef(number), { uid, currency, createdAt: FieldValue.serverTimestamp() });
       transaction.set(accountRef(uid, currency), {
         cardNumber: number, oldNumbers: (oldNumbers || []).filter((old) => old !== number).concat(current)

@@ -161,6 +161,7 @@ const REQUESTS = {
   revoke: ({ uid }) => ({ uid: uidOf(uid) }),
   give: (payload) => giftOf(payload),
   bot: ({ set }) => (set === undefined ? {} : { set: normalizeBot(set) }),
+  treasury: () => ({}), // the treasury of the game (lib/treasury.js): read only, nothing to change
   tick: () => ({}),
   restock: () => ({})
 };

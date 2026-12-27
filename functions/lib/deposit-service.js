@@ -16,6 +16,8 @@ const engine = require("./engine.js");
 const bank = require("./bank.js");
 const rules = require("./deposits.js");
 const labService = require("./lab-service.js");
+const treasury = require("./treasury.js");
+const treasuryStore = require("./treasury-store.js");
 
 const fail = (code, message) => { throw new engine.GameError(code, message); };
 const COLLECTION = "bankDeposits";
@@ -57,8 +59,11 @@ function createService(db, FieldValue) {
       if (current.items.length >= rules.MAX_ACTIVE) {
         fail("failed-precondition", `Не більше ${rules.MAX_ACTIVE} депозитів одночасно. Забери або зніми один із них.`);
       }
-      const entered = await labs.enter(transaction, uid, engine.normalizeState(sender.data(), nowMs), nowMs, loaded);
-      const state = engine.settleMining(entered.state, nowMs).state;
+      // The treasury of this attempt (lib/treasury.js): a deposit takes no fee, but opening one settles the farm and the
+      // laboratory, so an hourly bill can be paid right here.
+      const sink = treasury.newSink();
+      const entered = await labs.enter(transaction, uid, engine.normalizeState(sender.data(), nowMs), nowMs, loaded, { sink });
+      const state = engine.settleMining(entered.state, nowMs, sink).state;
       const key = rules.CURRENCIES[currency].balanceKey;
       const amount = rules.checkAmount(currency, input.amount, state[key]);
       state[key] = Math.max(0, rules.addBalance(currency, state[key], -amount));
@@ -68,6 +73,7 @@ function createService(db, FieldValue) {
         ops: current.ops.concat(opId).slice(-rules.OPS_SIZE)
       };
       entered.commit(transaction);
+      treasuryStore.storeFor(db, FieldValue).add(transaction, sink, nowMs);
       transaction.set(player(uid), { ...state, serverManaged: true, schema: 2, updatedAt: FieldValue.serverTimestamp() });
       transaction.set(depositsRef(uid), { ...next, updatedAt: FieldValue.serverTimestamp() });
       return { duplicate: false, id: opId, state, ...rules.summary(next, nowMs) };
