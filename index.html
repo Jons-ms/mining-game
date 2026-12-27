@@ -23,7 +23,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="CRYP">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
-  <link rel="stylesheet" href="style.css?v=20261227-6">
+  <link rel="stylesheet" href="style.css?v=20261227-8">
   <script>
     // Diagnostics for login issues, including browser-native form validation.
     window.addEventListener("error", function (event) {
@@ -73,7 +73,7 @@
   <script src="bank-deposit.js?v=20261226-1" defer></script>
   <script src="bank-request.js?v=20261215-1" defer></script>
   <script src="login-lights.js?v=20261226-1" defer></script>
-  <script src="game.js?v=20261227-11" defer></script>
+  <script src="game.js?v=20261227-13" defer></script>
 </head>
 <body>
 
@@ -103,14 +103,16 @@
       </div>
     </section>
 
-  <main class="app" id="gameApp" data-nav="tabs" data-page="farm" hidden>
+  <main class="app" id="gameApp" data-nav="tabs" data-side="bottom" data-page="farm" hidden>
     <header class="topbar"></header>
 
     <!-- Новий вигляд балансу (варіант A, «Гаманець»). Старий вигляд нижче вмикається в Налаштуваннях. -->
     <section class="wallet" id="walletView" aria-label="Гаманець">
-      <div class="wallet-hero">
-        <span class="wallet-label">Загальний капітал</span>
-        <strong class="wallet-total" id="walletTotal">0,00 ₴</strong>
+      <div class="wallet-left">
+        <div class="wallet-hero">
+          <span class="wallet-label">Загальний капітал</span>
+          <strong class="wallet-total" id="walletTotal">0,00 ₴</strong>
+        </div>
         <div class="wallet-split">
           <div><span>Гроші</span><strong id="walletCash">0,00 ₴</strong></div>
           <div><span>У криптовалюті</span><strong id="walletCrypto">0,00 ₴</strong></div>
@@ -588,6 +590,13 @@
           <label class="look-option"><input type="radio" name="homeLook" value="top"><span><strong>Значки вгорі</strong><small>Гаманець; Подіум і Налаштування — значками вгорі, розділи плитками</small></span></label>
           <label class="look-option"><input type="radio" name="homeLook" value="big"><span><strong>Великі кнопки</strong><small>Гаманець; чотири головні розділи великими кнопками, решта під ними</small></span></label>
           <label class="look-option"><input type="radio" name="homeLook" value="classic"><span><strong>Старий вигляд</strong><small>Окремі картки для грошей, монет, швидкості й курсу та старі кнопки розділів</small></span></label>
+        </fieldset>
+        <fieldset class="lab-settings look-settings desktop-only" id="sideSettings">
+          <legend><h3>Меню на комп'ютері</h3></legend>
+          <label class="look-option"><input type="radio" name="navSide" value="bottom"><span><strong>Знизу</strong><small>Панель розділів унизу екрана</small></span></label>
+          <label class="look-option"><input type="radio" name="navSide" value="left"><span><strong>Ліворуч</strong><small>Усі розділи колонкою збоку, без «Ще»</small></span></label>
+          <label class="look-option"><input type="radio" name="navSide" value="right"><span><strong>Праворуч</strong><small>Те саме, але з правого боку</small></span></label>
+          <small class="look-note">Працює у вигляді «Нижня панель». На телефоні меню завжди знизу.</small>
         </fieldset>
         <div class="lab-settings" id="farmSettings">
           <h3>Ферма</h3>

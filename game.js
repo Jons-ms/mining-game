@@ -1299,6 +1299,7 @@
     $("walletView").hidden = look === "classic";
     $("gameApp").setAttribute("data-nav", look);
     setNavMore(false);
+    renderNavSide();
     document.querySelectorAll('input[name="homeLook"]').forEach((input) => { input.checked = input.value === look; });
   }
   document.querySelectorAll('input[name="homeLook"]').forEach((input) => {
@@ -1309,6 +1310,41 @@
       renderHomeView();
     });
   });
+  // On a computer the bottom panel can stand as a column on the left or the right instead (only in the "tabs" look,
+  // only from 761 px; the CSS ignores it on a phone). Stored on this device only, per account.
+  const NAV_SIDE_KEY = "crypNavSide:";
+  const NAV_SIDES = ["bottom", "left", "right"];
+  function navSide() {
+    try {
+      const stored = currentUserUID ? window.localStorage.getItem(NAV_SIDE_KEY + currentUserUID) : null;
+      return NAV_SIDES.includes(stored) ? stored : "bottom";
+    } catch (error) { return "bottom"; }
+  }
+  function renderNavSide() {
+    const side = navSide();
+    $("gameApp").setAttribute("data-side", side);
+    document.querySelectorAll('input[name="navSide"]').forEach((input) => { input.checked = input.value === side; });
+  }
+  document.querySelectorAll('input[name="navSide"]').forEach((input) => {
+    input.addEventListener("change", () => {
+      try {
+        if (currentUserUID) window.localStorage.setItem(NAV_SIDE_KEY + currentUserUID, input.value);
+      } catch (error) { /* storage blocked */ }
+      renderNavSide();
+    });
+  });
+
+  // The bottom panel hides while the player scrolls down and slides back when they scroll up (or reach the top / the end).
+  let navScrollY = 0;
+  window.addEventListener("scroll", () => {
+    const nav = $("pageNav");
+    const y = Math.max(0, window.scrollY || 0);
+    const atEnd = window.innerHeight + y >= document.documentElement.scrollHeight - 4;
+    if (y < 40 || atEnd || y < navScrollY - 6) nav.classList.remove("nav-hidden");
+    else if (y > navScrollY + 6) { nav.classList.add("nav-hidden"); setNavMore(false); }
+    navScrollY = y;
+  }, { passive: true });
+
   // "Ще" (only in the bottom-panel look) opens Подіум, Налаштування and Адмін above the panel.
   $("navMore").addEventListener("click", (event) => {
     event.stopPropagation();
