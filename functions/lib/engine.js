@@ -687,13 +687,24 @@ function gpuValueOf(state) {
   return roundCash(sum * GPU_PODIUM_SHARE);
 }
 
-// Podium snapshot: top 10 by cash + CRYP x rate + Blue x rate + Bitc x 1000, plus half the price of the video cards and what the
-// laboratory adds. Ties: nickname, then id (stable).
+// What the player has paid for the fields of the farm, counted once at the full price (owner's rule of 27.12.2026): the second
+// field and every cell of it beyond the eight that come with it, the third field and every cell of it. Cells opened for free are
+// not a purchase, so they add nothing.
+function fieldValueOf(state) {
+  const opened = (list, length) => (Array.isArray(list) ? list.slice(0, length).filter((cell) => cell === true).length : 0);
+  if (state.hasExtraField !== true) return 0;
+  let sum = FIELD_PRICE + Math.max(0, opened(state.extraUnlockedSlots, SLOT_COUNT) - INITIAL_EXTRA_UNLOCKED) * FIELD_CELL_PRICE;
+  if (state.hasThirdField === true) sum += THIRD_FIELD_PRICE + opened(state.thirdUnlockedSlots, THIRD_SLOT_COUNT) * THIRD_CELL_PRICE;
+  return roundCash(sum);
+}
+
+// Podium snapshot: top 10 by cash + CRYP x rate + Blue x rate + Bitc x 1000, plus half the price of the video cards, the price of
+// the fields of the farm and what the laboratory adds. Ties: nickname, then id (stable).
 // `deposits` (optional): uid -> { cash, cryp, blue }, the body of the player's CRYP BANK deposits not yet claimed (the body alone,
 // never the interest), added to the capital of each currency (docs/BANK_DEPOSITS.md, section 5). The ₴ column stays the player's
 // own cash balance.
-// `extras` (optional): uid -> UAH that the laboratory of the player adds (podium.js, labValues: the Vault, the price of the
-// building once, the money frozen in the Auction and the coins of other players at the price of their reserve).
+// `extras` (optional): uid -> UAH that the laboratory of the player adds (podium.js, labValues: the Vault, everything bought in the
+// laboratory at its price once, the money frozen in the Auction and the coins of other players at the price of their reserve).
 function buildPodium(players, rates, limit = 10, deposits = {}, extras = {}) {
   const own = (source, uid) => (source && Object.prototype.hasOwnProperty.call(source, uid) ? source[uid] : null);
   const rows = players.map(({ uid, state }) => {
@@ -707,7 +718,7 @@ function buildPodium(players, rates, limit = 10, deposits = {}, extras = {}) {
         cryp: finiteNonNegative(state.cryp) + finiteNonNegative(held.cryp),
         blue: finiteNonNegative(state.blue) + finiteNonNegative(held.blue),
         bitc: finiteNonNegative(state.bitc)
-      }, rates) + gpuValueOf(state) + finiteNonNegative(own(extras, uid)))
+      }, rates) + gpuValueOf(state) + fieldValueOf(state) + finiteNonNegative(own(extras, uid)))
     };
   });
   rows.sort((a, b) => b.totalCapital - a.totalCapital || a.nickname.localeCompare(b.nickname, "uk") || (a.uid < b.uid ? -1 : 1));
@@ -721,5 +732,5 @@ module.exports = {
   ACTION_TYPES: Object.keys(ACTIONS),
   GPU_TYPES, CURRENCY_IDS, GameError, newState, bitcUnlocked, bitcRatePerHour, needsBitcMarket, installedGpus, normalizeState, normalizeGpu, totalRate, totalPowerKw, blueStopped, hasDebt, hourStart,
   advanceElectricity, kwhOf, electricityOwed, settleMining, applyAction, applyHeartbeat,
-  buildPodium, capitalOf, gpuValueOf, GPU_PODIUM_SHARE, round, roundCash, roundCoin
+  buildPodium, capitalOf, gpuValueOf, fieldValueOf, GPU_PODIUM_SHARE, round, roundCash, roundCoin
 };

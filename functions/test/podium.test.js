@@ -163,7 +163,60 @@ test("the video cards count at half their price, on every field and in the stora
     }]
   });
   await buildPodiumSnapshot(db, { serverTimestamp: () => 0 });
-  assert.equal(db.writes[0].value.entries[0].totalCapital, (1200 + 600 + 40000 + 250 + 1200) / 2);
+  // The two fields are bought but no cell of them is open beyond the eight free ones: 5 000 + 300 000.
+  assert.equal(db.writes[0].value.entries[0].totalCapital, (1200 + 600 + 40000 + 250 + 1200) / 2 + 5000 + 300000);
+});
+
+test("the fields of the farm count once at their full price, and the eight free cells add nothing", async () => {
+  const open = (n, length) => Array.from({ length }, (_, index) => index < n);
+  const db = fakeDb({
+    players: [
+      { id: "none", data: { playerName: "None", cash: 0 } },
+      { id: "free", data: { playerName: "Free", cash: 0, hasExtraField: true, extraUnlockedSlots: open(8, 16) } },
+      { id: "paid", data: { playerName: "Paid", cash: 0, hasExtraField: true, extraUnlockedSlots: open(11, 16) } },
+      { id: "all", data: { playerName: "All", cash: 0, hasExtraField: true, extraUnlockedSlots: open(16, 16), hasThirdField: true, thirdUnlockedSlots: open(3, 8) } }
+    ]
+  });
+  await buildPodiumSnapshot(db, { serverTimestamp: () => 0 });
+  assert.deepEqual(db.writes[0].value.entries.map((e) => [e.nickname, e.totalCapital]), [
+    ["All", 5000 + 8 * 10000 + 300000 + 3 * 100000],
+    ["Paid", 5000 + 3 * 10000],
+    ["Free", 5000],
+    ["None", 0]
+  ]);
+});
+
+test("the third field counts only once it is bought, whatever its cells say", async () => {
+  // A document that says the cells are open while the field is not bought cannot happen in the game; the Podium still ignores it.
+  const db = fakeDb({
+    players: [{ id: "a", data: { playerName: "Alpha", cash: 0, hasExtraField: true, hasThirdField: false, thirdUnlockedSlots: Array(8).fill(true) } }]
+  });
+  await buildPodiumSnapshot(db, { serverTimestamp: () => 0 });
+  assert.equal(db.writes[0].value.entries[0].totalCapital, 5000);
+});
+
+test("everything bought in the laboratory counts once: servers, columns, the multimachine and the levels", async () => {
+  const db = fakeDb({
+    players: [
+      { id: "bare", data: { playerName: "Bare", cash: 0 } },
+      { id: "full", data: { playerName: "Full", cash: 0 } }
+    ],
+    labs: [
+      { id: "bare", data: openLab({ servers: [{ columns: 1, slots: [] }, null, null] }) },
+      { id: "full", data: openLab({
+        multi: { level: 2, job: null },
+        machines: { mem: { level: 5, job: null }, cool: { level: 1, job: null }, chip: { level: 4, job: null } },
+        servers: [{ columns: 2, slots: [] }, { columns: 2, slots: [] }, { columns: 2, slots: [] }]
+      }) }
+    ]
+  });
+  await buildPodiumSnapshot(db, { serverTimestamp: () => 0 });
+  const full = 500000
+    + 150000 + 40000              // the multimachine and its second level
+    + 660000 + 0 + 310000         // mem at 5, cool at 1 (free), chip at 4
+    + 0 + 600000 + 900000         // the first server comes with the building
+    + 300000 + 500000 + 800000;   // the second column of each server
+  assert.deepEqual(db.writes[0].value.entries.map((e) => [e.nickname, e.totalCapital]), [["Full", full], ["Bare", 500000]]);
 });
 
 test("a deposit of the bank counts by its body alone, never by the interest it has earned", async () => {

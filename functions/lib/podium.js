@@ -33,9 +33,37 @@ async function readDeposits(db) {
 const add = (byUid, uid, amount) => { if (amount > 0) byUid[uid] = engine.roundCash((byUid[uid] || 0) + amount); };
 
 /*
+ * What the player has paid for the laboratory itself, counted once at the full price: the building, the multimachine, every server
+ * beyond the first, the second column of every server, and the levels of every machine above the first. A level costs
+ * PRICES.levels[level] to reach level + 1 (lab-engine.js, upgrade), so a machine at level L has paid the first L entries of that
+ * list; PRICES.levels[0] is 0, which is why a machine at level 1 adds nothing. `stored` is the raw document, so every field is
+ * checked before it is read.
+ */
+function builtValueOf(stored) {
+  const { PRICES, MAX_LEVEL, SERVER_COUNT, CRAFT } = labRules;
+  const levelsOf = (machine) => {
+    if (!machine || typeof machine !== "object") return 0;
+    const level = Math.min(MAX_LEVEL, Math.max(1, Math.floor(Number(machine.level)) || 1));
+    return PRICES.levels.slice(0, level).reduce((sum, price) => sum + price, 0);
+  };
+  let sum = PRICES.lab;
+  if (stored.multi && typeof stored.multi === "object") sum += PRICES.multi + levelsOf(stored.multi);
+  for (const id of CRAFT) sum += levelsOf(stored.machines && stored.machines[id]);
+  for (let index = 0; index < SERVER_COUNT; index += 1) {
+    const server = Array.isArray(stored.servers) ? stored.servers[index] : null;
+    if (!server || typeof server !== "object") continue;
+    sum += PRICES.servers[index]; // the first server comes with the building: PRICES.servers[0] is 0
+    if (Number(server.columns) >= 2) sum += PRICES.columns[index];
+  }
+  return engine.roundCash(sum);
+}
+
+/*
  * What the laboratory adds to the capital of a player, in UAH (owner's rule of 27.12.2026):
  *  - the Vault (labs/{uid}.vault) at the rates of the snapshot, the same as the farm: UAH + CRYP + Blue + Bitc x 1000;
- *  - the price of the building, once (500 000 UAH), for everybody who has a laboratory;
+ *  - everything bought in the laboratory, once and at the price it cost: the building (500 000 UAH), the multimachine, every server
+ *    beyond the first (which comes with the building), the second column of every server, and every level of every machine above
+ *    the first. This mirrors the fields of the farm (engine.js, fieldValueOf);
  *  - the money frozen in the Auction (labMarket/main): the leading bid of every bidding and the whole price of every order.
  *    Outbid money is back in the Vault already, so only the last bid of a lot counts;
  *  - the coins of OTHER players at the price of their reserve (labCoins/main): on the card, on sale and on the way.
@@ -45,14 +73,16 @@ const add = (byUid, uid, amount) => { if (amount > 0) byUid[uid] = engine.roundC
 function labValues(labs, board, coins, rates) {
   const byUid = {};
   for (const doc of labs) {
-    // The stored document, not a normalized laboratory: the Podium needs only `openedAt` and the Vault, so nothing else is built.
+    // The stored document, not a normalized laboratory: the Podium needs only `openedAt`, the Vault and what was bought, so nothing
+    // else is built.
     const stored = doc.data() || {};
     if (!(Number(stored.openedAt) > 0)) continue;
     const amount = (key) => {
       const value = Number(stored.vault && stored.vault[key]);
       return Number.isFinite(value) && value > 0 ? value : 0;
     };
-    add(byUid, doc.id, labRules.PRICES.lab + amount("uah") + amount("cryp") * rates.cryp + amount("blue") * rates.blue + amount("bitc") * rates.bitc);
+    const vault = amount("uah") + amount("cryp") * rates.cryp + amount("blue") * rates.blue + amount("bitc") * rates.bitc;
+    add(byUid, doc.id, builtValueOf(stored) + vault);
   }
   for (const lot of board.lots) {
     const last = Array.isArray(lot.bids) ? lot.bids[lot.bids.length - 1] : null;
@@ -79,10 +109,12 @@ function labValues(labs, board, coins, rates) {
   return byUid;
 }
 
-// What the laboratory adds, per player. Four reads: every laboratory, the Auction and the market of coins (one document each).
-async function readLabs(db, rates) {
+// What the laboratory adds, per player. The laboratories (one read each) plus two documents: the Auction and the market of coins.
+// `given`: the laboratories already read by the caller, so the hourly run reads the collection once for both the Bitc count and
+// the Podium (index.js, hourlyPodium).
+async function readLabs(db, rates, given) {
   const [labs, market, minted] = await Promise.all([
-    db.collection("labs").get(),
+    given || db.collection("labs").get(),
     db.collection("labMarket").doc("main").get(),
     db.collection("labCoins").doc("main").get()
   ]);
@@ -97,13 +129,14 @@ async function readLabs(db, rates) {
 // One query for players, one for deposits, one for the laboratories, one read for the rates (three before market/rates exists),
 // two reads for the Auction and the market of coins, one write.
 // `hidden`: accounts that never appear here (labConfig/access.hidden).
-async function buildPodiumSnapshot(db, FieldValue, { hidden = new Set() } = {}) {
+// `labs`: the laboratories already read by the caller; without it they are read here.
+async function buildPodiumSnapshot(db, FieldValue, { hidden = new Set(), labs = null } = {}) {
   const [players, rates, held] = await Promise.all([
     db.collection("players").where("serverManaged", "==", true).get(),
     readPrices(db),
     readDeposits(db)
   ]);
-  const extras = await readLabs(db, rates);
+  const extras = await readLabs(db, rates, labs);
   const shown = players.docs.filter((doc) => !hidden.has(doc.id));
   const entries = engine.buildPodium(shown.map((doc) => ({ uid: doc.id, state: doc.data() })), rates, 10, held, extras);
   await db.collection("podium").doc("current").set({
@@ -112,4 +145,4 @@ async function buildPodiumSnapshot(db, FieldValue, { hidden = new Set() } = {}) 
   return entries.length;
 }
 
-module.exports = { buildPodiumSnapshot, labValues };
+module.exports = { buildPodiumSnapshot, labValues, builtValueOf };
