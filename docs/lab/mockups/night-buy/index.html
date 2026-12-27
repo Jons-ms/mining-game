@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="uk">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Лабораторія: анімація купівлі</title>
+<!--
+  A page to watch the buying animation of the laboratory on its own, without the game and without a server.
+  It holds no code of the game: it repeats what lab.js does in `power()` and `fly()`, with the same times,
+  over the same pictures (assets/lab/night-0..7.png and night-neon.png). If those times change in lab.js, change them here.
+  Opens from the file itself or at https://jons-ms.github.io/mining-game/docs/lab/mockups/night-buy/
+-->
+<link rel="stylesheet" href="../../../../assets/lab/fonts/fonts.css">
+<link rel="stylesheet" href="../../../../lab.css">
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #07051A; color: #F1EEFF; font: 500 19px/20px Handjet, monospace; }
+  body { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 10px 10px 16px; }
+  #screen { position: relative; flex: none; width: min(390px, 100vw - 20px); aspect-ratio: 390 / 844; max-height: calc(100vh - 150px); overflow: hidden; background: #0A0722; }
+  #screen .lab-root { position: absolute; }
+  #bar { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; width: min(390px, 100vw - 20px); }
+  button { height: 40px; padding: 0 12px; border: 0; background: #17113A; box-shadow: inset 0 0 0 2px #FF4FA8; color: #FFE4F1; font: 600 20px/20px Handjet, monospace; }
+  button[aria-pressed="true"] { background: #FF4FA8; color: #2A0A1C; }
+  #time { width: 100%; accent-color: #FF4FA8; }
+  #clock { color: #C9C0EE; text-align: center; }
+  #clock b { color: #FFE4F1; font-weight: 600; }
+</style>
+
+<div id="screen"><div class="lab-root on"><div class="lab-col"><div class="lab-night">
+  <div class="lab-night-fit"><div class="lab-scene">
+    <img alt="" draggable="false" src="../../../../assets/lab/night-0.png" style="opacity:1">
+    <img alt="" draggable="false" src="../../../../assets/lab/night-1.png" style="opacity:0">
+    <img alt="" draggable="false" src="../../../../assets/lab/night-2.png" style="opacity:0">
+    <img alt="" draggable="false" src="../../../../assets/lab/night-3.png" style="opacity:0">
+    <img alt="" draggable="false" src="../../../../assets/lab/night-4.png" style="opacity:0">
+    <img alt="" draggable="false" src="../../../../assets/lab/night-5.png" style="opacity:0">
+    <img alt="" draggable="false" src="../../../../assets/lab/night-6.png" style="opacity:0">
+    <img alt="" draggable="false" src="../../../../assets/lab/night-7.png" style="opacity:0">
+    <img alt="" draggable="false" class="lab-neon" src="../../../../assets/lab/night-neon.png" style="opacity:0">
+    <h1 class="lab-sign">ЛАБОРАТОРІЯ</h1>
+    <span class="lab-sign lit" aria-hidden="true" style="opacity:0">ЛАБОРАТОРІЯ</span>
+    <span class="lab-sale">ПРОДАЄТЬСЯ</span>
+  </div></div>
+</div><div class="lab-veil light" aria-hidden="true" style="opacity:0"></div></div></div></div>
+
+<input id="time" type="range" min="0" max="6000" step="10" value="0" aria-label="Час анімації">
+<div id="clock"><b>0,00</b> с · <span id="what">табличка «ПРОДАЄТЬСЯ»</span></div>
+<div id="bar">
+  <button id="play" type="button">▶ Спочатку</button>
+  <button class="rate" type="button" data-rate="1" aria-pressed="true">1×</button>
+  <button class="rate" type="button" data-rate="0.5" aria-pressed="false">0,5×</button>
+  <button class="rate" type="button" data-rate="0.25" aria-pressed="false">0,25×</button>
+</div>
+
+<script>
+(function () {
+  "use strict";
+  const $ = (s) => document.querySelector(s);
+  const screen = $("#screen"), scene = $(".lab-scene"), fit = $(".lab-night-fit"), veil = $(".lab-veil");
+  const floors = [...scene.querySelectorAll("img")].filter((n) => !n.classList.contains("lab-neon"));
+  const neon = [...scene.querySelectorAll(".lab-neon, .lab-sign.lit")], plate = $(".lab-sale"), slider = $("#time");
+  const END = 6000, LIGHT = 4500, FLY = 1500, EYE = 1000;
+
+  // The same numbers as in lab.js (power() and fly()).
+  const FLOOR_AT = [620, 1120, 1620, 2120, 2620, 3120, 3620];
+  const GLOW = [[480, .9], [570, 0], [960, .55], [1050, 0], [1380, 1], [1470, .2], [1540, .8], [1640, 0], [2080, .9], [2220, .15], [2420, .85], [2560, .35], [2900, .9], [3060, .3], [3380, 1], [3520, .45], [3760, 1]];
+  const NAMES = [[0, "табличка «ПРОДАЄТЬСЯ» падає"], [620, "світло на землі"], [1120, "Майстерня"], [1620, "Поле лабораторії"], [2120, "ліфт"], [2620, "Дизайн"], [3120, "Аукціон"], [3620, "Ринок монет"], [3760, "вивіска горить рівно"], [4500, "політ у ліфт"]];
+
+  const easeIn = (t) => t * t;                               // ease-in of the falling plate
+  const easeInOut = (t) => (t < .5 ? 2 * t * t : 1 - 2 * (1 - t) * (1 - t));
+
+  // The screen of a phone, 390 x 844, shrunk to the window: the whole picture is drawn as in the game and only then scaled.
+  function size() {
+    const k = screen.clientWidth / 390;
+    const root = screen.querySelector(".lab-root");
+    root.style.cssText = "left:0;top:0;width:390px;height:844px;transform-origin:0 0;transform:scale(" + k + ")";
+    fit.style.transform = "translateX(-195px)";
+  }
+
+  function setTime(ms) {
+    floors.forEach((img, i) => { img.style.opacity = i === 0 || ms >= FLOOR_AT[i - 1] ? 1 : 0; });
+    let value = 0;
+    GLOW.forEach(([at, v]) => { if (ms >= at) value = v; });
+    neon.forEach((node) => { node.style.opacity = value; });
+
+    const fall = Math.min(1, ms / 650), t = easeIn(fall);    // the plate: 650 ms, the same keyframes
+    const part = t < .35 ? t / .35 : (t - .35) / .65;
+    plate.style.transform = t < .35 ? `translateY(${(20 * part).toFixed(1)}px) rotate(${(5 * part).toFixed(2)}deg)`
+      : `translateY(${(20 + 150 * part).toFixed(1)}px) rotate(${(5 + 11 * part).toFixed(2)}deg)`;
+    plate.style.opacity = t < .35 ? 1 : (1 - part).toFixed(3);
+
+    const flight = Math.min(1, Math.max(0, (ms - LIGHT) / FLY));  // the flight into the lift
+    const u = Math.pow(flight, 1.7), scale = Math.exp(u * Math.log(24));
+    scene.style.transform = `perspective(${EYE}px) translate3d(${(-82 * u / scale).toFixed(3)}px,${(-6 * u / scale).toFixed(3)}px,${(EYE - EYE / scale).toFixed(3)}px)`;
+    veil.style.opacity = flight <= .55 ? 0 : Math.min(1, easeInOut((flight - .55) / .41)).toFixed(3);
+
+    let what = NAMES[0][1];
+    NAMES.forEach(([at, name]) => { if (ms >= at) what = name; });
+    $("#clock b").textContent = (ms / 1000).toFixed(2).replace(".", ",");
+    $("#what").textContent = what;
+    slider.value = ms;
+  }
+
+  let rate = 1, started = 0, playing = false;
+  function frame(now) {
+    if (!playing) return;
+    const ms = (now - started) * rate;
+    setTime(Math.min(END, ms));
+    if (ms < END) requestAnimationFrame(frame); else playing = false;
+  }
+  function run() {
+    scene.style.transition = "";
+    playing = true;
+    started = performance.now();
+    requestAnimationFrame(frame);
+  }
+
+  $("#play").addEventListener("click", run);
+  screen.addEventListener("click", run);
+  slider.addEventListener("input", () => { playing = false; setTime(Number(slider.value)); });
+  document.querySelectorAll(".rate").forEach((b) => b.addEventListener("click", () => {
+    rate = Number(b.dataset.rate);
+    document.querySelectorAll(".rate").forEach((o) => o.setAttribute("aria-pressed", String(o === b)));
+    run();
+  }));
+  addEventListener("resize", size);
+  size(); setTime(0);
+  addEventListener("load", () => setTimeout(run, 400));
+})();
+</script>
