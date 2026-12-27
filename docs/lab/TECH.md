@@ -260,7 +260,8 @@ Card = { id, chip, parts: [q mem, cool, power, board, firm], limitMs, workedMs, 
 - `index.js`, `transfer-service.js`, `deposit-service.js`: виклик спільної функції з розділу 3.
 - `initPlayer`: `labOpen`. `heartbeat`: якщо лабораторію дораховано, повернути `lab`.
 - `deleteAccount`: видалити всі `labs/{uid}/cards/*` і `labs/{uid}`, відняти `dRate` від D разом із картами ферми.
-- `bitc-store.recountHeld`, `podium.js` — лише з розділу 6 і `hidden`.
+- `bitc-store.recountHeld` — лише з розділу 6 і `hidden`.
+- `podium.js`: крім `hidden`, читає `labs` (`openedAt`, Сховище, станки й сервери), `labMarket/main` і `labCoins/main` — лабораторія входить у капітал (`RULES.md`, розділ 11). `hourlyPodium` читає `labs` **один раз** і передає знімок і в `recountHeld`, і в `buildPodiumSnapshot`: обидва потребують тієї самої колекції.
 - **`.github/workflows/deploy-firebase.yml`: додати `functions:labAction` у `DEPLOY_ONLY`.** Інакше `deploy-functions` зупиниться з помилкою. Оновити кількість і список функцій у `docs/DEPLOY.md`.
 - `functions/test/handlers.test.js`: імітація Firestore поки не знає підколекцій (`snapshot.id` бере другий шматок шляху) — розширити.
 

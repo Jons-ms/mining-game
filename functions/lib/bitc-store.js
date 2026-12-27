@@ -89,9 +89,12 @@ function createStore(db, FieldValue) {
    * (labConfig/access.hidden).
    * A sale that lands between the query and the write is counted at the next hour.
    */
-  async function recountHeld(nowMs = Date.now(), { hidden = new Set() } = {}) {
+  // `labs` (optional): the laboratories already read by the caller, so the hourly run reads the collection once for both the
+  // Bitc count and the Podium (index.js, hourlyPodium).
+  async function recountHeld(nowMs = Date.now(), { hidden = new Set(), labs: given = null } = {}) {
     const [players, labs] = await Promise.all([
-      db.collection("players").where("hasThirdField", "==", true).get(), db.collection("labs").get()
+      db.collection("players").where("hasThirdField", "==", true).get(),
+      given || db.collection("labs").get()
     ]);
     let held = 0;
     const add = (list, bitcOf) => list.docs.forEach((doc) => {

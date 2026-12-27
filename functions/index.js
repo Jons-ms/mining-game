@@ -674,7 +674,7 @@ exports.marketClock = onSchedule(
 
 // Hourly Podium snapshot (logic in lib/podium.js, shared with the migration script).
 // Without labConfig/access the hidden accounts are unknown: the snapshot then waits for the next hour.
-const buildPodiumSnapshot = async () => podium.buildPodiumSnapshot(getDb(), FieldValue, { hidden: (await labs().access()).hidden });
+const buildPodiumSnapshot = async (options = {}) => podium.buildPodiumSnapshot(getDb(), FieldValue, { hidden: (await labs().access()).hidden, ...options });
 exports.buildPodiumSnapshot = buildPodiumSnapshot;
 
 // Crontab form: every hour at :00, except in the quiet hours 01:00–06:00 Kyiv time (the 00:00 snapshot stays until 07:00;
@@ -684,10 +684,17 @@ exports.buildPodiumSnapshot = buildPodiumSnapshot;
 // The same run counts S of the Bitc market (lib/bitc-store.js, recountHeld): the Bitc of the players who have Bitc, once
 // an hour, never in the quiet hours. A failure of one never stops the other.
 exports.hourlyPodium = onSchedule({ schedule: "0 0,7-23 * * *", timeZone: "Europe/Kyiv", retryCount: 0 }, async () => {
+  // Both the Bitc count and the Podium need every laboratory, so the collection is read once here and handed to both.
+  let labDocs = null;
   try {
-    await bitc().recountHeld(Date.now(), { hidden: (await labs().access()).hidden });
+    labDocs = await getDb().collection("labs").get();
+  } catch (error) {
+    console.error("laboratories not read:", errorCode(error) || error);
+  }
+  try {
+    await bitc().recountHeld(Date.now(), { hidden: (await labs().access()).hidden, labs: labDocs });
   } catch (error) {
     console.error("bitc S not counted:", errorCode(error) || error);
   }
-  await buildPodiumSnapshot();
+  await buildPodiumSnapshot({ labs: labDocs });
 });
