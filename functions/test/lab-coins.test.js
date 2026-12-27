@@ -233,7 +233,8 @@ test("20 000 random actions of five players: every hryvnia and every coin is whe
       else if (what < 0.9) C.giveBack(b, nick, { id, n: 1 + Math.floor(rnd() * hand.n) }, at);
       else if (what < 0.93) { const n = 1 + Math.floor(rnd() * hand.n), { fee } = C.sendPrice(n, rnd() < 0.3); C.send(b, { id: "t" + i, from: nick, to: pick(nicks.filter((one) => one !== nick)), coin: id, n, fee }); sent += 1; }
       else if (what < 0.96) { if (b.sent.length) C.land(b, pick(b.sent).id, rnd() < 0.7 ? "done" : "cancelled", at); }
-      else C.close(b, coin.uid, { id }, at);
+      else if (what < 0.985) C.close(b, coin.uid, { id }, at);
+      else { const fee = C.cents(coin.rest - C.takeRest(b, coin.uid, { id, to: rnd() < 0.5 ? "fund" : "vault" })); came -= fee; }
       done += 1;
     } catch (error) { if (!/[А-ЯІЇЄ]/.test(error.message)) throw error; }
     const sum = (list) => list.reduce((total, value) => total + value, 0);
@@ -266,6 +267,25 @@ test("what the Fund brings a day: the average of the last week, or of the days s
   assert.strictEqual(perDay({ "2026-12-01": 7e6, "2026-12-19": 7e6, "2026-12-20": 700, "2026-12-26": 700 }), 200, "older days do not count");
   assert.strictEqual(perDay({ "2026-12-20": 700, "2026-12-26": 700 }, noon + 3 * DAY), 100);
   assert.deepStrictEqual(C.divide({ a: 33, b: 33 }, 0.1), { parts: { a: 0.03, b: 0.03 }, rest: 0.04 });
+});
+
+test("the rest of a reserve: back to the Fund whole, or to the vault without 15 %; only between batches", () => {
+  const b = start({ share: 100, n: 100, price: 1, fund: 10000 });
+  b.cash.B = 1e6;
+  C.buy(b, "B", { id: "x", n: 40, most: 1e6 }, 1);
+  assert.throws(() => C.takeRest(b, "A", { id: "x", to: "fund" }), /коли партію закрито/);
+  C.close(b, "A", { id: "x" }, 30 * DAY);
+  assert.strictEqual(b.coins.x.rest, 6000, "60 unsold coins of 100 had 60 % of the reserve");
+  assert.throws(() => C.takeRest(b, "B", { id: "x", to: "vault" }), /не твоя/);
+  assert.throws(() => C.takeRest(b, "A", { id: "x", to: "bank" }), /Невідома/);
+  const fund = b.fund.A || 0, cash = b.cash.A || 0;
+  assert.strictEqual(C.takeRest(b, "A", { id: "x", to: "vault" }), 5100);
+  assert.deepStrictEqual([b.cash.A, b.fund.A || 0, b.coins.x.rest], [cash + 5100, fund, 0]);
+  assert.throws(() => C.takeRest(b, "A", { id: "x", to: "fund" }), /немає/);
+  const c = start({ share: 100, n: 10, price: 1, fund: 1000 });
+  C.close(c, "A", { id: "x" }, 30 * DAY);
+  assert.strictEqual(C.takeRest(c, "A", { id: "x", to: "fund" }), 1000);
+  assert.strictEqual(c.fund.A, 1000);
 });
 
 test("the board survives the database: one string without empty hands and forgotten names", () => {

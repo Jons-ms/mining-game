@@ -157,8 +157,12 @@ test("closing a batch: not before 30 days; the reserve buys out what the others 
   const seen = await act("ann", "close", { id: "c1" });
   assert.deepEqual([uah("bob"), news("bob").map(({ kind, n, sum }) => [kind, n, sum])], [50000, [["closed", 20, 10000]]]);
   assert.deepEqual([mine(seen).left, mine(seen).rest, mine(seen).last, seen.coins.offers, stored("ann").feeds, seen.fund], [0, 30000, 500, [], {}, 60000]);
+  const back = await act("ann", "takeRest", { id: "c1", to: "vault" }, "rest-once");
+  assert.deepEqual([mine(back).rest, uah("ann"), back.fund], [0, 35500, 60000], "30 000 without 15 %");
+  assert.equal((await act("ann", "takeRest", { id: "c1", to: "vault" }, "rest-once")).vault.uah, 35500, "the same request twice takes once");
+  await rejects(act("ann", "takeRest", { id: "c1", to: "fund" }), "failed-precondition", /немає/);
   const next = await act("ann", "issue", { id: "c1", n: 20, price: 2000, share: 0 });
-  assert.deepEqual([mine(next).batch, mine(next).reserve, next.mined], [2, 30000, {}], "the money of the unsold coins goes on to the next batch");
+  assert.deepEqual([mine(next).batch, mine(next).reserve, next.mined], [2, 0, {}], "the rest was taken");
 });
 
 test("the last coin was given back while the creator was away: what has come for it returns to the Fund", async () => {

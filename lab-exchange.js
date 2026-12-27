@@ -18,7 +18,7 @@
   const { Painter, Sheet, METALS, skinHtml, lineCss } = root.CrypLabPaint;
   const FLOOR = 0, LEFT = 32, TOP = 33, DAY = 24 * N.HOUR_MS;
   const PEACH = "#FFC59A", SKY = "#9BD8FF", LILAC = "#C9A8FF", MINT = "#7BEFA6";
-  const FEE = 0.03, CLOSE_DAYS = 30, SLOTS = 5; // SLOTS: coins of one player on the market at a time
+  const FEE = 0.03, REST_FEE = 0.15, CLOSE_DAYS = 30, SLOTS = 5; // SLOTS: coins of one player on the market at a time
   // The places of the hall: [name, colour, what the camera looks at, from, to (native pixels), icon]
   const ROOMS = {
     rates: ["Ринок", PEACH, 640, 600, 736, "M12 3a9 9 0 100 18 9 9 0 000-18M12 8v8M9 10h4"],
@@ -295,16 +295,27 @@
       return { all, n, free, price, named, offers, share: Math.min(free, s.share ?? (best ? best.share : free)), top: priceFor(fundNow(), about) };
     }
     function issueForm(coin) {
+      if (s.step === "restFund" || s.step === "restVault") return { back: true, ...restAsk(coin) };
       const { all, n, free, price, named, offers, share, top } = issueNow(coin), rest = all - n, speed = speedOf(coin), view = { title: plain(coin.name), sub: `${coins(all)}${speed ? `, ще ${num(speed, 1)} за годину` : ""}`, back: true };
       if (s.step === "issueSure" && named) return { ...view, title: "Випустити монети?", ...ask(row("Монет", num(n)) + (rest ? row("Залишиться на наступну партію", num(rest)) : "") + row("Ціна однієї", money(price), "money") + row("Якщо куплять усі", uah(N.round(n * price, 2)), "get") + row("Фонд віддає зараз", `${uah(down(market.fund * share / 100))} (${share} %)`), `Монети одразу стануть на Ринок за твоєю ціною. Ціну зміниш коли завгодно, а відсоток Фонду можна буде лише збільшити.`, "Випустити", "issue") };
       const picks = (top >= 0.04 ? [top / 4, top / 2, top] : [10, 100, 1000]).map(tidy);
       const tip = free ? `З твоїм Фондом вигідна ціна — до <b>≈ ${money(tidy(top))}</b>. Але поставити можна будь-яку.` : "Увесь Фонд уже віддано іншим монетам, тож резерву в цієї не буде.";
       const offered = offers.map((one) => `<button type="button" ${act("fill", "share|" + one.share)} aria-pressed="${one.share === share}"${one.share === null ? " disabled" : ""}><b>${one.share === null ? "—" : one.share + " %"}</b><small>${one.share === null ? "не вистачить" : one.real > 0 ? "покупець +" + one.real + " %" : "поверне своє"}</small></button>`).join("");
-      return { ...view, body: `<div class="lab-main">${fundRow()}<div class="lab-amounts">${field(`Скільки з ${num(all)}`, "batch", "", num(all))}${field("Ціна однієї, ₴", "price")}</div>${picksOf(picks.map((value) => [num(value, 2), money(value)]), "price")}${named ? "" : hint(tip)}`
+      return { ...view, body: `<div class="lab-main">${fundRow()}${restBox(coin)}<div class="lab-amounts">${field(`Скільки з ${num(all)}`, "batch", "", num(all))}${field("Ціна однієї, ₴", "price")}</div>${picksOf(picks.map((value) => [num(value, 2), money(value)]), "price")}${named ? "" : hint(tip)}`
         + (named && free ? `<div class="lab-offer"><h3>Фонд пропонує віддати в резерв</h3><div class="lab-seg share" role="group" aria-label="Відсоток Фонду">${offered}</div>${slide("Або свій відсоток", share, 0, free)}</div>` : "")
         + `${named ? (free ? "" : hint(tip)) + promiseOf(price, (coin.rest + behind(fundNow(), share)) / n) : ""}`
         + `${more(text(`Резерв — це гроші за монетою: з них покупцеві платять, якщо він захоче здати її. ${share} % — це частина того, що вже є у Фонді (${uah(market.fund)}), і така сама частина всього, що приходитиме (≈ ${uah(Math.round(market.fundDay))} на день).`))}</div>`,
         foot: (isFull() ? hint(`На Ринку вже ${SLOTS} твоїх монет. Закрий партію однієї з них, і вийде ця.`) : "") + (rest < 0 ? text(`Намайнено лише ${coins(all)}.`, "hot") : "") + go(named ? `Випустити ${num(n)} по ${money(price)}` : !n ? "Впиши кількість" : price >= 0.01 ? "Випустити" : "Впиши ціну", "step", "issueSure", { off: !named || isFull() }) };
+    }
+    // What is left in the reserve between two batches: for the next one, or taken now.
+    function restBox(coin) {
+      if (!(coin.rest > 0) || coin.left) return "";
+      return `<div class="lab-offer"><h3>Залишок резерву ${uah(coin.rest)}</h3>${hint("Він піде в резерв наступної партії. Або забери його зараз.")}<div class="lab-pair even">${go("У Фонд", "step", "restFund", { kind: "sec" })}${go(`У Сховище, −${num(REST_FEE * 100)} %`, "step", "restVault", { kind: "sec" })}</div></div>`;
+    }
+    function restAsk(coin) {
+      const vault = s.step === "restVault", get = vault ? N.round(coin.rest - N.round(coin.rest * REST_FEE, 2), 2) : coin.rest;
+      return { title: vault ? "Вивести у Сховище?" : "Повернути у Фонд?", ...ask(row("Залишок резерву", uah(coin.rest)) + (vault ? row(`Комісія ${num(REST_FEE * 100)} %`, uah(N.round(coin.rest - get, 2))) : "") + row(vault ? "Прийде у Сховище" : "Прийде у Фонд", uah(get), "get"),
+        vault ? "Комісія зникає з гри. Наступна партія почнеться без цих грошей." : "З Фонду ці гроші знову підуть лише в резерв твоїх монет. Наступна партія почнеться без них.", vault ? "Вивести" : "Повернути", "rest", vault ? "vault" : "fund") };
     }
     function priceForm(coin) {
       const now1 = offersOf(coin.id).find((one) => one.mine), price = typed(s.price), named = price >= 0.01, left = coin.hold.n + (now1 ? now1.n : 0), base = now1 ? now1.price : coin.start;
@@ -314,7 +325,7 @@
     function manage(coin) {
       const wait = closesIn(coin), { sold, mine: rest, out } = coin.closing, gone = sold + (coin.issued - coin.left), left = coin.issued - gone, now1 = offersOf(coin.id).find((one) => one.mine), view = { title: plain(coin.name), sub: `Партія ${coin.batch}, день ${dayOf(coin)}`, back: true };
       if (s.step === "price") return { ...view, ...priceForm(coin) };
-      if (s.step === "closeSure") return { ...view, title: "Закрити партію?", ...ask(row("Гравці отримають", uah(out)) + row("Твої непродані зникнуть", coins(rest)) + row("Їхній резерв піде в нову партію", uah(coin.closing.rest), "money"), "Гравці отримають усе, що є в резерві за їхні монети. Потім можна буде випустити нову партію.", "Закрити", "close", coin.id) };
+      if (s.step === "closeSure") return { ...view, title: "Закрити партію?", ...ask(row("Гравці отримають", uah(out)) + row("Твої непродані зникнуть", coins(rest)) + row("Залишок резерву", uah(coin.closing.rest), "money"), "Гравці отримають усе, що є в резерві за їхні монети. Залишок піде в нову партію, або його можна буде повернути у Фонд чи вивести у Сховище (−15 %).", "Закрити", "close", coin.id) };
       const most = shareLeft(coin), share = Math.max(coin.share, s.share ?? coin.share);
       const details = row("Зароблено", uah(coin.earned), "money") + row("Намайнено на наступну партію", coins(ready(coin))) + row("Лежить у резерві", uah(coin.reserve)) + (most > coin.share ? slide("Фонд віддає в резерв", share, coin.share, most) : row("Фонд віддає в резерв", coin.share + " %")) + (share > coin.share ? go(`Збільшити до ${share} %`, "promise", share, { kind: "sec" }) : "") + text("Відсоток Фонду можна лише збільшувати: на це розраховують ті, хто вже купив.");
       const body = `<div class="lab-main">${two([["Твоя ціна", now1 ? money(now1.price) : left ? "не продаєш" : "усе продано"], ["Резерв дає", money(net(priceOf(coin)))]])}<div class="lab-sold"><div><span>Продано</span><b>${num(gone)} з ${num(coin.issued)}</b></div><i><u style="width:${(gone / coin.issued * 100).toFixed(1)}%"></u></i></div>${coin.reserve > 0 ? `<div class="lab-grow"><div><span>Резерв за монету росте</span>${rise(coin)}</div>${chart(coin)}</div>` : ""}${more(details)}</div>`;
@@ -336,9 +347,10 @@
       ];
     }
     function way(coin) {
+      if (s.step === "restFund" || s.step === "restVault") return { back: true, ...restAsk(coin) };
       const steps = wayOf(coin), next = steps.findIndex((step) => !step[1]), [, , , label, run] = steps[next];
       return { title: plain(coin.name), sub: `Крок ${next + 1} з ${steps.length}`, back: true, foot: run ? go(label, "way") : "",
-        body: `<div class="lab-main"><div class="lab-hero"><img class="coin" alt="" src="${face(coin)}"></div><ol class="lab-plan">${steps.map(([name, done, words], i) => `<li class="${done ? "done" : i === next ? "next" : ""}"><b>${done ? "✓" : i + 1}</b><span>${name}${i === next && words ? `<small>${words}</small>` : ""}</span></li>`).join("")}</ol></div>` };
+        body: `<div class="lab-main"><div class="lab-hero"><img class="coin" alt="" src="${face(coin)}"></div>${restBox(coin)}<ol class="lab-plan">${steps.map(([name, done, words], i) => `<li class="${done ? "done" : i === next ? "next" : ""}"><b>${done ? "✓" : i + 1}</b><span>${name}${i === next && words ? `<small>${words}</small>` : ""}</span></li>`).join("")}</ol></div>` };
     }
     const priceNow = (coin) => { const own = offersOf(coin.id).find((one) => one.mine); return own ? [money(own.price), "твоя ціна"] : [coin.hold.n ? "Не продаєш" : "Усе продано", ""]; };
     const issueRow = (coin) => {
@@ -385,7 +397,7 @@
       view: (view) => set({ ...clear, view }),
       manage: (id) => { if (s.room !== "issue") host.goto("m_issue"); set({ ...clear, view: id }); },
       goto: (id) => host.goto(id),
-      stay: () => set({ step: s.step.replace("Sure", "") === "issue" || s.step === "closeSure" || s.step === "price" ? null : s.step.replace("Sure", "") }),
+      stay: () => set({ step: s.step.replace("Sure", "") === "issue" || ["closeSure", "price", "restFund", "restVault"].includes(s.step) ? null : s.step.replace("Sure", "") }),
       step: (step) => set({ step, more: false, ...(step.endsWith("Sure") ? {} : { how: "now", n: "", price: "" }) }),
       fill: (arg) => { const [name, value] = arg.split("|"); set(name === "share" ? { share: Number(value) } : { [name]: value, ...(name === "price" ? { share: null } : {}) }); },
       buy: async (n) => { const coin = coinNow(); if (await host.send("buy", { id: coin.id, n: Number(n), most: basket(coin, Number(n)).sum })) { hits += 1; set(clear); } else set({ step: "buy" }); },
@@ -408,6 +420,7 @@
         show = { id, title: "ЗАКРИТО", words: ["Гравці отримали", uah(Math.round(closing.out))], rows: row("Уже намайнено на нову партію", coins(ready(out)), "get") };
         return set(clear);
       },
+      rest: (to) => send("takeRest", { id: s.view, to }, { step: null }),
       showEnd: () => { show = null; host.render(); },
       showTable: () => { const { id, table } = show; show = null; host.goto("table", { table: { chip: `own:${id}:${table}` } }); },
       way: () => { const run = wayOf(coinNow()).find((step) => !step[1])[4]; if (run) run(); },

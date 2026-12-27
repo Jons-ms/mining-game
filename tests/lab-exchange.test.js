@@ -117,6 +117,22 @@ test('the cards of the vault: every coin the player has a number for, also when 
   assert.equal(menu(w.seen('bob')).cards({ m1: '1' })[0].worth, 0);
 });
 
+test('the rest of a closed batch: to the Fund, or to the vault without 15 %', async () => {
+  const w = world();
+  w.act('ann', { do: 'issue', id: 'c1', n: 100, price: 500, share: 50 });
+  w.act('bob', { do: 'buy', id: 'm1', n: 10, most: 5000 });
+  w.act('ann', { do: 'close', id: 'c1' }, NOW + 30 * C.DAY_MS);
+  const m = menu(w.seen('ann'), { room: 'issue' });
+  m.act('manage:c1');
+  assert.match(m.text(), /Залишок резерву 90 000 ₴ .*У Фонд У Сховище, −15 %/);
+  m.act('step:restVault');
+  assert.match(m.text(), /Вивести у Сховище\? Залишок резерву 90 000 ₴ Комісія 15 % 13 500 ₴ Прийде у Сховище 76 500 ₴/);
+  m.act('rest:vault'); await null;
+  assert.deepEqual(m.host.sent, [{ do: 'takeRest', id: 'c1', to: 'vault' }]);
+  w.act('ann', m.host.sent[0]);
+  assert.doesNotMatch(menu(w.seen('ann'), { room: 'issue' }).text(), /Залишок/);
+});
+
 test('five coins on the market: the sixth waits, but new ones may be made; those on the market come first', () => {
   const w = world(), board = w.board();
   for (let i = 2; i <= 7; i += 1) { C.create(board, 'ann', { drawn: 'c' + i, name: 'Монета ' + i, tick: 'T' + i }); w.labs.ann.mined['c' + i] = 5; }

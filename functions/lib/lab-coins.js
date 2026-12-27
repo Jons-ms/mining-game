@@ -15,6 +15,8 @@
  *  - Whoever has bought a coin may give it back to the reserve at any time: 3 % go to the creator, the coin burns.
  *  - After 30 days the creator may close the batch: the reserve buys out what the others have, without a fee; the creator's own coins
  *    burn, their money goes to the reserve of the next batch.
+ *  - What is left in the reserve when a batch is over (`rest`, the part of the creator's unsold coins) waits for the next batch, unless the
+ *    creator takes it: back to the Fund, or to the vault for a fee of 15 % that leaves the game (the owner's rule of 27.12.2026).
  *  - Up to 5 coins of a player are on the market at a time, one batch of each; a player may make as many coins as they like. Issuing is
  *    free. The creator neither buys nor gives back coins of their own.
  *  - Whoever has bought a coin gets its card in the vault, and may send the coins to another card of the same coin (transfer-service.js,
@@ -33,6 +35,7 @@ const ALL_OFFERS = 1000; // of all players: the board is one document of 1 MiB a
 const ROOM = 600000; // bytes of the board; a new coin needs room below that. A coin takes 1 KB, with a long chart and drawings of its own 3 KB
 const FIRST_CODE = 3005, LAST_CODE = 8999; // the first four digits of the cards of a coin; 3001-3004 are the vault, 9001-9004 the ordinary bank
 const DEBT_FEE = 0.25; // of a transfer during a debt of the laboratory
+const REST_FEE = 0.15; // of the rest of a reserve that goes to the vault
 const MARKS = 64, MARK_MS = HOUR_MS / 2; // the chart of a batch: so many points, never closer to each other
 const MAX_NEWS = 20;
 const TAKEN = ["CRYP", "BLUE", "BITC", "UAH", "ГРН"];
@@ -188,6 +191,18 @@ function promise(board, uid, { id, share }, at) {
   checkShare(board, uid, id, share);
   give(board, coin, share);
   mark(coin, at);
+}
+
+// The rest of the reserve between two batches: `to` "fund" or "vault". Returns what has come.
+function takeRest(board, uid, { id, to }) {
+  const coin = ownOf(board, uid, id);
+  if (to !== "fund" && to !== "vault") fail("Невідома дія.", "invalid-argument");
+  if (coin.left > 0) fail("Залишок резерву можна забрати, коли партію закрито.");
+  if (!(coin.rest > 0)) fail("Залишку в резерві немає.");
+  const sum = coin.rest, get = to === "fund" ? sum : cents(sum - cents(sum * REST_FEE));
+  coin.rest = 0;
+  if (to === "fund") board.fund[uid] = cents((board.fund[uid] || 0) + get); else pay(board, uid, get);
+  return get;
 }
 
 // ---- The market ----
@@ -353,8 +368,8 @@ const hasPlayer = (board, uid) => coinsBy(board, uid).length > 0 || board.offers
 
 // ---- One action of a player ----
 
-const ACTIONS = { issue, reprice, promise, offer, take, buy, giveBack, close };
-const FIELDS = { issue: ["id", "n", "price", "share"], reprice: ["id", "price"], promise: ["id", "share"], offer: ["id", "n", "price"], take: ["offer"], buy: ["id", "n", "most"], giveBack: ["id", "n"], close: ["id"] };
+const ACTIONS = { issue, reprice, promise, offer, take, buy, giveBack, close, takeRest };
+const FIELDS = { issue: ["id", "n", "price", "share"], reprice: ["id", "price"], promise: ["id", "share"], offer: ["id", "n", "price"], take: ["offer"], buy: ["id", "n", "most"], giveBack: ["id", "n"], close: ["id"], takeRest: ["id", "to"] };
 // The request rebuilt field by field: { do, ... }. What the fields hold is checked by the actions.
 function checkRequest(payload) {
   if (!payload || typeof payload !== "object" || typeof payload.do !== "string" || !has(ACTIONS, payload.do)) fail("Невідома дія.", "invalid-argument");
@@ -423,7 +438,7 @@ function publicBoard(board, uid, nowMs) {
 }
 
 module.exports = {
-  FEE, CLOSE_DAYS, DAY_MS, MAX_COINS, MAX_OFFERS, MIN_PRICE, MAX_NEWS, MARKS, TAKEN, cents, priceOf, newBoard, handOf, sharesOf, create, work, inflow, issue, reprice, promise,
+  FEE, REST_FEE, CLOSE_DAYS, DAY_MS, MAX_COINS, MAX_OFFERS, MIN_PRICE, MAX_NEWS, MARKS, TAKEN, cents, priceOf, newBoard, handOf, sharesOf, create, work, inflow, issue, reprice, promise, takeRest,
   offer, take, basket, buy, returnOf, giveBack, currencyOf, idOf, sendPrice, send, land, withoutCard, closesAt, closingOf, close, removePlayer, hasPlayer,
   flowOf, perDayOf, divide, feed, isFeedDue, checkRequest, trade, receive, pack, unpack, publicBoard
 };
