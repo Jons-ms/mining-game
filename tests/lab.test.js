@@ -554,7 +554,7 @@ test('the night outside: the old picture on a phone, the city behind the cut-out
   const shown = (html) => [...html.matchAll(/src="(assets\/lab\/[^"]+)" style="opacity:(\d)"/g)].map(([, file, on]) => [file, Number(on)]);
   const phone = lab.nightScene({ step: 'buy', stage: 2, lit: false, sale: true }), computer = lab.nightScene({ step: 'buy', stage: 2, lit: false, sale: true }, true);
   for (const html of [phone, computer]) {
-    assert.deepEqual(shown(html).map(([, on]) => on), [1, 1, 1, 0, 0, 0], 'the lit floors and the sign');
+    assert.deepEqual(shown(html).map(([, on]) => on), [1, 1, 1, 0, 0, 0, 0, 0, 0], 'the lit floors and the sign');
     shown(html).forEach(([file]) => assert.deepEqual(size(file), [195, 422], file));
     assert.match(html, /ПРОДАЄТЬСЯ/);
   }
