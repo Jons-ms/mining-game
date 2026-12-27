@@ -1154,3 +1154,23 @@ body:has(.app[data-nav="tabs"]:not([hidden])) .toast { bottom: calc(96px + env(s
   .shop-tab { gap: 6px; font-size: 13px; }
   .lab-new { font-size: 9px; padding: 2px 5px; }
 }
+
+/* CRYP BANK: the "Ліміти" and "Статистика" screens (bank-info.js). They use the full-screen frame of the electricity screen. */
+body.info-open { overflow: hidden; }
+.info-list { display: grid; gap: 12px; }
+.info-row { display: grid; gap: 10px; border: 1px solid var(--border); background: var(--panel-soft); border-radius: 18px; padding: 14px 16px; }
+.info-limit-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.info-chip { padding: 5px 10px; border-radius: 99px; font-size: 12px; font-weight: 800; background: var(--panel); color: var(--muted); white-space: nowrap; }
+.info-chip.is-plus { background: var(--accent-dark); color: var(--accent); }
+.info-chip.is-minus { background: rgba(255, 141, 155, .14); color: var(--danger); }
+.info-bar { height: 8px; border-radius: 99px; background: var(--panel); overflow: hidden; }
+.info-bar div { height: 100%; border-radius: 99px; background: var(--accent); transition: width .3s; }
+.info-bar div.is-full { background: var(--danger); }
+.info-sub { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.45; }
+.info-totals { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.info-totals div { display: grid; gap: 2px; min-width: 0; }
+.info-totals small { color: var(--muted); }
+.info-totals strong { overflow-wrap: anywhere; }
+.info-rows { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.info-rows li { display: flex; justify-content: space-between; gap: 10px; padding-top: 6px; border-top: 1px solid rgba(255, 255, 255, .08); font-size: 14px; }
+.info-rows li span { color: var(--muted); }

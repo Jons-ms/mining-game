@@ -495,6 +495,7 @@
   // The bank's operation history: transfers, plus closed deposits from bank-deposit.js (setExtraHistory), newest first.
   let transferItems = [];
   let extraItems = [];
+  const historyListeners = []; // bank-info.js: told every time the history was loaded
   function renderHistory(items) {
     if (items) transferItems = items;
     const all = transferItems.concat(extraItems).sort((a, b) => b.at - a.at);
@@ -528,6 +529,7 @@
       const data = await call({ action: "history" });
       if (mine !== session) return;
       renderHistory(data.items);
+      historyListeners.forEach((listener) => listener(data.items));
       if (data.pending && !pending && !busy) {
         startCountdown({ ...data.pending, deadline: Date.now() + Math.max(0, data.pending.executeAt - data.serverNow) });
       }
@@ -640,6 +642,7 @@
     // of the vault, from which money cannot be requested.
     contactsFor: (currency) => contacts.filter((contact) => contact.currency === currency && !contact.lab),
     loadContacts: () => loadContacts(),
+    onHistory: (listener) => { historyListeners.push(listener); },
     setExtraHistory: (items) => { extraItems = Array.isArray(items) ? items : []; renderHistory(); }
   };
 })(typeof self !== "undefined" ? self : this);
