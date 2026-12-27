@@ -938,9 +938,6 @@ body.electricity-open { overflow: hidden; }
 .wallet-split span { color: #a9b4cf; font-size: 12px; }
 .wallet-split strong { font-size: 17px; overflow-wrap: anywhere; }
 .wallet-coins { display: grid; gap: 8px; }
-.wallet-heading { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 4px; }
-.wallet-heading h2 { font-size: 16px; }
-.wallet-heading span { color: var(--muted); font-size: 12px; }
 .wallet-row { display: flex; align-items: center; gap: 12px; padding: 12px; border: 1px solid var(--border); border-radius: 16px; background: var(--panel); }
 .wallet-row[hidden] { display: none; }
 .wallet-icon { flex: none; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: 14px; background: #2a3150; color: #c7cdff; }
