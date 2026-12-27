@@ -847,6 +847,7 @@ body.electricity-open { overflow: hidden; }
 .bitc-shop-group .shop-item .gpu-icon { border-color: rgba(240, 160, 60, .48); background: radial-gradient(ellipse at 50% 35%, rgba(226, 140, 40, .28), rgba(40, 24, 10, .96)); }
 .slot.occupied.bitc-gpu-slot { --tint: 255, 176, 80; }
 /* Поле Bitc: квадратні комірки. */
+.third-field-grid { min-height: 0; align-content: start; }
 .third-field-grid .slot { aspect-ratio: 1 / 1; min-height: 0; }
 .third-field-grid .farm-gpu-icon { max-width: 108px; }
 .bitc-rate-card { border-color: #b8701f; background: linear-gradient(135deg, rgba(86, 52, 18, .72), rgba(20, 16, 12, .88)); }
