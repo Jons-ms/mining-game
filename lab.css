@@ -1164,3 +1164,12 @@
 .lab-launch .spin { left: 99px; top: 196px; width: 192px; height: 192px; background-size: 4608px 192px; image-rendering: pixelated; animation: lab-spin-big 8s steps(24, end) infinite; }
 @keyframes lab-spin-big { to { background-position-x: -4608px; } }
 .lab-launch .txt { animation: lab-won-in .5s ease-out backwards; }
+
+/* The console of the administration: one more icon under the roof, next to the book. Only an administrator ever sees it
+   (lab.js, adminIcon). */
+.lab-admin-icon {
+  width: 38px; height: 38px; margin-right: 6px; border-radius: 12px; border: 1px solid rgba(255, 255, 255, .22);
+  background: rgba(16, 22, 34, .72); color: #cfe6ff; font-size: 19px; line-height: 1; display: inline-grid; place-items: center;
+  vertical-align: top;
+}
+.lab-admin-icon:hover { border-color: #80f0bd; color: #80f0bd; }

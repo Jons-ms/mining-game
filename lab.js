@@ -339,6 +339,8 @@
       + (note && worn.length ? `<div class="lab-note" role="status"><div><b>${title}</b><p>${more}</p></div><button type="button" data-do="noted" aria-label="Закрити">${icon("close")}</button>${button(lab.multi ? "До мультистанка" : "Купити мультистанок · " + uah(PRICES.multi), "open", { arg: "multi", kind: "gold" })}</div>` : "");
   }
 
+  const adminIcon = () => '<button type="button" class="lab-admin-icon" data-do="admin" aria-label="Адмін-консоль гри">\u2699</button>';
+
   const bookIcon = ({ lab }) => {
     const page = (n) => `<span class="lab-p${n}">${sprite("bk" + n, 2)}</span>`;
     return `<button type="button" class="lab-book-icon ${lab.bookOpened ? "" : "new"}" data-do="book" aria-label="Відкрити посібник лаборанта">${[0, 1, 2, 3].map(page).join("")}${lab.bookOpened ? "" : '<b aria-hidden="true">!</b>'}</button>`;
@@ -1299,7 +1301,10 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
         node.setAttribute("aria-pressed", String(ui.floor === floor));
       });
       el.cabinButton.setAttribute("aria-label", `Ліфт, зараз: ${FLOORS[ui.floor]}. Тягни вгору або вниз`);
-      patch(el.icon, bookIcon(c));
+      // An administrator of the game gets one more icon under the roof: the console (admin.html), where all the players,
+      // the bans and the market maker of the auction and of the market of coins are. A player never sees it: the server
+      // tells the game who is an administrator (initPlayer -> { admin: true }), and refuses the console to anybody else.
+      patch(el.icon, (host.isAdmin && host.isAdmin() ? adminIcon() : "") + bookIcon(c));
       patch(el.made, made ? madeScreen(made) : (exchange && exchange.bigScreen()) || (auction ? auction.wonScreen() : ""));
       const tools = studio && !ui.sel && ui.floor === 2 && ui.ride === null ? studio.low() : "";
       const pet = petBar();
@@ -1835,6 +1840,8 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
 
     const ACTS = {
       exit: () => leave(),
+      // A new tab: the laboratory stays as it is, with its running jobs and its open floor.
+      admin: () => window.open("admin.html", "_blank", "noopener"),
       studio: (arg) => studio.act(arg),
       auction: (arg) => auction.act(arg),
       exchange: (arg) => exchange.act(arg),

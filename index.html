@@ -23,7 +23,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="CRYP">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
-  <link rel="stylesheet" href="style.css?v=20261226-7">
+  <link rel="stylesheet" href="style.css?v=20261227-1">
   <script>
     // Diagnostics for login issues, including browser-native form validation.
     window.addEventListener("error", function (event) {
@@ -73,7 +73,7 @@
   <script src="bank-deposit.js?v=20261226-1" defer></script>
   <script src="bank-request.js?v=20261215-1" defer></script>
   <script src="login-lights.js?v=20261226-1" defer></script>
-  <script src="game.js?v=20261227-3" defer></script>
+  <script src="game.js?v=20261227-4" defer></script>
 </head>
 <body>
 
@@ -126,6 +126,9 @@
       <button class="nav-button" type="button" data-page="podium">Подіум</button>
       <button class="nav-button" type="button" data-page="bank">Банк<span class="nav-badge" id="bankBadge" hidden></span></button>
       <button class="nav-button" type="button" data-page="info">Налаштування</button>
+      <!-- Only an admin account ever sees this: game.js shows it when the server says so (initPlayer -> { admin: true }).
+           It is a link, not a page of the game: the console lives on its own page (admin.html, admin.js). -->
+      <a class="nav-button admin-nav" id="adminLink" href="admin.html" hidden>Адмін</a>
     </nav>
 
     <!-- The way into the laboratory: outside the pages, so every page of the game shows it. -->

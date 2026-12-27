@@ -60,19 +60,19 @@ test("a callable works when firebase-functions already created its own named app
   assert.equal(calls.initializeApp, 1);
 });
 
-test("exports exactly the eleven deployable functions the workflow publishes, in the region the browser uses", () => {
+test("exports exactly the thirteen deployable functions the workflow publishes, in the region the browser uses", () => {
   const { exports: fns, calls } = setup();
   const deployable = Object.keys(fns).filter((name) => fns[name].__endpoint).sort();
-  assert.deepEqual(deployable, ["bankDeposit", "bankTransfer", "deleteAccount", "gameAction", "heartbeat", "hourlyPodium", "initPlayer", "labAction", "marketClock", "marketTick", "openBankAccount"]);
+  assert.deepEqual(deployable, ["adminAction", "adminBot", "bankDeposit", "bankTransfer", "deleteAccount", "gameAction", "heartbeat", "hourlyPodium", "initPlayer", "labAction", "marketClock", "marketTick", "openBankAccount"]);
   const region = /app\.functions\("([a-z0-9-]+)"\)/.exec(read("firebase-config.js"))[1];
   assert.equal(calls.globalOptions.region, region, "functions region == region in firebase-config.js");
 });
 
 test("every function the browser calls exists, and every action type it sends is known to the server", () => {
   const { exports: fns } = setup();
-  const source = read("game.js") + "\n" + read("bank.js") + "\n" + read("bank-transfer.js") + "\n" + read("bank-deposit.js") + "\n" + read("bank-request.js");
+  const source = read("game.js") + "\n" + read("bank.js") + "\n" + read("bank-transfer.js") + "\n" + read("bank-deposit.js") + "\n" + read("bank-request.js") + "\n" + read("admin.js");
   const called = [...new Set([...source.matchAll(/httpsCallable\("([A-Za-z]+)"\)/g)].map((match) => match[1]))].sort();
-  assert.deepEqual(called, ["bankDeposit", "bankTransfer", "deleteAccount", "gameAction", "heartbeat", "initPlayer", "labAction", "openBankAccount"]);
+  assert.deepEqual(called, ["adminAction", "bankDeposit", "bankTransfer", "deleteAccount", "gameAction", "heartbeat", "initPlayer", "labAction", "openBankAccount"]);
   for (const name of called) assert.equal(typeof fns[name], "function", name);
   const sent = [...new Set([...read("game.js").matchAll(/serverAction\("([A-Za-z]+)"/g)].map((match) => match[1]))].sort();
   // payElectricity stays on the server for pages cached before the prepaid screen; the new screen sends topUpElectricity.
