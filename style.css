@@ -925,6 +925,8 @@ body.electricity-open { overflow: hidden; }
 .wallet-amount { text-align: right; }
 .wallet-name strong, .wallet-amount strong { font-size: 15px; overflow-wrap: anywhere; }
 .wallet-name small, .wallet-amount small { color: var(--muted); font-size: 12px; }
+.wallet-cryp .wallet-icon { background: #183f36; color: #80f0bd; }
+.wallet-cryp .wallet-name strong { color: #80f0bd; }
 .wallet-blue { border-color: #1f4860; }
 .wallet-blue .wallet-icon { background: #123548; color: #8fe0ff; }
 .wallet-blue .wallet-name strong { color: #8fe0ff; }
@@ -1209,3 +1211,9 @@ body.info-open { overflow: hidden; }
 .info-rows li:last-child { padding-bottom: 0; }
 .info-rows li span { display: flex; align-items: center; gap: 9px; color: var(--muted); }
 .info-rows li strong { font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* The game's own signs of CRYP, Blue and Bitc (assets/coins). A mask, so the sign takes the text color of its place. */
+.coin-sign { display: block; width: 24px; height: 24px; background: currentColor; -webkit-mask: var(--sign) center / contain no-repeat; mask: var(--sign) center / contain no-repeat; }
+.coin-sign-cryp { --sign: url("assets/coins/cryp.svg?v=20261228-1"); }
+.coin-sign-blue { --sign: url("assets/coins/blue.svg?v=20261228-1"); }
+.coin-sign-bitc { --sign: url("assets/coins/bitc.svg?v=20261228-1"); }
