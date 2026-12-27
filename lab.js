@@ -1112,14 +1112,16 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
 
   // ---- The night outside ----
 
-  // `night`: { step: "buy" | "ask" | "light" | "failed", stage: lit floors 0-4, lit: the sign on the roof, sale: the plate }.
+  // `night`: { step: "buy" | "ask" | "light" | "failed", stage: lit floors 0-7, lit: the sign on the roof, sale: the plate }.
+  // The stages light up from below: 1 the ground, 2 Майстерня, 3 Поле, 4 the lift, 5 Дизайн, 6 Аукціон, 7 Ринок монет.
   // `wide` (a computer): the building is cut out and stands in front of the night city, a canvas (lab-night.js).
+  const STAGES = [0, 1, 2, 3, 4, 5, 6, 7], LIT = 7; // every picture of the building, and the one where it is wholly alight
   const nightName = (n, wide) => (wide ? "night-wide-" : "night-") + n;
-  const nightPictures = (wide) => [0, 1, 2, 3, 4].map((n) => nightName(n, wide)).concat("night-neon", wide ? "night-wide" : []);
+  const nightPictures = (wide) => STAGES.map((n) => nightName(n, wide)).concat("night-neon", wide ? "night-wide" : []);
   function nightScene(night, wide = false) {
     const picture = (name, on, tone = "") => `<img alt="" draggable="false" class="${tone}" src="${ART}${name}.png" style="opacity:${on ? 1 : 0}">`;
     const city = wide ? '<canvas class="lab-city" width="1195" height="422" aria-hidden="true"></canvas>' : "";
-    return `<div class="lab-night-fit" data-key="${wide ? "wide" : "tall"}"><div class="lab-scene">${city}${[0, 1, 2, 3, 4].map((n) => picture(nightName(n, wide), night.stage >= n)).join("")}${picture("night-neon", night.lit, "lab-neon")}`
+    return `<div class="lab-night-fit" data-key="${wide ? "wide" : "tall"}"><div class="lab-scene">${city}${STAGES.map((n) => picture(nightName(n, wide), night.stage >= n)).join("")}${picture("night-neon", night.lit, "lab-neon")}`
       + `<h1 class="lab-sign">ЛАБОРАТОРІЯ</h1><span class="lab-sign lit" aria-hidden="true" style="opacity:${night.lit ? 1 : 0}">ЛАБОРАТОРІЯ</span>${night.sale ? '<span class="lab-sale">ПРОДАЄТЬСЯ</span>' : ""}</div></div>`;
   }
 
@@ -2335,7 +2337,7 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
       const mine = session;
       const again = Boolean(night);
       const quick = !introOn(); // straight into the laboratory: no night and no flight
-      night = quick ? null : { step: "light", stage: 4, lit: true, sale: false };
+      night = quick ? null : { step: "light", stage: LIT, lit: true, sale: false };
       skipped = quick;
       const load = async () => {
         const { lab: loaded } = await host.request("state");
@@ -2369,7 +2371,7 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
         if (skipped) arrive(); else fly();
       } catch (error) {
         if (mine !== session) return;
-        night = { step: "failed", stage: 4, lit: true, sale: false, error: error.message };
+        night = { step: "failed", stage: LIT, lit: true, sale: false, error: error.message };
         render();
       }
     }
@@ -2394,16 +2396,16 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
       power();
     }
 
-    // Bought: the plate falls, the floors light up from the bottom, the sign on the roof blinks and burns, then the flight.
+    // Bought: the plate falls, all seven floors light up from the bottom, the sign on the roof blinks and burns, then the flight.
     function power() {
       stopTimers();
       if (calm()) return arrive();
       play(el.night.querySelector(".lab-sale"), [{ transform: "none", opacity: 1 }, { transform: "translateY(20px) rotate(5deg)", opacity: 1, offset: .35 }, { transform: "translateY(170px) rotate(16deg)", opacity: 0 }], { duration: 650, easing: "ease-in" });
       const glow = (value) => el.night.querySelectorAll(".lab-neon, .lab-sign.lit").forEach((node) => { node.style.opacity = value; });
       const floors = el.night.querySelectorAll(".lab-scene img");
-      [700, 1300, 2000, 2700].forEach((ms, i) => at(ms, () => { floors[i + 1].style.opacity = 1; }));
-      [[480, .9], [570, 0], [960, .55], [1050, 0], [1380, 1], [1470, .2], [1540, .8], [1640, 0], [2080, .9], [2220, .15], [2420, .85], [2560, .35], [2860, 1]].forEach(([ms, value]) => at(ms, () => glow(value)));
-      at(3700, () => { night = { step: "light", stage: 4, lit: true, sale: false }; render(); fly(); });
+      [620, 1120, 1620, 2120, 2620, 3120, 3620].forEach((ms, i) => at(ms, () => { floors[i + 1].style.opacity = 1; }));
+      [[480, .9], [570, 0], [960, .55], [1050, 0], [1380, 1], [1470, .2], [1540, .8], [1640, 0], [2080, .9], [2220, .15], [2420, .85], [2560, .35], [2900, .9], [3060, .3], [3380, 1], [3520, .45], [3760, 1]].forEach(([ms, value]) => at(ms, () => glow(value)));
+      at(4500, () => { night = { step: "light", stage: LIT, lit: true, sale: false }; render(); fly(); });
     }
 
     // Into the lit lift: its warm light fills the screen, and the laboratory opens from the same lift.

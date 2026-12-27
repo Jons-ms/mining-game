@@ -6,10 +6,11 @@ from PIL import Image
 HERE = os.path.dirname(os.path.abspath(__file__))
 ART = os.path.join(HERE, "../../../../assets/lab/")
 W, H, CX = 1195, 422, 500
+STAGES = 8  # night-0 ... night-7: the dark building, the ground, and then every floor as it lights up
 GROUND = 228  # the bright line of the embankment; the water starts at 233
 WATER = 233
 
-mid = np.asarray(Image.open(ART + "night-4.png").convert("RGB")).astype(float)
+mid = np.asarray(Image.open(ART + "night-4.png").convert("RGB")).astype(float)  # the hand-drawn picture: the sky and the water are read from its edges
 neon = np.asarray(Image.open(ART + "night-neon.png").convert("RGB")).astype(float)
 centre = 255 - (255 - mid) * (255 - neon) / 255
 
@@ -257,7 +258,7 @@ def stage(n):
 
 def compose(bg):
     """Still picture for a look: the wide background, the laboratory with all its lights, the neon of the roof."""
-    a, c = bg.copy(), cutout("night-4")
+    a, c = bg.copy(), cutout(f"night-{STAGES - 1}")
     al = c[..., 3:] / 255
     m = a[:, CX:CX + 195] * (1 - al) + c[..., :3] * al
     a[:, CX:CX + 195] = 255 - (255 - m) * (255 - neon) / 255
