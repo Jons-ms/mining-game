@@ -226,7 +226,7 @@ function createGame({ firebase = null, site = null } = {}) {
   };
   window.__blueTest.advanceTime = (milliseconds) => { currentTime += milliseconds; };
   window.__blueTest.activeIntervals = () => [...intervals.values()];
-  return { api: window.__blueTest, elements };
+  return { api: window.__blueTest, elements, document };
 }
 
 test('legacy saves gain Blue=0 without losing CRYP progress or farm contents', () => {
@@ -713,6 +713,22 @@ test('a page kept open for long loads itself anew when the site has a new versio
   assert.equal(await reloads({ opened, now: opened }, 60), 0, 'nothing new');
   assert.equal(await reloads({ opened, now: page('20261224-1', '20261224-1') }, 4), 0, 'a short absence keeps what is typed');
   assert.equal(await reloads({ opened, now: null }, 60), 0, 'no connection');
+  {
+    // A short absence with a new version out: no reload, the bar with the update button is shown instead.
+    const site = { opened, now: page('20261224-1', '20261223-1') };
+    const { api, document } = createGame({ site });
+    api.setRenderNoop();
+    api.setDocumentHidden(true);
+    api.triggerVisibilityChange();
+    api.advanceTime(60_000);
+    api.setDocumentHidden(false);
+    api.triggerVisibilityChange();
+    await new Promise((resolve) => setImmediate(resolve));
+    const bar = document.body.children.find((node) => node.className === 'update-bar');
+    assert.equal(site.reloads || 0, 0, 'nothing typed is lost');
+    assert.ok(bar && !bar.hidden, 'the update bar is shown');
+    assert.ok(bar.children.some((node) => node.textContent === 'Оновити'), 'with the button');
+  }
   assert.equal(await reloads({ opened, now: page('20261224-1', '20261224-1'), error: true }, 60), 0, 'an error page');
   assert.equal(await reloads({ opened: opened + '<script src="extension.js?v=9"></script>', now: opened }, 60), 0, 'a browser extension is no new version');
 });

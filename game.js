@@ -1772,12 +1772,52 @@
   const LONG_BREAK_MS = 5 * 60000; // after a shorter one (to copy a card number, for example) nothing typed may be lost
   const filesOf = (html) => html.match(/[\w-]+\.(?:js|css)\?v=[\w-]+/g) || [];
   const openedFiles = document.head ? filesOf(document.head.innerHTML) : []; // before the laboratory adds its own
-  async function reloadIfOld() {
+  async function newVersionOut() {
     try {
       const answer = await fetch("index.html", { cache: "no-cache" });
       const files = answer.ok ? filesOf(await answer.text()) : [];
-      if (files.some((file) => !openedFiles.includes(file)) && !actionBusy && !document.hidden) window.location.reload();
-    } catch (error) { /* no connection: the game goes on as it is */ }
+      return files.some((file) => !openedFiles.includes(file));
+    } catch (error) { return false; /* no connection: the game goes on as it is */ }
+  }
+  async function reloadIfOld() {
+    if (await newVersionOut()) {
+      if (!actionBusy && !document.hidden) window.location.reload();
+      else showUpdateBar();
+    }
+  }
+  // While the game stays open, a new version is offered with a button: the player chooses the moment, nothing typed is lost.
+  const UPDATE_CHECK_MS = 5 * 60000;
+  let updateBar = null;
+  let lastUpdateCheck = 0;
+  function showUpdateBar() {
+    if (updateBar) { updateBar.hidden = false; return; }
+    updateBar = document.createElement("div");
+    updateBar.className = "update-bar";
+    updateBar.setAttribute("role", "status");
+    const part = (tag, className, text) => {
+      const node = document.createElement(tag);
+      node.className = className;
+      node.textContent = text;
+      if (tag === "button") node.setAttribute("type", "button");
+      return node;
+    };
+    const go = part("button", "primary-button update-bar-go", "Оновити");
+    const later = part("button", "update-bar-later", "✕");
+    later.setAttribute("aria-label", "Пізніше");
+    go.addEventListener("click", () => window.location.reload());
+    later.addEventListener("click", () => { updateBar.hidden = true; });
+    updateBar.append(part("span", "", "Вийшла нова версія гри"), go, later);
+    document.body.appendChild(updateBar);
+  }
+  async function offerUpdate() {
+    if (document.hidden || (updateBar && !updateBar.hidden) || Date.now() - lastUpdateCheck < 60000) return;
+    lastUpdateCheck = Date.now();
+    if (await newVersionOut()) showUpdateBar();
+  }
+  setInterval(offerUpdate, UPDATE_CHECK_MS);
+  // sw.js keeps the game's files on the device (faster start); pages still come from the network first.
+  if (typeof navigator !== "undefined" && "serviceWorker" in navigator && window.isSecureContext) {
+    window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => { /* the game works without it */ }));
   }
 
   document.addEventListener("visibilitychange", () => {
@@ -1788,6 +1828,7 @@
       sendHeartbeat(true); // best effort: the server credits mining up to this moment
     } else {
       if (hiddenAt !== null && now - hiddenAt >= LONG_BREAK_MS) reloadIfOld();
+      else if (hiddenAt !== null) offerUpdate();
       // No local credit for the time the tab was hidden: only the server decides how much of the break counts
       // (60 s rule, server clock), so the balance never shows unpaid mining that the heartbeat below would take back.
       hiddenAt = null;
