@@ -1794,6 +1794,7 @@
 
   function showPage(pageName) {
     currentPageName = pageName;
+    $("gameApp").setAttribute("data-page", pageName); // the new looks show the wallet and the lab banner on the farm only
     document.querySelectorAll(".page-section").forEach((section) => {
       section.hidden = section.id !== "page-" + pageName;
     });
