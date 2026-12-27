@@ -539,7 +539,7 @@
   // the old per-currency documents for the tab (functions/lib/market-clock.js, legacyMirror).
   const CLIENT_VERSION = 2;
   // The laboratory (lab.js, lab-night.js, lab-book.js, lab.css) is loaded only when the player goes in; this version is its cache key.
-  const LAB_VERSION = "20261227-7";
+  const LAB_VERSION = "20261227-8";
   const labNumbers = window.CrypLabNumbers || null;
   let actionBusy = false;
   let stateEpoch = 0;
@@ -1151,6 +1151,14 @@
 
   const wholeMoney = (value) => Number(value).toLocaleString("uk-UA", { maximumFractionDigits: 2 }) + " ₴";
 
+  // The admin console (admin.html): the link in the menu and the icon under the roof of the laboratory (lab.js).
+  let isAdmin = false;
+  function setAdmin(on) {
+    isAdmin = on;
+    const link = $("adminLink");
+    if (link) link.hidden = !on;
+  }
+
   function setLabOpen(open) {
     labOpen = open;
     renderLabSettings();
@@ -1284,7 +1292,7 @@
       await loadLab();
       if (uid !== currentUserUID) return;
       window.CrypLab.open({
-        uid, player: () => state, accounts: () => bankAccounts, serverNow, request: labRequest, transfer: bankCall,
+        uid, player: () => state, accounts: () => bankAccounts, serverNow, request: labRequest, transfer: bankCall, isAdmin: () => isAdmin,
         toShop: () => { showPage("shop"); if ($("labShop")) $("labShop").scrollIntoView(); },
         toBank: () => document.querySelector('.nav-button[data-page="bank"]').click() // like a press on the menu: the history is asked for anew
       });
@@ -2300,6 +2308,7 @@
         currentUserUID = null;
         authScreen.hidden = false;
         gameApp.hidden = true;
+        setAdmin(false); // another account may not be an administrator
         if (signOutButton) signOutButton.hidden = true;
         return;
       }
@@ -2317,6 +2326,9 @@
         // so it just stops here without applying the old player's state.
         if (isStale()) return;
         setLabOpen(Boolean(init.data && init.data.labOpen));
+        // Who may open the admin console is decided by the server alone (adminConfig/main, functions/lib/admin.js). The
+        // game only shows or hides the way in: a player who takes the link all the same gets "permission-denied" there.
+        setAdmin(Boolean(init.data && init.data.admin));
         digitPrice = Number(init.data && init.data.digitPrice) || 0;
         if (cardSkins) $("skinsBannerLine").textContent = cardSkins.offerLine(digitPrice > 0);
         applyServerState(init.data);

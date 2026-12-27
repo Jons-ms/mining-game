@@ -30,6 +30,7 @@ const marketClock = require("./lib/market-clock.js");
 const bitcStore = require("./lib/bitc-store.js");
 const bitcMarket = require("./lib/bitc-market.js");
 const labService = require("./lib/lab-service.js");
+const adminService = require("./lib/admin-service.js");
 const labEngine = require("./lib/lab-engine.js");
 const { errorCode } = require("./lib/errors.js");
 
@@ -56,6 +57,14 @@ const bitc = () => bitcStore.storeFor(getDb(), FieldValue);
 // The laboratory. Every handler that pays mining goes through labs().enter() (lib/lab-service.js): the time the player was
 // away must be settled in the laboratory before the player counts as being in the game again.
 const labs = () => labService.serviceFor(getDb(), FieldValue);
+// The administration of the game (lib/admin-service.js, rules in lib/admin.js). Every handler asks it whether the player
+// is banned; the answer comes from one cached read of adminConfig/main, so an ordinary request costs nothing more.
+// The market maker of the console trades through labAction, the very path a player uses: `labAction` is wired in here.
+const admins = () => adminService.serviceFor(getDb(), FieldValue, {
+  labs,
+  removeAccount,
+  labAction: (uid, data) => labs().action(uid, data)
+});
 // The Bitc rate for the browser ({ price, at }), or null if it cannot be read now. Never fails the caller's request.
 async function bitcRateForClient() {
   try {
@@ -77,6 +86,18 @@ const nameRef = (name) => getDb().collection(NAMES).doc(nameKey(name));
 function requireUid(request) {
   if (!request.auth || !request.auth.uid) throw new HttpsError("unauthenticated", "Потрібен вхід в акаунт.");
   return request.auth.uid;
+}
+
+// The same, plus the ban: an account an admin has blocked may not play, trade or move money. The list of banned UIDs is
+// in the cached adminConfig/main, so this costs no read of its own; when it cannot be read the game goes on.
+async function requirePlayer(request) {
+  const uid = requireUid(request);
+  try {
+    await admins().checkPlayer(uid);
+  } catch (error) {
+    throw wrap(error); // the check runs before the handler's own try, so it is turned into an HttpsError here
+  }
+  return uid;
 }
 
 function wrap(error) {
@@ -148,7 +169,7 @@ async function notePlayerOnline(legacy) {
 // An existing pre-migration document is normalised in place (nothing is dropped, unknown fields are kept).
 // Nothing sent by the browser is ever used to build a save: a player without a document starts with 490 UAH.
 exports.initPlayer = onCall(async (request) => {
-  const uid = requireUid(request);
+  const uid = await requirePlayer(request);
   try {
     const ref = getDb().collection(PLAYERS).doc(uid);
     // The nickname chosen at registration (or the Google name) is only a wish: it is used while the player still has the
@@ -203,6 +224,8 @@ exports.initPlayer = onCall(async (request) => {
     return {
       state: publicState(result.state), serverNow: Date.now(), labOpen: await labs().isOpenFor(uid), ...(result.needsUahCard ? { needsUahCard: true } : {}),
       digitPrice: bank.DIGIT_PRICE, // a card number of the player's own; a page that does not get it hides that screen
+      // Only an admin account is told that it is one: a page that does not get this shows no console and no admin floor.
+      ...((await admins().config()).admins.includes(uid) ? { admin: true } : {}),
       ...(bitcRate ? { bitcRate } : {})
     };
   } catch (error) {
@@ -211,7 +234,7 @@ exports.initPlayer = onCall(async (request) => {
 });
 
 exports.gameAction = onCall(async (request) => {
-  const uid = requireUid(request);
+  const uid = await requirePlayer(request);
   const data = request.data || {};
   try {
     const ref = getDb().collection(PLAYERS).doc(uid);
@@ -270,7 +293,7 @@ exports.gameAction = onCall(async (request) => {
 });
 
 exports.heartbeat = onCall(async (request) => {
-  const uid = requireUid(request);
+  const uid = await requirePlayer(request);
   try {
     const ref = getDb().collection(PLAYERS).doc(uid);
     const loaded = await labs().ready();
@@ -311,49 +334,58 @@ async function readBankInbox(uid) {
   }
 }
 
-// Permanent account deletion (Information page). Removes the player save, the reserved nickname, the bank accounts and
-// their card numbers, deposits and contacts, and finally the sign-in account itself. Irreversible by design.
-// The browser must send { confirm: true }; the uid always comes from the verified token, never from the request body.
+/*
+ * Everything of one player, deleted for good: the save, the reserved nickname, the laboratory with its cards and its
+ * part of the Bitc rate, the bank accounts and their card numbers, deposits, contacts, blocks, the inbox, and finally
+ * the sign-in account itself. Used by deleteAccount (a player deletes themselves) and by the console of the
+ * administration (lib/admin-service.js, remove). Irreversible by design.
+ */
+async function removeAccount(uid) {
+  const db = getDb();
+  const playerRef = db.collection(PLAYERS).doc(uid);
+  const player = await playerRef.get();
+  if (player.exists) {
+    // The player's Bitc leave S at the next hourly count; only D (their installed Bitc cards, on the farm and in the
+    // laboratory) changes now. The laboratory goes in the same transaction, its stored cards right after it.
+    await labs().remove(uid, engine.bitcRatePerHour(engine.normalizeState(player.data(), Date.now())));
+  }
+  const batch = db.batch();
+  if (player.exists) {
+    const name = player.data().playerName;
+    if (name && !isDefaultName(name)) {
+      const owner = await nameRef(name).get();
+      if (owner.exists && owner.data().uid === uid) batch.delete(nameRef(name));
+    }
+    batch.delete(playerRef);
+  }
+  for (const currency of Object.keys(bank.CURRENCIES)) {
+    const accountRef = db.collection("bankAccounts").doc(bank.accountId(uid, currency));
+    const account = await accountRef.get();
+    if (account.exists) {
+      const { cardNumber, oldNumbers } = account.data();
+      for (const number of [cardNumber, ...(oldNumbers || [])].filter(Boolean)) batch.delete(db.collection("cardNumbers").doc(number));
+      batch.delete(accountRef);
+    }
+  }
+  batch.delete(db.collection("bankDeposits").doc(uid));
+  batch.delete(db.collection("bankContacts").doc(uid));
+  batch.delete(db.collection("bankBlocks").doc(uid));
+  batch.delete(db.collection("bankInbox").doc(uid));
+  await batch.commit();
+  if (!getApps().some((app) => app.name === "[DEFAULT]")) initializeApp();
+  await require("firebase-admin/auth").getAuth().deleteUser(uid);
+  return { deleted: true };
+}
+
+// Permanent account deletion (Information page). The browser must send { confirm: true }; the uid always comes from the
+// verified token, never from the request body. A banned account may still delete itself.
 exports.deleteAccount = onCall(async (request) => {
   const uid = requireUid(request);
   if (!request.data || request.data.confirm !== true) {
     throw new HttpsError("failed-precondition", "Потрібне підтвердження видалення.");
   }
   try {
-    const db = getDb();
-    const playerRef = db.collection(PLAYERS).doc(uid);
-    const player = await playerRef.get();
-    if (player.exists) {
-      // The player's Bitc leave S at the next hourly count; only D (their installed Bitc cards, on the farm and in the
-      // laboratory) changes now. The laboratory goes in the same transaction, its stored cards right after it.
-      await labs().remove(uid, engine.bitcRatePerHour(engine.normalizeState(player.data(), Date.now())));
-    }
-    const batch = db.batch();
-    if (player.exists) {
-      const name = player.data().playerName;
-      if (name && !isDefaultName(name)) {
-        const owner = await nameRef(name).get();
-        if (owner.exists && owner.data().uid === uid) batch.delete(nameRef(name));
-      }
-      batch.delete(playerRef);
-    }
-    for (const currency of Object.keys(bank.CURRENCIES)) {
-      const accountRef = db.collection("bankAccounts").doc(bank.accountId(uid, currency));
-      const account = await accountRef.get();
-      if (account.exists) {
-        const { cardNumber, oldNumbers } = account.data();
-        for (const number of [cardNumber, ...(oldNumbers || [])].filter(Boolean)) batch.delete(db.collection("cardNumbers").doc(number));
-        batch.delete(accountRef);
-      }
-    }
-    batch.delete(db.collection("bankDeposits").doc(uid));
-    batch.delete(db.collection("bankContacts").doc(uid));
-    batch.delete(db.collection("bankBlocks").doc(uid));
-    batch.delete(db.collection("bankInbox").doc(uid));
-    await batch.commit();
-    if (!getApps().some((app) => app.name === "[DEFAULT]")) initializeApp();
-    await require("firebase-admin/auth").getAuth().deleteUser(uid);
-    return { deleted: true };
+    return await removeAccount(uid);
   } catch (error) {
     throw wrap(error);
   }
@@ -366,7 +398,7 @@ exports.deleteAccount = onCall(async (request) => {
 // The Blue card can be bought only after the extra field; a Blue card opened earlier stays.
 const MAX_CARD_ATTEMPTS = 8;
 exports.openBankAccount = onCall(async (request) => {
-  const uid = requireUid(request);
+  const uid = await requirePlayer(request);
   const currency = request.data && request.data.currency;
   if (!Object.prototype.hasOwnProperty.call(bank.CURRENCIES, currency)) {
     throw new HttpsError("invalid-argument", "Невідома валюта.");
@@ -437,7 +469,7 @@ const REQUEST_ACTIONS = {
   unblock: (service, uid, data) => service.unblock(uid, data.key)
 };
 exports.bankTransfer = onCall(async (request) => {
-  const uid = requireUid(request);
+  const uid = await requirePlayer(request);
   const data = request.data || {};
   try {
     const service = transfers();
@@ -469,7 +501,7 @@ exports.bankTransfer = onCall(async (request) => {
 // CRYP BANK deposits (lib/deposit-service.js, rules in lib/deposits.js). One callable: list, open, withdraw, claim.
 // No scheduler: a deposit is matured when the server clock reaches maturesAt, and the player claims it.
 exports.bankDeposit = onCall(async (request) => {
-  const uid = requireUid(request);
+  const uid = await requirePlayer(request);
   const data = request.data || {};
   try {
     const service = depositService.createService(getDb(), FieldValue);
@@ -489,7 +521,7 @@ exports.bankDeposit = onCall(async (request) => {
 // The laboratory (lib/lab-service.js, rules in lib/lab-engine.js). One callable for every action of the browser:
 // { type, payload, opId } -> { lab, state?, result?, bitcRate?, serverNow }. Only for the accounts labConfig/access lets in.
 exports.labAction = onCall(async (request) => {
-  const uid = requireUid(request);
+  const uid = await requirePlayer(request);
   try {
     const { state, ...rest } = await labs().action(uid, request.data || {});
     return { ...rest, ...(state ? { state: publicState(state) } : {}), serverNow: Date.now() };
@@ -551,6 +583,44 @@ async function copyLegacyHistory() {
     console.error("chart history not copied:", errorCode(error) || error);
   }
 }
+
+/*
+ * The console of the administration (lib/admin-service.js, rules in lib/admin.js). One callable for every action of the
+ * two admin accounts: { payload: { do, ... } } -> { overview?, players?, player?, result?, log?, serverNow }.
+ *
+ * Who is an admin is in adminConfig/main.admins, which the browser can never read (firestore.rules). The owner puts the
+ * first UIDs there with scripts/admin-roles.js (workflow steps `admin-grant` / `admin-revoke`); from then on the console
+ * can grant and revoke, but never drop the last admin and never its own caller. Nothing here trusts the browser: the
+ * uid of the caller always comes from the verified token.
+ */
+exports.adminAction = onCall(async (request) => {
+  const uid = requireUid(request);
+  try {
+    const result = await admins().act(uid, request.data || {});
+    return { ...result, serverNow: Date.now() };
+  } catch (error) {
+    throw wrap(error);
+  }
+});
+
+/*
+ * The market maker of the administration. The game has few players, so the auction and the market of coins can stand
+ * empty for days: then nobody can buy a card, a part or somebody else's coin. Every half hour this job tops the boards
+ * up to the minimums in adminConfig/main.bot, as the FIRST admin account and through the ordinary player path, so every
+ * rule, fee and limit of the game holds for it too. It is off until an admin switches it on in the console, and it only
+ * adds what is missing: it never cancels, outbids or removes what a player did.
+ */
+exports.adminBot = onSchedule({ schedule: "*/30 * * * *", timeZone: "Europe/Kyiv", retryCount: 0, timeoutSeconds: 120 }, async () => {
+  try {
+    const config = await admins().config();
+    if (!config.bot.on || !config.admins.length) return;
+    const report = await admins().tick(config.admins[0]);
+    // The log is public: how many steps, never what they were for whom.
+    console.log(`admin bot: ${report.ran.length} done, ${report.failed.length} refused`);
+  } catch (error) {
+    console.error("admin bot not run:", errorCode(error) || error);
+  }
+});
 
 exports.marketTick = onCall(async (request) => {
   requireUid(request);

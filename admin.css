@@ -1,0 +1,68 @@
+/* The admin console (admin.html, admin.js). It borrows the colours and the buttons of the game (style.css) and adds
+ * only what the console needs: the tabs, the table of players and the panel of the market maker. */
+
+.admin-body .app { width: min(1280px, calc(100% - 24px)); }
+.admin-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin: 4px 0 18px; }
+.admin-top h1 { margin: 0 0 4px; font-size: 24px; letter-spacing: -.03em; }
+.admin-top-buttons { display: flex; gap: 8px; align-items: center; }
+.admin-top-buttons a { text-decoration: none; display: inline-flex; align-items: center; }
+.admin-tag { color: var(--accent); font-size: 12px; border: 1px solid var(--accent-dark); background: var(--accent-dark); border-radius: 999px; padding: 3px 9px; vertical-align: middle; }
+
+.admin-message { border: 1px solid var(--border); background: var(--panel-soft); border-radius: 12px; padding: 12px 14px; margin: 0 0 16px; font-size: 14px; }
+.admin-message.is-error { border-color: var(--danger); color: var(--danger); }
+.admin-message.is-ok { border-color: var(--accent); color: var(--accent); }
+
+.admin-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+.admin-tab > .panel + .panel { margin-top: 16px; }
+.admin-count { color: var(--muted); font-size: 13px; font-weight: 500; white-space: nowrap; }
+.admin-tab .section-heading { flex-wrap: wrap; margin-bottom: 10px; }
+.admin-tab .section-heading h2 { white-space: nowrap; }
+.admin-tab .section-heading input { width: 240px; }
+
+.admin-health { display: grid; gap: 8px; }
+.admin-health-row { display: grid; grid-template-columns: 12px 1fr auto; align-items: center; gap: 10px; border-top: 1px solid var(--border); padding-top: 8px; font-size: 14px; }
+.admin-health-row:first-child { border-top: 0; padding-top: 0; }
+.admin-health-row .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); }
+.admin-health-row .dot.ok { background: var(--accent); }
+.admin-health-row .dot.warn { background: var(--danger); }
+
+.admin-table-wrap { overflow-x: auto; margin: 4px -4px 10px; padding: 0 4px; }
+.admin-table { width: 100%; border-collapse: collapse; font-size: 13.5px; white-space: nowrap; }
+.admin-table th { text-align: left; color: var(--muted); font-size: 11.5px; text-transform: uppercase; letter-spacing: .04em; padding: 0 10px 8px 0; font-weight: 600; }
+.admin-table td { border-top: 1px solid var(--border); padding: 9px 10px 9px 0; vertical-align: middle; }
+.admin-table tbody tr:hover { background: rgba(128, 240, 189, .04); }
+.admin-row-actions { white-space: nowrap; }
+
+.admin-chip { margin-left: 6px; font-size: 10.5px; color: var(--muted); border: 1px solid var(--border); border-radius: 999px; padding: 2px 7px; }
+.admin-chip.is-admin { color: var(--accent); border-color: var(--accent-dark); background: var(--accent-dark); }
+.admin-chip.is-banned { color: var(--danger); border-color: var(--danger); }
+
+.link-button { color: var(--purple); background: none; border: 0; padding: 2px 6px; font-size: 13px; text-decoration: underline; text-underline-offset: 3px; }
+.link-button:hover { filter: brightness(1.2); }
+.link-button.is-danger { color: var(--danger); }
+
+.admin-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 12px; margin: 6px 0 16px; }
+.admin-field { display: grid; gap: 6px; font-size: 13px; }
+.admin-field small { display: block; color: var(--muted); font-size: 11px; line-height: 1.45; margin-top: 2px; }
+.admin-field select { width: 100%; color: var(--text); background: #101522; border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; }
+.admin-field.is-check { grid-template-columns: auto 1fr; align-items: start; gap: 10px; }
+.admin-field.is-check input { width: 18px; height: 18px; margin-top: 2px; }
+
+.admin-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.admin-out { margin: 14px 0 0; padding: 12px; border: 1px solid var(--border); background: #101522; border-radius: 12px; font-size: 12px; white-space: pre-wrap; max-height: 320px; overflow: auto; color: var(--muted); }
+
+.admin-modal { position: fixed; inset: 0; background: rgba(6, 9, 16, .78); display: grid; place-items: center; padding: 18px; z-index: 50; }
+/* `display: grid` would beat the browser's own rule for [hidden], and the closed window would then cover the whole page
+   and swallow every click. */
+.admin-modal[hidden] { display: none; }
+.admin-modal-box { width: min(460px, 100%); border: 1px solid var(--border); background: var(--panel); border-radius: 18px; padding: 20px; display: grid; gap: 14px; }
+.admin-modal-box h2 { font-size: 18px; }
+.admin-modal-box .hint { margin: 0; }
+
+body.is-busy { cursor: progress; }
+body.is-busy .admin-table, body.is-busy .admin-form { opacity: .6; }
+
+@media (max-width: 640px) {
+  .admin-top { flex-direction: column; }
+  .admin-table { font-size: 12.5px; }
+}
