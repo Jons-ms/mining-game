@@ -605,13 +605,25 @@
     toastTimeout = setTimeout(() => els.toast.classList.remove("show"), 2600);
   }
 
+  // Mining is paid in portions: CRYP cards every 5 s, Blue every 10 s, Bitc every 15 s (each portion = rate x interval).
+  const PAYOUT_SECONDS = { cryp: 5, blue: 10, bitc: 15 };
+  const payoutWait = { cryp: 0, blue: 0, bitc: 0 };
+
+  function payoutDue(currency, seconds) {
+    payoutWait[currency] += seconds;
+    const step = PAYOUT_SECONDS[currency];
+    const portions = Math.floor(payoutWait[currency] / step);
+    payoutWait[currency] -= portions * step;
+    return portions * step;
+  }
+
   function addMining(seconds) {
     if (seconds <= 0 || document.hidden) return;
-    state.cryp += totalRate("cryp") * seconds;
+    state.cryp += totalRate("cryp") * payoutDue("cryp", seconds);
     const view = electricityView();
     if (view && view.stopped) return;
-    state.blue += totalRate("blue") * seconds;
-    state.bitc += totalRate("bitc") * seconds;
+    state.blue += totalRate("blue") * payoutDue("blue", seconds);
+    state.bitc += totalRate("bitc") * payoutDue("bitc", seconds);
   }
 
   // Shared rates live on the server. market/rates ({ cryp, blue }: both rates in one document) and the chart history are
