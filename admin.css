@@ -82,3 +82,14 @@ body.is-busy .admin-table, body.is-busy .admin-form { opacity: .6; }
 .admin-purses th { padding-bottom: 4px; }
 .admin-purses td { padding: 5px 14px 5px 0; }
 .admin-purses td:first-child { color: var(--muted); }
+
+/* Adding or taking money away: two buttons instead of a minus in front of the number (a phone's number keyboard has no
+   minus key), and "усе" fills in what the player has in the chosen wallet. */
+.admin-switch { display: inline-flex; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+.admin-switch button { color: var(--muted); background: #101522; border: 0; padding: 9px 14px; font-size: 13px; }
+.admin-switch button + button { border-left: 1px solid var(--border); }
+.admin-switch button.is-on { color: #081a15; background: var(--accent); font-weight: 700; }
+.admin-amount { display: flex; gap: 8px; }
+.admin-amount input { flex: 1; }
+.admin-amount button { color: var(--text); background: #101522; border: 1px solid var(--border); border-radius: 10px; padding: 0 14px; font-size: 13px; }
+.admin-amount button:hover { border-color: var(--accent); color: var(--accent); }
