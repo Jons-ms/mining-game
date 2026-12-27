@@ -1033,11 +1033,14 @@ body:has(.app[data-nav="tabs"]:not([hidden])) .toast { bottom: calc(96px + env(s
 /* Новий вигляд: гаманець і банер лабораторії — лише на Фермі; на інших сторінках одразу вміст розділу. */
 .app:not([data-nav="classic"]):not([data-page="farm"]) #walletView,
 .app:not([data-nav="classic"]):not([data-page="farm"]) #labBanner { display: none !important; }
-/* Нижня панель: Ферма по центру, виділена круглою кнопкою. */
-.app[data-nav="tabs"] .nav-button[data-page="exchange"] { order: 1; }
-.app[data-nav="tabs"] .nav-button[data-page="shop"] { order: 2; }
+/* Нижня панель: Ферма по центру, виглядає так само, як інші кнопки. */
+.app[data-nav="tabs"] .nav-button[data-page="shop"] { order: 1; }
+.app[data-nav="tabs"] .nav-button[data-page="exchange"] { order: 2; }
 .app[data-nav="tabs"] .nav-button[data-page="farm"] { order: 3; }
 .app[data-nav="tabs"] .nav-button[data-page="bank"] { order: 4; }
 .app[data-nav="tabs"] .nav-more { order: 5; }
-.app[data-nav="tabs"] .nav-button[data-page="farm"] .nav-icon { box-sizing: content-box; width: 26px; height: 26px; margin-top: -22px; padding: 12px; border-radius: 50%; background: var(--accent-dark); border: 1px solid #39705d; box-shadow: 0 6px 18px #0008; }
-.app[data-nav="tabs"] .nav-button[data-page="farm"].active .nav-icon { background: var(--accent); color: #0d1a14; border-color: var(--accent); }
+
+/* Нижня панель ховається, коли гравець гортає вниз, і виїжджає, коли гортає вгору. */
+.app[data-nav="tabs"] .page-nav { transition: transform .22s ease; }
+.app[data-nav="tabs"] .page-nav.nav-hidden { transform: translateY(100%); }
+@media (prefers-reduced-motion: reduce) { .app[data-nav="tabs"] .page-nav { transition: none; } }

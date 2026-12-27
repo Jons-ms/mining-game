@@ -72,3 +72,14 @@ test('in the new looks the wallet and the lab banner show on the farm only; the 
   assert.match(css, /\.app:not\(\[data-nav="classic"\]\):not\(\[data-page="farm"\]\) #walletView,\s*\.app:not\(\[data-nav="classic"\]\):not\(\[data-page="farm"\]\) #labBanner \{ display: none !important; \}/);
   assert.match(css, /\.app\[data-nav="tabs"\] \.nav-button\[data-page="farm"\] \{ order: 3; \}/);
 });
+
+test('bottom panel: Магазин before Біржа, the farm button looks like the others, the panel hides on scroll down', () => {
+  const css = read('style.css');
+  assert.match(css, /\.nav-button\[data-page="shop"\] \{ order: 1; \}/);
+  assert.match(css, /\.nav-button\[data-page="exchange"\] \{ order: 2; \}/);
+  assert.ok(!/data-page="farm"\] \.nav-icon/.test(css), 'no special round icon for the farm button');
+  assert.match(css, /\.page-nav\.nav-hidden \{ transform: translateY\(100%\); \}/);
+  const js = read('game.js');
+  assert.match(js, /classList\.add\("nav-hidden"\)/);
+  assert.match(js, /classList\.remove\("nav-hidden"\)/);
+});

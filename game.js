@@ -1309,6 +1309,17 @@
       renderHomeView();
     });
   });
+  // The bottom panel hides while the player scrolls down and slides back when they scroll up (or reach the top / the end).
+  let navScrollY = 0;
+  window.addEventListener("scroll", () => {
+    const nav = $("pageNav");
+    const y = Math.max(0, window.scrollY || 0);
+    const atEnd = window.innerHeight + y >= document.documentElement.scrollHeight - 4;
+    if (y < 40 || atEnd || y < navScrollY - 6) nav.classList.remove("nav-hidden");
+    else if (y > navScrollY + 6) { nav.classList.add("nav-hidden"); setNavMore(false); }
+    navScrollY = y;
+  }, { passive: true });
+
   // "Ще" (only in the bottom-panel look) opens Подіум, Налаштування and Адмін above the panel.
   $("navMore").addEventListener("click", (event) => {
     event.stopPropagation();
