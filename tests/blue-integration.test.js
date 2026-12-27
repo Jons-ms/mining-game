@@ -342,18 +342,21 @@ test('game.js no longer contains a rate algorithm or any Firestore write', () =>
   }
 });
 
+const shopGroups = (elements) => elements.get('shopList').children.filter((child) => child.className.includes('shop-shelf'));
+const shopText = (node) => [node.textContent, ...node.children.map(shopText)].join(' ');
+const shopTiles = (shelf) => shelf.children.find((child) => child.className === 'shop-grid').children;
+
 test('shop and farm distinguish Blue cards visually and by currency label', () => {
   const { api, elements } = createGame();
   api.setRenderNoop();
   api.renderShop();
-  const groups = elements.get('shopList').children.filter((child) => child.className.includes('shop-currency-group'));
+  const groups = shopGroups(elements);
   assert.equal(groups.length, 2);
-  assert.match(groups[0].children[0].textContent, /CRYP/);
-  assert.match(groups[1].children[0].textContent, /Blue/);
-  // without the extra field: a lock note, and every Blue buy button is closed
-  assert.match(groups[1].children[1].textContent, /після купівлі другого поля/);
-  assert.match(groups[1].children[2].children[1].children[1].textContent, /Blue\/с/);
-  assert.equal(groups[1].children[2].children[2].disabled, true);
+  assert.match(shopText(groups[0]), /CRYP\/с/);
+  assert.doesNotMatch(shopText(groups[0]), /Blue/);
+  // without the extra field: the field that opens the cards stands above them, and every Blue buy button is closed
+  assert.match(shopText(groups[1]), /Відкриються з полем Blue.*Поле Blue.*5\s000 ₴.*RTX 4060.*Blue\/с/);
+  assert.deepEqual(shopTiles(groups[1]).map((tile) => tile.children.at(-1).disabled), [true, true, true]);
 
   const state = api.newState();
   state.slots[0] = { id: 'blue-rtx4060', name: 'RTX 4060', rate: 0.015, currency: 'blue', cost: 2400 };
@@ -369,16 +372,15 @@ test('buying the extra field opens Blue in the shop at once: no lock note, Blue 
   state.cash = 20000;
   api.setState(state);
   api.renderShop();
-  const blueGroup = () => elements.get('shopList').children.filter((child) => child.className.includes('shop-currency-group'))[1];
-  assert.match(blueGroup().children[1].textContent, /після купівлі другого поля/);
-  assert.equal(blueGroup().children[2].children[2].disabled, true, 'locked even with enough cash');
-  assert.match(blueGroup().children[2].children[2].textContent, /🔒/);
+  const blueGroup = () => shopGroups(elements)[1];
+  assert.match(shopText(blueGroup()), /Відкриються з полем Blue/);
+  assert.equal(shopTiles(blueGroup())[0].children.at(-1).disabled, true, 'locked even with enough cash');
+  assert.match(shopTiles(blueGroup())[0].className, /locked/);
 
   state.hasExtraField = true;
   api.renderShop();
-  assert.doesNotMatch(blueGroup().children[1].textContent, /після купівлі другого поля/);
-  assert.equal(blueGroup().children[1].children[2].disabled, false);
-  assert.doesNotMatch(blueGroup().children[1].children[2].textContent, /🔒/);
+  assert.doesNotMatch(shopText(blueGroup()), /Поле Blue/, 'a bought field is not goods any more');
+  assert.equal(shopTiles(blueGroup())[0].children.at(-1).disabled, false);
 });
 
 test('Blue balances, rates and exchange controls have unique page elements', () => {
@@ -886,14 +888,13 @@ const openAllExtra = (state) => {
   state.extraUnlockedSlots = state.extraUnlockedSlots.map(() => true);
   return state;
 };
-const shopGroups = (elements) => elements.get('shopList').children.filter((child) => child.className.includes('shop-currency-group'));
 
 test('Bitc stays hidden while the server sends no Bitc rate (Functions deployed before this page)', () => {
   const { api, elements } = createGame();
   api.setRenderNoop();
   api.renderShop();
   assert.equal(shopGroups(elements).length, 2, 'no Bitc group');
-  assert.ok(!elements.get('shopList').children.some((child) => /Поле Bitc/.test(JSON.stringify(child.children.map((c) => c.children && c.children.map((x) => x.textContent))))));
+  assert.doesNotMatch(shopText(elements.get('shopList')), /Поле Bitc/);
   assert.equal(api.getBitcMarket().ready, false);
 });
 
@@ -903,9 +904,9 @@ test('Bitc in the shop: locked until the second field is fully open and the thir
   assert.equal(api.getBitcMarket().ready, true);
   api.renderShop();
   const bitcGroup = () => shopGroups(elements)[2];
-  assert.match(bitcGroup().children[0].textContent, /Bitc/);
-  assert.match(bitcGroup().children[1].textContent, /поле Bitc/);
-  const firstCardButton = () => bitcGroup().children.find((child) => child.className === 'shop-item').children[2];
+  assert.match(shopText(bitcGroup()), /Bitc/);
+  assert.match(shopText(bitcGroup()), /Відкриються з полем Bitc/);
+  const firstCardButton = () => shopTiles(bitcGroup())[0].children.at(-1);
   assert.equal(firstCardButton().disabled, true);
 
   await api.purchaseThirdField();

@@ -542,7 +542,7 @@ test('the game loads none of the laboratory but its banner; the files come on th
   const banner = page.indexOf('id="labBanner"');
   assert.ok(banner > page.indexOf('</nav>') && banner < page.indexOf('class="page-section"'), 'under the menu and outside the pages: every page shows it');
   const game = read('game.js');
-  assert.match(game, /if \(shopTab === "lab" && hasLabTab\) els\.shop\.appendChild\(labShopGroup\(\)\)/);
+  assert.match(game, /if \(shopTab === "lab"\) els\.shop\.append\(labShop\(\)\)/);
   assert.match(game, /const hasLabTab = Boolean\(labOpen && labNumbers\)/);
   assert.match(game, /banner\.hidden = !labOpen/);
   assert.match(game, /setLabOpen\(Boolean\(init\.data && init\.data\.labOpen\)\)/);
@@ -607,9 +607,8 @@ test('animations stop for a player who asked for less motion; no unsafe HTML', (
 
 test('the shop has two tabs, the farm and the laboratory; the laboratory tab exists only for those who see the lab', () => {
   const game = read('game.js');
-  assert.match(game, /\[\["farm", "Ферма"[^\]]*\], \["lab", "Лабораторія"[^\]]*\]\]/);
+  assert.match(game, /\[\["farm", "Ферма"\], \["lab", "Лабораторія"\]\]/);
   assert.match(game, /if \(!hasLabTab\) shopTab = "farm"/);
-  assert.match(game, /toShop: \(\) => \{ shopTab = "lab"; showPage\("shop"\); \}/, 'the laboratory leads straight to its own tab');
-  assert.match(game, /fields\.append\(\.\.\.shopHeading\("fields-shop-heading", "Поля ферми"/);
-  assert.match(game, /"Сировина"[\s\S]*"Чипи"/);
+  // The laboratory sends for the Bitc field first (it stands on the farm tab), then for its own goods.
+  assert.match(game, /toShop: \(\) => \{ openShopTab\(state\.hasThirdField \? "lab" : "farm"\); showPage\("shop"\); \}/);
 });
