@@ -17,6 +17,7 @@ const admin = require("./admin.js");
 const lab = require("./lab-engine.js");
 const rules = require("./lab-rules.js");
 const market = require("./market.js");
+const transferRules = require("./transfers.js");
 const treasury = require("./treasury.js");
 const treasuryStore = require("./treasury-store.js");
 const { errorCode } = require("./errors.js");
@@ -182,24 +183,43 @@ function createService(db, FieldValue, { labs, removeAccount, labAction }) {
 
   // ---- What the console changes ----
 
-  // Money for a player: a compensation, or a start for somebody new. Counted into the save like any other change, so
-  // mining and the electricity are settled first.
-  async function give(by, { uid, currency, amount }) {
-    const nick = await db.runTransaction(async (transaction) => {
+  /*
+   * Money for a player, or money taken back: a compensation, a start for somebody new, or hryvnias "for trading".
+   * `where` "bank" is the ordinary bank — the balance of the farm, counted into the save like any other change, so
+   * mining and the electricity are settled first. `where` "vault" is the bank of the laboratory: there only the wallet
+   * itself is changed and the laboratory is NOT settled, exactly as money that comes in by transfer
+   * (lib/transfer-service.js, finish) — settling the laboratory of a player who is away would shorten the time they
+   * have to pay their bills.
+   * A balance never goes below zero: taking away more than there is changes nothing.
+   */
+  async function give(by, { uid, currency, where, amount }) {
+    const key = transferRules.RULES[currency].balanceKey;
+    const done = await db.runTransaction(async (transaction) => {
       const snapshot = await transaction.get(playerRef(uid));
       if (!snapshot.exists || snapshot.data().serverManaged !== true) fail("not-found", "Такого гравця немає.");
       const nowMs = Date.now();
-      // The treasury of this attempt: giving money settles the farm first, so an hourly bill can be paid right here.
+      const nick = String(snapshot.data().playerName || "").slice(0, 20);
+      if (where === "vault") {
+        const stored = await transaction.get(labs().labRef(uid));
+        if (!stored.exists) fail("failed-precondition", "У цього гравця ще немає лабораторії, тож і Сховища теж.");
+        const vault = lab.normalizeLab(stored.data()).vault;
+        const next = transferRules.addBalance(currency, vault[currency], amount);
+        if (next < 0) fail("failed-precondition", "У Сховищі стільки немає: баланс не може стати відʼємним.");
+        transaction.set(labs().labRef(uid), { vault: { [currency]: next }, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+        return { nick, left: next };
+      }
+      // The treasury of this attempt (lib/treasury.js): giving money to the farm settles it first, so an hourly bill for
+      // the light can be paid right here, and that money leaves the game.
       const sink = treasury.newSink();
       const state = engine.settleMining(engine.normalizeState(snapshot.data(), nowMs), nowMs, sink).state;
-      const next = engine.roundCash(Number(state[currency]) + amount);
+      const next = transferRules.addBalance(currency, state[key], amount);
       if (next < 0) fail("failed-precondition", "У гравця стільки немає: баланс не може стати відʼємним.");
       treasuryStore.storeFor(db, FieldValue).add(transaction, sink, nowMs);
-      transaction.set(playerRef(uid), { ...state, [currency]: next, serverManaged: true, schema: 2, updatedAt: FieldValue.serverTimestamp() });
-      return String(state.playerName || "").slice(0, 20);
+      transaction.set(playerRef(uid), { ...state, [key]: next, serverManaged: true, schema: 2, updatedAt: FieldValue.serverTimestamp() });
+      return { nick, left: next };
     });
-    await note(by, { what: "give", uid, nick, currency, amount });
-    return { given: amount, currency, nick };
+    await note(by, { what: "give", uid, nick: done.nick, currency, where, amount });
+    return { given: amount, currency, where, nick: done.nick, left: done.left };
   }
 
   async function ban(by, { uid, reason }, on) {

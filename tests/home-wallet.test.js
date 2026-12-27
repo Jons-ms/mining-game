@@ -63,3 +63,12 @@ test('the wallet is filled together with the old cards and counts coins at the c
   assert.match(fn, /bitcMarketReady \? state\.bitc \* bitcMarketState\.price : 0/);
   assert.match(fn, /set\("walletTotal", money\(state\.cash \+ cryptoWorth\)\)/);
 });
+
+test('in the new looks the wallet and the lab banner show on the farm only; the farm sits in the middle of the bottom panel', () => {
+  const js = read('game.js');
+  assert.match(js, /currentPageName = pageName;\s+\$\("gameApp"\)\.setAttribute\("data-page", pageName\);/);
+  assert.match(read('index.html'), /id="gameApp" data-nav="tabs" data-page="farm" hidden/);
+  const css = read('style.css');
+  assert.match(css, /\.app:not\(\[data-nav="classic"\]\):not\(\[data-page="farm"\]\) #walletView,\s*\.app:not\(\[data-nav="classic"\]\):not\(\[data-page="farm"\]\) #labBanner \{ display: none !important; \}/);
+  assert.match(css, /\.app\[data-nav="tabs"\] \.nav-button\[data-page="farm"\] \{ order: 3; \}/);
+});

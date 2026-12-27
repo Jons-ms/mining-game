@@ -17,6 +17,7 @@
  */
 const engine = require("./engine.js");
 const rules = require("./lab-rules.js");
+const transfers = require("./transfers.js");
 
 const { GameError } = engine;
 const fail = (code, message) => { throw new GameError(code, message); };
@@ -142,12 +143,23 @@ function withBan(config, { uid, on }) {
 const UID = /^[A-Za-z0-9_-]{1,128}$/;
 const uidOf = (value) => (typeof value === "string" && UID.test(value) ? value : fail("invalid-argument", "Невірний гравець."));
 const reasonOf = (value) => String(value == null ? "" : value).trim().slice(0, MAX_REASON);
-const GIFTS = ["cash", "cryp", "blue"]; // Bitc is never minted: its rate is counted from the game itself
-function giftOf({ uid, currency, amount }) {
-  if (!GIFTS.includes(currency)) fail("invalid-argument", "Цю валюту нараховувати не можна.");
+/*
+ * Money for a player, or money taken back: `currency` is named as everywhere else in the two banks (lib/transfers.js:
+ * uah, cryp, blue), `where` says which of them — "bank" is the ordinary bank (the balance of the farm), "vault" the bank
+ * of the laboratory, the money a player trades with on the auction and the market of coins.
+ * Bitc is never minted: its rate is counted from the Bitc the players really hold, so made-up Bitc would move the rate
+ * for everybody.
+ */
+const GIFTS = ["uah", "cryp", "blue"];
+const WHERE = ["bank", "vault"];
+function giftOf({ uid, currency, amount, where }) {
+  const id = currency === "cash" ? "uah" : currency; // an older console called the hryvnia by its balance key
+  if (!GIFTS.includes(id)) fail("invalid-argument", "Цю валюту нараховувати не можна.");
+  const place = where === undefined ? "bank" : where;
+  if (!WHERE.includes(place)) fail("invalid-argument", "Невідомий гаманець.");
   const sum = Number(amount);
   if (!Number.isFinite(sum) || sum === 0 || Math.abs(sum) > 1000000000) fail("invalid-argument", "Невірна сума.");
-  return { uid: uidOf(uid), currency, amount: engine.roundCash(sum) };
+  return { uid: uidOf(uid), currency: id, where: place, amount: engine.round(sum, transfers.RULES[id].digits) };
 }
 
 const REQUESTS = {
