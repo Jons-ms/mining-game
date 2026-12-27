@@ -142,6 +142,13 @@
     });
     return set;
   };
+  // What is typed in the form but not saved yet. A tick reads the SAVED settings, so pressing "run now" with the switch
+  // just ticked would do nothing and then draw the switch off again — the form is saved first instead.
+  const botUnsaved = () => {
+    const bot = data.overview && data.overview.bot;
+    const form = botFromForm();
+    return Boolean(bot) && Object.keys(form).some((key) => form[key] !== bot[key]);
+  };
 
   function render() {
     renderOverview();
@@ -250,12 +257,15 @@
     });
     $("botSave").addEventListener("click", () => send({ do: "bot", set: botFromForm() }).then((result) => { if (result) say("Налаштування бота збережено.", "ok"); }));
     $("botTick").addEventListener("click", async () => {
+      // Whatever is in the form counts as what the admin meant: it is saved first, so one press is enough.
+      const saved = botUnsaved() ? await send({ do: "bot", set: botFromForm() }) : true;
+      if (!saved) return;
       const result = await send({ do: "tick" });
       if (!result) return;
       const report = result.result || {};
       $("botOut").hidden = false;
       $("botOut").textContent = report.on === false
-        ? "Бот вимкнений — увімкни його й збережи налаштування."
+        ? "Бот вимкнений. Постав галочку «Увімкнути бота» — і натисни цю кнопку ще раз."
         : `Зроблено: ${(report.ran || []).length}\n${(report.ran || []).map((step) => "· " + JSON.stringify(step)).join("\n")}\n\nВідмовлено: ${(report.failed || []).length}\n${(report.failed || []).map((line) => "· " + line).join("\n")}`;
     });
     $("botRestock").addEventListener("click", async () => {
