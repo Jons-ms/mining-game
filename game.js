@@ -952,15 +952,17 @@
         button.setAttribute("aria-label", gpu ? gpu.name + ", видобуває " + currencyLabel(gpu.currency) + ", слот " + (index + 1) : "Порожній слот " + (index + 1));
         if (gpu) {
           button.appendChild(createGpuIcon(gpu, "farm-gpu-icon"));
-          const slotName = document.createElement("span");
-          slotName.className = "slot-name";
-          slotName.textContent = gpu.name;
-          const slotRate = document.createElement("span");
-          slotRate.className = "slot-rate";
-          slotRate.textContent = gpu.currency === "bitc"
-            ? number(gpu.rate * 3600, 0) + " Bitc/год"
-            : number(gpu.rate) + " " + currencyLabel(gpu.currency) + "/с";
-          button.append(slotName, slotRate);
+          if (!farmLabelsHidden()) {
+            const slotName = document.createElement("span");
+            slotName.className = "slot-name";
+            slotName.textContent = gpu.name;
+            const slotRate = document.createElement("span");
+            slotRate.className = "slot-rate";
+            slotRate.textContent = gpu.currency === "bitc"
+              ? number(gpu.rate * 3600, 0) + " Bitc/год"
+              : number(gpu.rate) + " " + currencyLabel(gpu.currency) + "/с";
+            button.append(slotName, slotRate);
+          }
           button.title = gpu.name + " — видобуває " + currencyLabel(gpu.currency) + "; натисни для дій";
           button.addEventListener("click", () => openGPUActions(index));
         } else {
@@ -1234,6 +1236,25 @@
     $("labMotionSwitch").checked = motion;
     $("labMotionSwitch").setAttribute("aria-checked", String(motion));
   }
+  // The farm labels (card name and mining speed under the picture) are off by default; the switch turns them back on.
+  // Like the laboratory settings, the choice lives on this device only, per account, and holds no progress.
+  const FARM_LABELS_KEY = "crypFarmLabels:";
+  function farmLabelsHidden() {
+    try { return !currentUserUID || window.localStorage.getItem(FARM_LABELS_KEY + currentUserUID) !== "on"; } catch (error) { return true; }
+  }
+  function renderFarmSettings() {
+    const hidden = farmLabelsHidden();
+    $("farmLabelsSwitch").checked = hidden;
+    $("farmLabelsSwitch").setAttribute("aria-checked", String(hidden));
+  }
+  $("farmLabelsSwitch").addEventListener("change", (event) => {
+    try {
+      if (currentUserUID) window.localStorage.setItem(FARM_LABELS_KEY + currentUserUID, event.target.checked ? "off" : "on");
+    } catch (error) { /* storage blocked */ }
+    renderFarmSettings();
+    renderFarm();
+  });
+
   $("labIntroSwitch").addEventListener("change", (event) => { setLabPref("intro", event.target.checked ? "on" : "off"); renderLabSettings(); });
   $("labMotionSwitch").addEventListener("change", (event) => { setLabPref("calm", event.target.checked ? "off" : "on"); renderLabSettings(); });
 
@@ -1719,7 +1740,7 @@
     });
     if (pageName === "shop") renderShop();
     if (pageName === "farm") renderFarm();
-    if (pageName === "info") renderLabSettings();
+    if (pageName === "info") { renderLabSettings(); renderFarmSettings(); }
     syncChartVisibility();
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
