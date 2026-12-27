@@ -174,12 +174,34 @@
     return data.players.find((one) => one.uid === uid) || { uid, nick: "?" };
   }
 
+  const WALLETS = [["uah", "₴"], ["cryp", "CRYP"], ["blue", "Blue"], ["bitc", "Bitc"]];
+  // What the player has in both banks: the ordinary one (the balance of the farm) and the vault of the laboratory.
+  function purses(player) {
+    const bank = { uah: player.cash, cryp: player.cryp, blue: player.blue, bitc: player.bitc };
+    const vault = (player.lab && player.lab.vault) || null;
+    const row = ([id, name]) => `<tr><td>${escape(name)}</td><td>${money(bank[id])}</td><td>${vault ? money(vault[id]) : "—"}</td></tr>`;
+    return `<table class="admin-table admin-purses"><thead><tr><th></th><th>Банк</th><th>Сховище</th></tr></thead><tbody>${WALLETS.map(row).join("")}</tbody></table>`
+      + (vault ? "" : '<p class="small-note">Лабораторії ще немає, тож і Сховища теж.</p>');
+  }
+
   const ACTS = {
-    give(one) {
-      ask(`Нарахувати: ${one.nick}`, `<p class="hint">Додає (або, з мінусом, знімає) гроші гравцеві. Bitc не нараховують: його курс рахує сама гра.</p>
-        <label class="admin-field"><span><strong>Валюта</strong></span><select id="askCurrency"><option value="cash">гривні</option><option value="cryp">CRYP</option><option value="blue">Blue</option></select></label>
+    async give(one) {
+      // The balances come from the server, not from the list: the list has no vault, and it may be a minute old.
+      const answer = await send({ do: "player", uid: one.uid }, { quiet: true });
+      const player = (answer && answer.player) || one;
+      const hasLab = Boolean(player.lab);
+      ask(`Нарахувати: ${one.nick}`, `<p class="hint">Додає гроші гравцеві, а з мінусом — забирає. Нижче нуля баланс не впаде. Bitc не нараховують: його курс рахує сама гра з того, скільки Bitc реально в гравців.</p>
+        ${purses(player)}
+        <label class="admin-field"><span><strong>Куди</strong></span><select id="askWhere"><option value="bank">Банк (баланс ферми)</option><option value="vault"${hasLab ? "" : " disabled"}>Сховище лабораторії</option></select></label>
+        <label class="admin-field"><span><strong>Валюта</strong></span><select id="askCurrency"><option value="uah">гривні</option><option value="cryp">CRYP</option><option value="blue">Blue</option></select></label>
         <label class="admin-field"><span><strong>Скільки</strong></span><input id="askAmount" type="number" step="any" value="10000"></label>`,
-      () => send({ do: "give", uid: one.uid, currency: $("askCurrency").value, amount: Number($("askAmount").value) }));
+      async () => {
+        const result = await send({ do: "give", uid: one.uid, where: $("askWhere").value, currency: $("askCurrency").value, amount: Number($("askAmount").value) });
+        if (result) {
+          const made = result.result || {};
+          say(`${made.nick}: ${made.given > 0 ? "нараховано" : "знято"} ${money(Math.abs(made.given))} ${made.currency === "uah" ? "₴" : made.currency.toUpperCase()} (${made.where === "vault" ? "Сховище" : "Банк"}). Лишилось: ${money(made.left)}.`, "ok");
+        }
+      });
     },
     ban(one) {
       ask(`Заблокувати: ${one.nick}`, `<p class="hint">Акаунт більше не зможе грати, торгувати й переказувати гроші. Нічого не стирається — блокування можна зняти.</p>
