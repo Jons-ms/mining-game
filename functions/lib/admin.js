@@ -53,7 +53,7 @@ const BOT = {
  * label on the lot: the goods, the money and the laboratory are the admin account's, and the console counts the lots of
  * the bot by UID, never by name. A name that a real player already has is never used (see `taken` in botPlan).
  */
-const TRADERS = ["Ростик", "Марта", "Зеник", "Кіра", "Данко", "Леся", "Орест", "Яся", "Богдан", "Нана", "Тарас", "Ліда"];
+const TRADERS = ["Nexaro", "Kyro", "Novex", "Astrix", "Veltrix", "Ryven", "Zerion", "Noxen", "Спектрін", "Рейвен", "Флінт", "Байт", "Кібер", "Лунар", "Морф"];
 
 // Always the same name for the same thing, so a trader does not change identity between ticks, and two lots of one tick
 // are rarely from the same one.
