@@ -204,6 +204,8 @@ gcloud scheduler jobs run firebase-schedule-hourlyPodium-europe-west1 --project=
 | `migrate-apply` | `firebase-migrator` | Cloud Datastore User |
 | `admin-dry-run` | `firebase-migrator` | Cloud Datastore User (лише читає) |
 | `admin-apply` | `firebase-migrator` | Cloud Datastore User |
+| `lab-open` | `firebase-migrator` | Cloud Datastore User |
+| `lab-close` | `firebase-migrator` | Cloud Datastore User |
 
 ## 4. Як запускати кожен крок
 
@@ -212,7 +214,7 @@ gcloud scheduler jobs run firebase-schedule-hourlyPodium-europe-west1 --project=
 
    **Який SHA брати.** Workflow виконує файли саме з `commit_sha`, а `guard` перевіряє, що коміт є в історії `main` (або `server-migration`, яка вже повністю злита в `main`) і що він не застарий для вибраного кроку. Для будь-якого кроку беріть останній коміт `main`: він новіший за мінімальний `69a4ff98e4418ed4947538d44573c119bda3965f`. Коміти `main`, старші за злиття міграції, містять старі правила й функції; єдиний виняток для них це свідомий відкат правил (розділ 5).
 
-   **Цей мінімум перевіряє `guard`.** Для `deploy-functions`, `deploy-rules`, `migrate-dry-run`, `migrate-apply`, `admin-dry-run` і `admin-apply` він зупиняє запуск, якщо коміт не є `69a4ff9` або зробленим поверх нього. Для `backup` і `set-image-cleanup` мінімуму немає. Мінімум не гарантує, що це саме перевірений вами коміт, тому SHA все одно звіряйте **до** натискання **Run workflow**. Не користуйтеся кнопкою **Re-run** на запусках, зроблених до появи цієї перевірки: вони виконуються зі старою версією workflow.
+   **Цей мінімум перевіряє `guard`.** Для `deploy-functions`, `deploy-rules`, `migrate-dry-run`, `migrate-apply`, `admin-dry-run`, `admin-apply`, `lab-open` і `lab-close` він зупиняє запуск, якщо коміт не є `69a4ff9` або зробленим поверх нього. Для `backup` і `set-image-cleanup` мінімуму немає. Мінімум не гарантує, що це саме перевірений вами коміт, тому SHA все одно звіряйте **до** натискання **Run workflow**. Не користуйтеся кнопкою **Re-run** на запусках, зроблених до появи цієї перевірки: вони виконуються зі старою версією workflow.
 
 3. Відкрийте запуск. Завдання `guard` показує SHA, тему коміту і посилання на нього (також у **Summary** запуску). **Якщо Required reviewers налаштовано** (розділ 2), з'явиться жовте повідомлення **Review deployments** → поставте галочку `production` → **Approve and deploy**, лише якщо SHA збігається з перевіреним вами; до схвалення жодних доступів до Google немає. **Якщо не налаштовано**, крок виконається одразу після **Run workflow**, тому звіряйте крок і SHA **до** натискання.
 4. Дочекайтеся зеленої позначки й напишіть мені перед наступним кроком.
@@ -249,6 +251,10 @@ gcloud scheduler jobs run firebase-schedule-hourlyPodium-europe-west1 --project=
 - запис у `labConfig/access.hidden`: акаунта немає на Подіумі й у курсі Bitc.
 
 Повторний запуск додає лише те, чого бракує: витрачені гроші, деталі й карти поповнюються знову до цих кількостей. Нічого не забирає й не видаляє. Журнал публічний: UID, номерів карток і балансів у ньому немає, але нікнейм із поля запуску видно.
+
+### Доступ до лабораторії
+
+`lab-open` показує лабораторію всім гравцям, `lab-close` знову лишає її тільки тестувальникам. Обидва кроки міняють одне поле `open` у `labConfig/access` (`scripts/lab-access.js`): списки `testers` і `hidden` та дані гравців лишаються як є, куплені лабораторії не зникають. Поле **nickname** порожнє. Сервер бере зміну до хвилини, гравець бачить її після оновлення сторінки. Журнал показує лише стан до й після, без UID.
 
 ## 5. Захист від видалення
 

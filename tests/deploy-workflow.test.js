@@ -142,3 +142,19 @@ test('the admin steps pass the nickname as one argument, and only admin-apply wr
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('lab-open and lab-close run the one script, each with its own word', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lab-step-'));
+  try {
+    fs.writeFileSync(path.join(dir, 'node'), '#!/bin/sh\nprintf "[%s]" "$@"\n', { mode: 0o755 });
+    fs.writeFileSync(path.join(dir, 'step.sh'), runScript());
+    const step = (name) => spawnSync('bash', ['-e', path.join(dir, 'step.sh')], { encoding: 'utf8', env: { PATH: `${dir}:${process.env.PATH}`, STEP: name } }).stdout;
+    assert.equal(step('lab-open'), '[scripts/lab-access.js][--open]');
+    assert.equal(step('lab-close'), '[scripts/lab-access.js][--close]');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+  // They write Firestore data, so: the account that may, after the server tests.
+  assert.match(workflow, /service_account: .*startsWith\(inputs\.action, 'lab'\)\) && vars\.GCP_MIGRATOR_SA/);
+  assert.equal(workflow.match(/if: .*startsWith\(env\.STEP, 'lab'\)/g).length, 2);
+});
