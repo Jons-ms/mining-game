@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Макети блоку статистики</title>
+<style>
+:root {
+  --bg: #0d1018; --panel: #151a27; --panel-soft: #1b2232; --border: #2a3448;
+  --text: #f1f4fb; --muted: #9aa6bd; --accent: #80f0bd; --purple: #a99aff; --danger: #ff8d9b;
+  --cryp: #80f0bd; --blue: #8fe0ff; --bitc: #ffc56b;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; color: var(--text);
+  background: radial-gradient(ellipse at 20% 0%, #1b2740 0, transparent 42%), var(--bg);
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  padding: 18px 0 40px;
+}
+.frame { width: 410px; margin: 0 auto 34px; }
+.frame > h3 { font-size: 13px; color: var(--muted); font-weight: 700; margin: 0 0 10px; letter-spacing: .02em; }
+.tabular { font-variant-numeric: tabular-nums; }
+
+/* ---------- Варіант A: гаманець + вкладки валют ---------- */
+.walletA { border: 1px solid var(--border); border-radius: 18px; padding: 16px 16px 14px;
+  background: linear-gradient(145deg, rgba(26,33,49,.98), rgba(18,23,35,.98)); }
+.walletA .cash-row { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; }
+.walletA .cash-label { color: var(--muted); font-size: 12px; margin-bottom: 4px; }
+.walletA .cash-value { font-size: 27px; font-weight: 800; letter-spacing: -.04em; }
+.walletA .cash-sub { color: var(--muted); font-size: 11px; margin-top: 3px; }
+.walletA .portfolio { text-align: right; }
+.walletA .portfolio b { display: block; font-size: 15px; color: var(--accent); letter-spacing: -.03em; }
+.tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 14px 0 12px;
+  background: #101522; border: 1px solid var(--border); border-radius: 12px; padding: 4px; }
+.tabs button { font: inherit; cursor: pointer; border: 0; background: transparent; color: var(--muted);
+  border-radius: 9px; padding: 7px 0; font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center; gap: 6px; }
+.tabs button .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.tabs button.on.cryp { background: rgba(128,240,189,.14); color: var(--cryp); }
+.tabs button.on.blue { background: rgba(143,224,255,.14); color: var(--blue); }
+.tabs button.on.bitc { background: rgba(255,197,107,.14); color: var(--bitc); }
+.triple { display: grid; grid-template-columns: 1.3fr 1fr 1fr; gap: 10px; align-items: end; }
+.triple .k { color: var(--muted); font-size: 10.5px; margin-bottom: 4px; }
+.triple .v { font-size: 17px; font-weight: 700; letter-spacing: -.03em; }
+.triple .v.accent { color: var(--cryp); }
+.triple .mid, .triple .end { border-left: 1px solid var(--border); padding-left: 10px; }
+.chg { font-size: 11px; color: var(--accent); }
+.chg.down { color: var(--danger); }
+
+/* ---------- Варіант B: список валют ---------- */
+.heroB { border: 1px solid var(--border); border-radius: 18px; padding: 15px 16px;
+  background: linear-gradient(145deg, rgba(26,33,49,.98), rgba(18,23,35,.98)); display: flex;
+  align-items: center; justify-content: space-between; margin-bottom: 10px; }
+.heroB .k { color: var(--muted); font-size: 12px; }
+.heroB .v { font-size: 25px; font-weight: 800; letter-spacing: -.04em; }
+.heroB .right { text-align: right; color: var(--muted); font-size: 11px; }
+.heroB .right b { display: block; color: var(--text); font-size: 14px; }
+.rows { display: grid; gap: 8px; }
+.row { display: grid; grid-template-columns: 34px 1fr auto; gap: 11px; align-items: center;
+  border: 1px solid var(--border); border-radius: 14px; padding: 11px 13px;
+  background: linear-gradient(145deg, rgba(26,33,49,.98), rgba(18,23,35,.98)); }
+.row .tick { width: 34px; height: 34px; border-radius: 11px; display: grid; place-items: center;
+  font-size: 11px; font-weight: 800; letter-spacing: -.02em; }
+.row.cryp .tick { background: rgba(128,240,189,.14); color: var(--cryp); }
+.row.blue .tick { background: rgba(143,224,255,.14); color: var(--blue); }
+.row.bitc .tick { background: rgba(255,197,107,.14); color: var(--bitc); }
+.row .amount { font-size: 16px; font-weight: 700; letter-spacing: -.03em; }
+.row.cryp .amount { color: var(--cryp); } .row.blue .amount { color: var(--blue); } .row.bitc .amount { color: var(--bitc); }
+.row .speed { color: var(--muted); font-size: 11px; margin-top: 2px; }
+.row .price { text-align: right; font-size: 13px; font-weight: 700; }
+.row .price small { display: block; font-weight: 500; font-size: 10.5px; margin-top: 2px; }
+.up { color: var(--accent); } .down { color: var(--danger); }
+
+/* ---------- Варіант C: компактні плитки ---------- */
+.heroC { border: 1px solid var(--border); border-radius: 18px; padding: 16px;
+  background: linear-gradient(145deg, rgba(26,33,49,.98), rgba(18,23,35,.98)); margin-bottom: 10px; }
+.heroC .k { color: var(--muted); font-size: 12px; }
+.heroC .v { font-size: 26px; font-weight: 800; letter-spacing: -.04em; margin-top: 3px; }
+.heroC .bar { display: flex; gap: 14px; margin-top: 12px; padding-top: 11px; border-top: 1px solid var(--border);
+  color: var(--muted); font-size: 11px; }
+.heroC .bar b { color: var(--text); font-weight: 700; }
+.tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.tile { border: 1px solid var(--border); border-radius: 14px; padding: 11px 10px;
+  background: linear-gradient(145deg, rgba(26,33,49,.98), rgba(18,23,35,.98)); display: grid; gap: 5px; }
+.tile .name { font-size: 10.5px; font-weight: 800; letter-spacing: .04em; }
+.tile .amt { font-size: 14px; font-weight: 700; letter-spacing: -.03em; overflow-wrap: anywhere; }
+.tile .sub { color: var(--muted); font-size: 10px; }
+.tile.cryp { border-color: #2f6b55; } .tile.cryp .name, .tile.cryp .amt { color: var(--cryp); }
+.tile.blue { border-color: #267eaa; } .tile.blue .name, .tile.blue .amt { color: var(--blue); }
+.tile.bitc { border-color: #b8701f; } .tile.bitc .name, .tile.bitc .amt { color: var(--bitc); }
+.tile .rate { font-size: 10.5px; color: var(--muted); }
+</style>
+</head>
+<body>
+
+<!-- A -->
+<div class="frame" id="varA">
+  <h3>Варіант A · Гаманець + вкладки валют</h3>
+  <div class="walletA">
+    <div class="cash-row">
+      <div>
+        <div class="cash-label">Гроші</div>
+        <div class="cash-value tabular">99 088 261,20 ₴</div>
+        <div class="cash-sub">на рахунку</div>
+      </div>
+      <div class="portfolio">
+        <div class="cash-label">Активи</div>
+        <b class="tabular">≈ 42,1 млн ₴</b>
+      </div>
+    </div>
+    <div class="tabs">
+      <button class="on cryp"><span class="dot"></span>CRYP</button>
+      <button class="blue"><span class="dot"></span>Blue</button>
+      <button class="bitc"><span class="dot"></span>Bitc</button>
+    </div>
+    <div class="triple">
+      <div>
+        <div class="k">Видобуто</div>
+        <div class="v accent tabular">10 000 242,9</div>
+      </div>
+      <div class="mid">
+        <div class="k">Швидкість</div>
+        <div class="v tabular">0,230 /с</div>
+      </div>
+      <div class="end">
+        <div class="k">Курс</div>
+        <div class="v tabular">2,88 ₴</div>
+        <div class="chg">▲ 1,4 %</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- B -->
+<div class="frame" id="varB">
+  <h3>Варіант B · Список валют (рядками)</h3>
+  <div class="heroB">
+    <div>
+      <div class="k">Гроші</div>
+      <div class="v tabular">99 088 261,20 ₴</div>
+    </div>
+    <div class="right">
+      Активи
+      <b class="tabular">≈ 42,1 млн ₴</b>
+    </div>
+  </div>
+  <div class="rows">
+    <div class="row cryp">
+      <div class="tick">CRYP</div>
+      <div>
+        <div class="amount tabular">10 000 242,935</div>
+        <div class="speed">0,230 /с · 9 з 40 карт</div>
+      </div>
+      <div class="price tabular">2,88 ₴<small class="up">▲ 1,4 %</small></div>
+    </div>
+    <div class="row blue">
+      <div class="tick">Blue</div>
+      <div>
+        <div class="amount tabular">1 000 159,1555</div>
+        <div class="speed">0,155 /с · лише карти Blue</div>
+      </div>
+      <div class="price tabular">9,26 ₴<small class="down">▼ 0,8 %</small></div>
+    </div>
+    <div class="row bitc">
+      <div class="tick">Bitc</div>
+      <div>
+        <div class="amount tabular">4,1648</div>
+        <div class="speed">15,00 /год · лише карти Bitc</div>
+      </div>
+      <div class="price tabular">1 032,29 ₴<small>спільний курс</small></div>
+    </div>
+  </div>
+</div>
+
+<!-- C -->
+<div class="frame" id="varC">
+  <h3>Варіант C · Гроші зверху + три компактні плитки</h3>
+  <div class="heroC">
+    <div class="k">Гроші на рахунку</div>
+    <div class="v tabular">99 088 261,20 ₴</div>
+    <div class="bar">
+      <span>Активи <b class="tabular">≈ 42,1 млн ₴</b></span>
+      <span>Карти <b>9 / 40</b></span>
+    </div>
+  </div>
+  <div class="tiles">
+    <div class="tile cryp">
+      <div class="name">CRYP</div>
+      <div class="amt tabular">10 000 242,9</div>
+      <div class="rate tabular">0,230 /с</div>
+      <div class="sub tabular">2,88 ₴ · ▲1,4 %</div>
+    </div>
+    <div class="tile blue">
+      <div class="name">BLUE</div>
+      <div class="amt tabular">1 000 159,2</div>
+      <div class="rate tabular">0,155 /с</div>
+      <div class="sub tabular">9,26 ₴ · ▼0,8 %</div>
+    </div>
+    <div class="tile bitc">
+      <div class="name">BITC</div>
+      <div class="amt tabular">4,1648</div>
+      <div class="rate tabular">15,00 /год</div>
+      <div class="sub tabular">1 032,29 ₴</div>
+    </div>
+  </div>
+</div>
+
+</body>
+</html>
