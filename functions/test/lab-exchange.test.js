@@ -254,10 +254,11 @@ test("how often Firestore is asked", async () => {
   await note("bind", () => call("ann", "bind", { q: 400, coin: "c1" }));
   await note("issue", () => act("ann", "issue", { id: "c1", n: 100, price: 900, share: 50 }));
   await note("buy", () => act("bob", "buy", { id: "m1", n: 10, most: 9000 }));
+  await note("buy again", () => act("bob", "buy", { id: "m1", n: 1, most: 900 }));
   await note("give back", () => act("bob", "giveBack", { id: "m1", n: 1 }));
   const { rev } = (await note("look", () => call("bob", "coinsLook"))).lab.coins;
   assert.deepEqual((await note("nothing new", () => call("bob", "coinsLook", { rev }))).result, { same: true });
-  assert.deepEqual(table, { bind: [4, 4], issue: [3, 3], buy: [4, 4], "give back": [4, 4], look: [2, 0], "nothing new": [1, 0] });
+  assert.deepEqual(table, { bind: [4, 4], issue: [3, 3], buy: [5, 5], "buy again": [4, 4], "give back": [4, 4], look: [2, 0], "nothing new": [1, 0] }); // the first purchase gives the card: one number more
   // A coin on the market costs its creator one read and one write an hour of the game: the heartbeat after the hour, next to a player without a coin.
   for (const uid of ["ann", "kit"]) { clock = NOW; await call(uid, "state"); await play(uid, 59 * M); clock += 61000; await note(uid, () => fns.heartbeat({ auth: { uid }, data: {} })); }
   assert.deepEqual([table.ann[0] - table.kit[0], table.ann[1] - table.kit[1]], [1, 1]);

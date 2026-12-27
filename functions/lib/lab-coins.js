@@ -15,9 +15,12 @@
  *  - Whoever has bought a coin may give it back to the reserve at any time: 3 % go to the creator, the coin burns.
  *  - After 30 days the creator may close the batch: the reserve buys out what the others have, without a fee; the creator's own coins
  *    burn, their money goes to the reserve of the next batch.
- *  - Up to 5 coins at a time. Issuing is free. The creator neither buys nor gives back coins of their own.
+ *  - Up to 5 coins of a player are on the market at a time, one batch of each; a player may make as many coins as they like. Issuing is
+ *    free. The creator neither buys nor gives back coins of their own.
+ *  - Whoever has bought a coin gets its card in the vault, and may send the coins to another card of the same coin (transfer-service.js,
+ *    createCoins). The creator only sells, so the creator has no such card. While the sender may still cancel, the coins are in `sent`.
  *
- * The board is all coins of all players: { rev, ids, names, coins, offers, hold }. Players are known by their UID there, publicBoard() is all
+ * The board is all coins of all players: { rev, ids, codes, names, coins, offers, hold, sent }. Players are known by their UID there, publicBoard() is all
  * the browser gets. A coin has two names: `id` on the board, and `drawn`, the one it has in the design of its creator ("c3"); the creator's
  * laboratory and browser know only the second one. `cash`, `fund`, `news` and `mined` are on the board only while an action runs (trade):
  * they belong to the laboratories.
@@ -26,7 +29,10 @@ const { GameError } = require("./engine.js");
 const { dayKey } = require("./transfers.js");
 
 const FEE = 0.03, CLOSE_DAYS = 30, HOUR_MS = 3600000, DAY_MS = 24 * HOUR_MS, MAX_COINS = 5, MAX_OFFERS = 10, MIN_PRICE = 0.01, MAX_PRICE = 999999999;
-const ALL_COINS = 200, ALL_OFFERS = 1000; // of all players: the board is one document of 1 MiB at most, a coin takes up to 3 KB
+const ALL_OFFERS = 1000; // of all players: the board is one document of 1 MiB at most
+const ROOM = 600000; // bytes of the board; a new coin needs room below that. A coin takes 1 KB, with a long chart and drawings of its own 3 KB
+const FIRST_CODE = 3005, LAST_CODE = 8999; // the first four digits of the cards of a coin; 3001-3004 are the vault, 9001-9004 the ordinary bank
+const DEBT_FEE = 0.25; // of a transfer during a debt of the laboratory
 const MARKS = 64, MARK_MS = HOUR_MS / 2; // the chart of a batch: so many points, never closer to each other
 const MAX_NEWS = 20;
 const TAKEN = ["CRYP", "BLUE", "BITC", "UAH", "ГРН"];
@@ -40,7 +46,13 @@ const whole = (n) => (Number.isSafeInteger(n) && n > 0 ? n : fail("Вкажи ц
 
 const priceOf = (coin) => (coin.left > 0 ? coin.reserve / coin.left : coin.last || 0);
 
-const newBoard = ({ rev = 0, ids = 0, names = {}, coins = {}, offers = [], hold = {} } = {}) => ({ rev, ids, names, coins, offers, hold, cash: {}, fund: {}, news: {} });
+// `codes`: the last four digits given to a coin. A coin from before the cards gets its own here, in the order the coins were made.
+function newBoard({ rev = 0, ids = 0, codes = FIRST_CODE - 1, names = {}, coins = {}, offers = [], hold = {}, sent = [] } = {}) {
+  const board = { rev, ids, codes, names, coins, offers, hold, sent, cash: {}, fund: {}, news: {} };
+  Object.values(coins).forEach((coin) => { if (!coin.code) coin.code = nextCode(board); });
+  return board;
+}
+const nextCode = (board) => (board.codes < LAST_CODE ? String(board.codes += 1) : fail("Нових монет уже не випускають.", "resource-exhausted"));
 const handOf = (board, uid, id) => ((board.hold[uid] = board.hold[uid] || {})[id] = board.hold[uid][id] || { n: 0, cost: 0 });
 const pay = (board, uid, sum) => { board.cash[uid] = cents((board.cash[uid] || 0) + sum); };
 const nameOf = (board, uid) => board.names[uid] || uid;
@@ -50,6 +62,10 @@ const coinOf = (board, id) => (typeof id === "string" && has(board.coins, id) ? 
 const openOf = (board, id) => { const coin = coinOf(board, id); return coin.left > 0 ? coin : fail("Ця партія вже закрита."); };
 const ownOf = (board, uid, id) => { const coin = coinOf(board, id); return coin.uid === uid ? coin : fail("Це не твоя монета."); };
 const coinsBy = (board, uid) => Object.values(board.coins).filter((coin) => coin.uid === uid);
+const openBy = (board, uid) => coinsBy(board, uid).filter((coin) => coin.left > 0);
+// The currency of a card in the vault: "coin:m3".
+const currencyOf = (id) => "coin:" + id;
+const idOf = (currency) => { const found = /^coin:(m\d{1,9})$/.exec(String(currency)); return found ? found[1] : null; };
 const checkPrice = (price) => { if (typeof price !== "number" || !(price >= MIN_PRICE && price <= MAX_PRICE) || cents(price) !== price) fail("Вкажи ціну, не більше двох знаків після коми.", "invalid-argument"); };
 const checkShare = (board, uid, id, share) => { if (!Number.isInteger(share) || share < 0 || share > 100 - sharesOf(board, uid, id)) fail("Такої частки у Фонді вже немає."); };
 const sharesOf = (board, uid, but) => coinsBy(board, uid).reduce((sum, coin) => sum + (coin.id !== but && coin.left > 0 ? coin.share : 0), 0);
@@ -129,12 +145,11 @@ const isFeedDue = (lab, at) => at - lab.fedAt >= HOUR_MS && Object.values(lab.fe
 
 function create(board, uid, { id = "m" + (board.ids + 1), drawn = id, name = "", tick = "", design = {} }) {
   if (has(board.coins, id) || coinsBy(board, uid).some((coin) => coin.drawn === drawn)) fail("Така монета вже є.");
-  if (coinsBy(board, uid).length >= MAX_COINS) fail(`Одночасно можна мати до ${MAX_COINS} монет.`);
-  if (Object.keys(board.coins).length >= ALL_COINS) fail("На Ринку монет зараз немає вільного місця. Спробуй пізніше.", "resource-exhausted");
+  if (Buffer.byteLength(pack(board).data) >= ROOM) fail("На Ринку монет зараз немає вільного місця. Спробуй пізніше.", "resource-exhausted");
   const short = tick.trim().toUpperCase();
   if (short && (TAKEN.includes(short) || Object.values(board.coins).some((coin) => coin.tick.trim().toUpperCase() === short))) fail(`Коротке ім’я ${tick.trim()} вже зайняте. Зміни його в Монетному пресі.`);
   board.ids += 1;
-  board.coins[id] = { id, uid, drawn, name, tick, design, batch: 0, issued: 0, left: 0, reserve: 0, share: 0, mined: 0, rest: 0, last: 0, start: 0, earned: 0, openedAt: 0, hist: [] };
+  board.coins[id] = { id, uid, code: nextCode(board), drawn, name, tick, design, batch: 0, issued: 0, left: 0, reserve: 0, share: 0, mined: 0, rest: 0, last: 0, start: 0, earned: 0, openedAt: 0, hist: [] };
   return board.coins[id];
 }
 function work(board, id, n) { const coin = coinOf(board, id); coin.mined = Math.round((coin.mined + n) * 1e6) / 1e6; }
@@ -142,6 +157,7 @@ function work(board, id, n) { const coin = coinOf(board, id); coin.mined = Math.
 function issue(board, uid, { id, n, price, share = 0 }, at) {
   const coin = ownOf(board, uid, id), ready = Math.floor(coin.mined + 1e-9);
   if (coin.left > 0) fail("Нова партія вийде, коли закриється попередня.");
+  if (openBy(board, uid).length >= MAX_COINS) fail(`На Ринку одночасно може бути до ${MAX_COINS} твоїх монет. Спершу закрий партію однієї з них.`);
   if (ready < 1) fail("Спершу намайни хоча б одну монету.");
   if (whole(n) > ready) fail(`Намайнено лише ${ready}.`);
   checkPrice(price);
@@ -242,17 +258,53 @@ function giveBack(board, uid, { id, n }, at) {
   hand.cost = cents(hand.cost - hand.cost * n / hand.n);
   hand.n -= n;
   burn(coin, n, gross);
+  if (coin.left) mark(coin, at);
   coin.earned = cents(coin.earned + fee);
   pay(board, uid, get); pay(board, coin.uid, fee);
-  mark(coin, at);
   return get;
 }
+
+// ---- From card to card ----
+
+// What a transfer costs: nothing, or a quarter (whole coins, rounded up) while the laboratory of the sender has a debt. The fee burns.
+function sendPrice(n, inDebt) {
+  const fee = inDebt ? Math.ceil(whole(n) * DEBT_FEE - 1e-9) : 0;
+  if (fee >= whole(n)) fail("Під час боргу комісія 25 %: перекажи щонайменше 2 монети.");
+  return { fee, receive: n - fee };
+}
+// The coins leave the card of the sender and wait: `land` gives them to the other player or back.
+function send(board, { id, from, to, coin: which, n, fee }) {
+  const coin = openOf(board, which), hand = handOf(board, from, which);
+  if (coin.uid === from) fail("Свої монети не переказують: їх продають на Ринку.");
+  if (coin.uid === to) fail("Творець не приймає своїх монет. Їх можна здати в резерв.");
+  if (whole(n) > hand.n) fail("Стільки монет на картці немає.");
+  const cost = cents(hand.cost * n / hand.n);
+  hand.n -= n; hand.cost = cents(hand.cost - cost);
+  board.sent.push({ id, from, to, coin: which, n, fee, cost });
+}
+// Returns "done" or "cancelled". When the batch was closed meanwhile, the sender has got the money for these coins already.
+function land(board, id, wanted, at) {
+  const one = board.sent.find((item) => item.id === id);
+  if (!one) return "cancelled";
+  board.sent = board.sent.filter((item) => item !== one);
+  const hand = handOf(board, wanted === "done" ? one.to : one.from, one.coin);
+  if (wanted !== "done") { hand.n += one.n; hand.cost = cents(hand.cost + one.cost); return "cancelled"; }
+  hand.n += one.n - one.fee; // a gift has cost nothing
+  if (one.fee) { burn(board.coins[one.coin], one.fee, 0); mark(board.coins[one.coin], at); }
+  return "done";
+}
+// The coins a player has (also those on sale), without a card in the vault yet. `cards`: { m3: number }.
+function withoutCard(board, uid, cards) {
+  const held = Object.entries(board.hold[uid] || {}).filter(([, { n }]) => n > 0).map(([id]) => id).concat(board.offers.filter((one) => one.uid === uid).map((one) => one.coin));
+  return [...new Set(held)].filter((id) => has(board.coins, id) && board.coins[id].uid !== uid && !has(cards, id));
+}
+
 // `n` coins are no more, `gross` has left the reserve. After the last one the batch is over, and what is left waits for the next one.
 function burn(coin, n, gross) {
   const price = priceOf(coin);
   coin.left -= n;
   coin.reserve = cents(coin.reserve - gross);
-  if (!coin.left) Object.assign(coin, { last: cents(price), rest: cents(coin.rest + coin.reserve), reserve: 0, share: 0 });
+  if (!coin.left) Object.assign(coin, { last: cents(price), rest: cents(coin.rest + coin.reserve), reserve: 0, share: 0, hist: [] });
 }
 
 const closesAt = (coin) => coin.openedAt + CLOSE_DAYS * DAY_MS;
@@ -261,6 +313,7 @@ function closingOf(board, id) {
   const coin = coinOf(board, id), price = priceOf(coin), owned = {};
   for (const [uid, hands] of Object.entries(board.hold)) if (hands[id] && hands[id].n) owned[uid] = hands[id].n;
   for (const one of board.offers) if (one.coin === id) owned[one.uid] = (owned[one.uid] || 0) + one.n;
+  for (const one of board.sent) if (one.coin === id) owned[one.from] = (owned[one.from] || 0) + one.n;
   const mine = owned[coin.uid] || 0;
   delete owned[coin.uid];
   const paid = Object.fromEntries(Object.entries(owned).map(([uid, n]) => [uid, down(n * price)]));
@@ -278,23 +331,25 @@ function payOut(board, coin, at) {
   Object.entries(end.paid).forEach(([who, sum]) => { pay(board, who, sum); tell(board, who, at, { kind: "closed", coin, n: end.owned[who], sum }); });
   Object.values(board.hold).forEach((hands) => { delete hands[id]; });
   board.offers = board.offers.filter((one) => one.coin !== id);
-  Object.assign(coin, { last: cents(end.price), left: 0, reserve: 0, share: 0, rest: cents(coin.rest + end.rest) });
+  board.sent = board.sent.filter((one) => one.coin !== id);
+  Object.assign(coin, { last: cents(end.price), left: 0, reserve: 0, share: 0, rest: cents(coin.rest + end.rest), hist: [] }); // nobody looks at the chart of a closed batch
   return end;
 }
 
 // The account is deleted: the reserves of the player's coins buy out what the others have, at once and for the full price, and the coins are
 // no more. What the player has bought burns, so the others have a bigger part of those reserves.
 function removePlayer(board, uid, at) {
+  board.sent.filter((one) => one.to === uid || one.from === uid).forEach((one) => land(board, one.id, "cancelled", at)); // what is on the way goes back
   coinsBy(board, uid).forEach((coin) => { if (coin.left > 0) payOut(board, coin, at); delete board.coins[coin.id]; });
   const owned = {};
   Object.entries(board.hold[uid] || {}).forEach(([id, { n }]) => { owned[id] = n; });
   board.offers.filter((one) => one.uid === uid).forEach((one) => { owned[one.coin] = (owned[one.coin] || 0) + one.n; });
-  Object.entries(owned).forEach(([id, n]) => { if (n > 0 && has(board.coins, id)) { burn(board.coins[id], n, 0); mark(board.coins[id], at); } });
+  Object.entries(owned).forEach(([id, n]) => { if (n > 0 && has(board.coins, id)) { burn(board.coins[id], n, 0); if (board.coins[id].left) mark(board.coins[id], at); } });
   board.offers = board.offers.filter((one) => one.uid !== uid);
   delete board.hold[uid]; delete board.names[uid];
   return { gifts: giftsOf(board, uid) };
 }
-const hasPlayer = (board, uid) => coinsBy(board, uid).length > 0 || board.offers.some((one) => one.uid === uid) || Object.values(board.hold[uid] || {}).some(({ n }) => n > 0);
+const hasPlayer = (board, uid) => coinsBy(board, uid).length > 0 || board.offers.some((one) => one.uid === uid) || board.sent.some((one) => one.to === uid || one.from === uid) || Object.values(board.hold[uid] || {}).some(({ n }) => n > 0);
 
 // ---- One action of a player ----
 
@@ -342,10 +397,10 @@ function trade({ board: source, lab: before, uid, nick }, request, at) {
 
 // The board as one string: it has lists in lists, which Firestore does not take, and thousands of fields, which it would put into its indexes.
 function pack(board) {
-  const { rev, ids, offers, coins } = board;
+  const { rev, ids, codes, offers, coins, sent } = board;
   const hold = Object.fromEntries(Object.entries(board.hold).map(([uid, hands]) => [uid, Object.fromEntries(Object.entries(hands).filter(([, { n }]) => n > 0))]).filter(([, hands]) => Object.keys(hands).length));
-  const known = new Set(Object.values(coins).map((coin) => coin.uid).concat(offers.map((one) => one.uid), Object.keys(hold)));
-  return { schema: 1, rev, data: JSON.stringify({ ids, names: Object.fromEntries(Object.entries(board.names).filter(([uid]) => known.has(uid))), coins, offers, hold }) };
+  const known = new Set(Object.values(coins).map((coin) => coin.uid).concat(offers.map((one) => one.uid), sent.flatMap((one) => [one.from, one.to]), Object.keys(hold)));
+  return { schema: 1, rev, data: JSON.stringify({ ids, codes, names: Object.fromEntries(Object.entries(board.names).filter(([uid]) => known.has(uid))), coins, offers, hold, sent }) };
 }
 const unpack = (stored) => newBoard(stored && typeof stored.data === "string" ? { ...JSON.parse(stored.data), rev: Number.isInteger(stored.rev) ? stored.rev : 0 } : {});
 
@@ -355,10 +410,10 @@ function publicBoard(board, uid, nowMs) {
   return clone({
     rev: board.rev,
     coins: Object.values(board.coins).map((coin) => {
-      const { name, tick, design, batch, openedAt, start, issued, left, reserve, last, hist } = coin, mine = coin.uid === uid;
+      const { code, name, tick, design, batch, openedAt, start, issued, left, reserve, last, hist } = coin, mine = coin.uid === uid;
       const { n = 0, cost = 0 } = (board.hold[uid] && board.hold[uid][coin.id]) || {}, end = mine && left > 0 ? closingOf(board, coin.id) : null;
       return {
-        id: publicId(coin, uid), nick: nameOf(board, coin.uid), mine, name, tick, design, batch, openedAt, start, issued, left, reserve, last, hist,
+        id: publicId(coin, uid), nick: nameOf(board, coin.uid), mine, code, name, tick, design, batch, openedAt, start, issued, left, reserve, last, hist,
         perDay: left > 0 ? cents(perDayOf(coin.flow, nowMs) * coin.share / 100) : 0, hold: { n, cost },
         ...(mine ? { share: coin.share, rest: coin.rest, earned: coin.earned, closing: end && { sold: end.sold, mine: end.mine, out: end.out, rest: end.rest } } : {})
       };
@@ -369,6 +424,6 @@ function publicBoard(board, uid, nowMs) {
 
 module.exports = {
   FEE, CLOSE_DAYS, DAY_MS, MAX_COINS, MAX_OFFERS, MIN_PRICE, MAX_NEWS, MARKS, TAKEN, cents, priceOf, newBoard, handOf, sharesOf, create, work, inflow, issue, reprice, promise,
-  offer, take, basket, buy, returnOf, giveBack, closesAt, closingOf, close, removePlayer, hasPlayer,
+  offer, take, basket, buy, returnOf, giveBack, currencyOf, idOf, sendPrice, send, land, withoutCard, closesAt, closingOf, close, removePlayer, hasPlayer,
   flowOf, perDayOf, divide, feed, isFeedDue, checkRequest, trade, receive, pack, unpack, publicBoard
 };

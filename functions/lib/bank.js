@@ -6,8 +6,8 @@
 const crypto = require("node:crypto");
 
 const CURRENCIES = { uah: "9001", cryp: "9002", blue: "9003", bitc: "9004" };
-// The cards of the vault, the bank of the laboratory (lib/lab-service.js gives them out). A player's own coins will go on
-// from 3005.
+// The cards of the vault, the bank of the laboratory (lib/lab-service.js gives them out). The players' own coins go on from
+// 3005: every coin has four digits of its own (lib/lab-coins.js, code).
 const LAB_CURRENCIES = { uah: "3001", cryp: "3002", blue: "3003", bitc: "3004" };
 
 // A new player has only the UAH card. The CRYP, Blue and Bitc cards are bought: the price is taken from the player's own
@@ -50,7 +50,8 @@ function generateCardNumber(currency, randomDigit = () => crypto.randomInt(10), 
 }
 
 const generateLabCardNumber = (currency, randomDigit) => generateCardNumber(currency, randomDigit, LAB_CURRENCIES);
+const generateCoinCardNumber = (code, randomDigit) => generateCardNumber("coin", randomDigit, { coin: code });
 
 const accountId = (uid, currency) => uid + "_" + currency;
 
-module.exports = { CURRENCIES, LAB_CURRENCIES, CARD_PRICES, DIGIT_PRICE, changedDigits, luhnCheckDigit, isValidCardNumber, generateCardNumber, generateLabCardNumber, accountId };
+module.exports = { CURRENCIES, LAB_CURRENCIES, CARD_PRICES, DIGIT_PRICE, changedDigits, luhnCheckDigit, isValidCardNumber, generateCardNumber, generateLabCardNumber, generateCoinCardNumber, accountId };

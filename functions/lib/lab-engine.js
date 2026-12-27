@@ -23,7 +23,6 @@ const CURRENCIES = {
   blue: { balanceKey: "blue", digits: 6, label: "Blue" },
   bitc: { balanceKey: "bitc", digits: 6, label: "Bitc" }
 };
-const { MAX_COINS } = coins; // coins a player may have a chip for at a time
 const MAX_OPS = 30;
 const MAX_NEWS = 20; // what happened on the auction without the player (lab-market.js)
 const MAX_DAYS = 14; // the totals of a day stay this long for the history of the vault
@@ -95,6 +94,9 @@ const normalizeTries = (source) => (Array.isArray(source) ? source : [])
   .filter((item) => item && Number.isInteger(item.q) && item.q >= 0 && item.q <= Q_MAX && validSliders(item.sliders))
   .slice(0, rules.TRIES_KEPT).map(({ q, sliders }) => ({ q, sliders: sliders.slice() }));
 
+// The cards of the coins the player has bought: { m3: number } (lab-coins.js, withoutCard).
+const normalizeCoinCards = (source) => Object.fromEntries(Object.entries(source && typeof source === "object" ? source : {}).filter(([id, number]) => coins.idOf(coins.currencyOf(id)) && /^\d{16}$/.test(number)));
+
 // The four card numbers of the vault, or null until the server has given them out (lab-service.js).
 const normalizeNumbers = (source) => (source && Object.keys(CURRENCIES).every((currency) => typeof source[currency] === "string")
   ? mapOf(Object.keys(CURRENCIES), (currency) => source[currency]) : null);
@@ -119,7 +121,7 @@ function normalizeLab(saved) {
     tries: mapOf(CRAFT, (id) => normalizeTries(lab.tries && lab.tries[id])),
     field: Object.fromEntries(Object.entries(lab.field || {}).map(([id, card]) => [id, normalizeCard({ ...card, id })])),
     vault: { uah: roundCash(amountOf(lab.vault && lab.vault.uah)), ...mapOf(CHIP_IDS, (chip) => roundCoin(amountOf(lab.vault && lab.vault[chip]))) },
-    numbers: normalizeNumbers(lab.numbers),
+    numbers: normalizeNumbers(lab.numbers), coinCards: normalizeCoinCards(lab.coinCards),
     days: normalizeDays(lab.days),
     fund: roundCash(amountOf(lab.fund)),
     // The coins that are on the market: their share of the Fund in %, and what has come for them and is not in their reserves yet (lab-coins.js, feed).
@@ -407,9 +409,9 @@ const ACTIONS = {
       return { kind: job.kind, machine: id, q, ...(job.sliders ? { sliders: job.sliders } : {}) };
     }
     if (job.kind === "melt") {
-      const raw = rules.meltReturn(job.part);
+      const raw = rules.meltReturn(job.part, job.chip);
       addRaw(lab, raw);
-      return { kind: "melt", machine: id, part: job.part, q: job.q, raw };
+      return { kind: "melt", machine: id, part: job.part, ...(job.part === "card" ? { chip: job.chip } : { q: job.q }), raw };
     }
     if (!ctx.card) return { kind: "repair", machine: id };
     const card = { ...normalizeCard(ctx.card), worn: false, workedMs: 0 };
@@ -491,15 +493,22 @@ const ACTIONS = {
     if (!isOwnChip("own:" + id)) fail("invalid-argument", "Такої монети немає.");
     if (qualityOf(q) === 0) fail("failed-precondition", "Спершу покращ чип: на 0 % він не дасть жодної монети.");
     if (!String(coin.name).trim() || !String(coin.tick).trim()) fail("failed-precondition", "Спершу дай монеті назву й коротке ім’я.");
-    if (!coin.issued && design.coins.filter((one) => one.issued).length >= MAX_COINS) fail("failed-precondition", `Одночасно можна мати до ${MAX_COINS} монет.`);
     takePart(lab, "chip", q);
     coin.issued = true;
     lab.bound[id] = lab.bound[id] || {};
     lab.bound[id][q] = (lab.bound[id][q] || 0) + 1;
     return { kind: "bind", coin: id, q };
   },
-  melt(lab, state, { part, q }, { nowMs }) {
-    const machine = anyMachineOf(lab, "multi");
+  // A part from the storage, or a whole card (`cardId`), worn or not. The card is gone with everything that is painted on it.
+  melt(lab, state, { part, q, cardId }, ctx) {
+    const machine = anyMachineOf(lab, "multi"), { nowMs } = ctx;
+    if (cardId !== undefined) {
+      requireFree(machine);
+      const card = storedCard(lab, ctx);
+      ctx.drop(card.id);
+      start(machine, { kind: "melt", part: "card", chip: card.chip }, rules.repairMs(machine.level), nowMs);
+      return;
+    }
     if (!own(lab.parts, part)) fail("invalid-argument", "Цю деталь не можна переплавити.");
     qualityOf(q);
     requireFree(machine);
@@ -627,7 +636,7 @@ function applyLabAction({ lab, state, design = null }, action, ctx) {
 // The stored card an action needs, if any ("take" needs the repaired one).
 function neededCardId(lab, action) {
   const payload = action.payload || {};
-  if (["install", "repair", "designCard"].includes(action.type)) return typeof payload.cardId === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(payload.cardId) ? payload.cardId : null;
+  if (["install", "repair", "designCard", "melt"].includes(action.type)) return typeof payload.cardId === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(payload.cardId) ? payload.cardId : null;
   if (action.type === "take" && payload.machine === "multi" && lab && lab.multi && lab.multi.job) return lab.multi.job.cardId || null;
   return null;
 }
@@ -641,8 +650,8 @@ function publicCard(card) {
 
 function publicJob(job) {
   if (!job) return null;
-  const { kind, startedAt, endsAt, sliders, cardId, part, q } = job;
-  return JSON.parse(JSON.stringify({ kind, startedAt, endsAt, sliders, cardId, part, q })); // drops the undefined ones
+  const { kind, startedAt, endsAt, sliders, cardId, part, q, chip } = job;
+  return JSON.parse(JSON.stringify({ kind, startedAt, endsAt, sliders, cardId, part, q, chip })); // drops the undefined ones
 }
 
 // What the Fund gets a day, on the average of the last week.
@@ -659,7 +668,7 @@ function publicLab(lab) {
     raw: lab.raw, chips: lab.chips, parts: lab.parts, bound: lab.bound, mined: lab.mined,
     tries: mapOf(CRAFT, (id) => lab.tries[id].map(({ q, sliders }) => [q, ...sliders])),
     field: Object.fromEntries(Object.entries(lab.field).map(([id, card]) => [id, publicCard(card)])),
-    vault: lab.vault, numbers: lab.numbers, days: lab.days, fund: lab.fund, fundDay: fundDayOf(lab),
+    vault: lab.vault, numbers: lab.numbers, coinCards: lab.coinCards, days: lab.days, fund: lab.fund, fundDay: fundDayOf(lab),
     electricity: { meterHour, meterKwMs, autoPay, bills, debt, prepaid },
     topUp: lab.topUp, bookOpened: lab.bookOpened, news: lab.news, coinNews: lab.coinNews
   });

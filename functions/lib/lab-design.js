@@ -42,6 +42,7 @@ const PRICES = {
   ink: { white: 0, tone: 0, ice: 15000, gold: 25000, neon: 40000 },
   gleam: { none: 0, sheen: 0, stars: 30000, scan: 35000, foil: 70000 }
 };
+// Of the coins only the drafts are counted, and of the colours and drawings only what is not on an issued coin.
 const MAX = { coins: 20, looks: 20, paints: 30, metals: 30, drawings: 40, stickers: 8, texts: 8 };
 const LETTERS = { text: 14, name: 14, tick: 5, tape: 8, sign: 1, motto: 16 };
 const ROOMS = ["view", "print", "press", "grave", "plot", "neon", "paint", "show"]; // from left to right, until the player moves them
@@ -181,16 +182,18 @@ function normalizeDesign(saved) {
 // Everything but the purchases and the cards, as the browser has it now. Issued coins stay as they are stored.
 function saveDesign(design, sent) {
   if (!isObject(sent)) broken();
+  const issued = new Map(design.coins.filter((coin) => coin.issued).map((coin) => [coin.id, coin]));
+  const kept = (list, fields) => new Set([...issued.values()].flatMap((coin) => fields.map((field) => coin[field])).filter((id) => own(design[list], id))).size;
+  const metals = MAX.metals + kept("metals", ["metal", "edge"]), drawings = MAX.drawings + kept("drawings", ["icon"]);
   const next = {
     ...design,
-    paints: checkMade(sent.paints, MAX.paints, "own", isColour), metals: checkMade(sent.metals, MAX.metals, "metal", isRamp), drawings: checkMade(sent.drawings, MAX.drawings, "my", isDrawing)
+    paints: checkMade(sent.paints, MAX.paints, "own", isColour), metals: checkMade(sent.metals, metals, "metal", isRamp), drawings: checkMade(sent.drawings, drawings, "my", isDrawing)
   };
   // What the player has deleted: out of the lists, but kept while something is made of it (lab-studio.js, tidy()).
-  next.gone = [...new Set(listOf(sent.gone === undefined ? [] : sent.gone, MAX.paints + MAX.metals + MAX.drawings))].filter((id) => typeof id === "string" && [next.paints, next.metals, next.drawings].some((made) => own(made, id)));
+  next.gone = [...new Set(listOf(sent.gone === undefined ? [] : sent.gone, MAX.paints + metals + drawings))].filter((id) => typeof id === "string" && [next.paints, next.metals, next.drawings].some((made) => own(made, id)));
   if (!Array.isArray(sent.order) || sent.order.slice().sort().join() !== ROOMS.slice().sort().join()) broken();
   next.order = sent.order.slice();
-  const issued = new Map(design.coins.filter((coin) => coin.issued).map((coin) => [coin.id, coin]));
-  next.coins = listOf(sent.coins, MAX.coins).map((coin) => (isObject(coin) && issued.get(coin.id)) || checkCoin(next, coin));
+  next.coins = listOf(sent.coins, MAX.coins + issued.size).map((coin) => (isObject(coin) && issued.get(coin.id)) || checkCoin(next, coin));
   const ids = new Set(next.coins.map((coin) => coin.id));
   if (!next.coins.length || ids.size !== next.coins.length) broken();
   if ([...issued.keys()].some((id) => !ids.has(id))) fail("failed-precondition", "Випущену монету не можна прибрати.");

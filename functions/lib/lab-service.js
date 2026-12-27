@@ -10,9 +10,10 @@
  *    go between it and the laboratories in one transaction. There is no scheduler: whoever looks after the time of a bidding is
  *    over lets the hammer fall (openBoard).
  *  - labCoins/main: the market of the players' own coins in one document too (lab-coins.js): the coins with their reserves, who has how
- *    many, what is on sale. A coin comes there when its first chip is bound (act, "bind").
+ *    many, what is on sale, what is on the way from card to card. A coin comes there when its first chip is bound (act, "bind").
  *  - cardNumbers/{number} with bank: "lab": the four cards of the vault (3001 to 3004), in the same registry as the cards of
  *    the ordinary bank. They are given out by the first labAction of a laboratory that has none; transfers find the player by them.
+ *    Whoever buys a coin of another player gets a card for it too (3005 and on, currency "coin:m3"; labs/{uid}.coinCards), and keeps it.
  *  - labConfig/access: { open, testers: [uid], hidden: [uid] }, made by the owner in the Firebase console. Without it nobody
  *    sees the laboratory. `hidden` accounts are left out of the Podium and of S and D of the Bitc rate.
  *
@@ -146,6 +147,32 @@ function createService(db, FieldValue) {
     return numbers;
   }
 
+  // The cards of the coins a player has bought: { m3: number } for the ones without a card. Reads only; giveCards() writes.
+  async function newCards(transaction, board, uid, cards) {
+    const fresh = {};
+    for (const id of coins.withoutCard(board, uid, cards)) {
+      for (let attempt = 0; attempt < MAX_NUMBER_ATTEMPTS && !fresh[id]; attempt += 1) {
+        const number = bank.generateCoinCardNumber(board.coins[id].code);
+        if (!(await transaction.get(numberRef(number))).exists) fresh[id] = number;
+      }
+      if (!fresh[id]) fail("resource-exhausted", "Не вдалося підібрати номер картки. Спробуй ще раз.");
+    }
+    return fresh;
+  }
+  const giveCards = (transaction, uid, fresh) => Object.entries(fresh).forEach(([id, number]) => transaction.set(numberRef(number), { uid, currency: coins.currencyOf(id), bank: "lab", createdAt: FieldValue.serverTimestamp() }));
+  // For coins that were bought before there were cards: on the way in, once.
+  async function lateCards(uid) {
+    return db.runTransaction(async (transaction) => {
+      const [stored, drawn] = await Promise.all([labRef(uid), coinsRef()].map((ref) => transaction.get(ref)));
+      const board = coinsOf(drawn), { coinCards } = lab.normalizeLab(stored.data()), fresh = await newCards(transaction, board, uid, coinCards);
+      if (!Object.keys(fresh).length) return coinCards;
+      transaction.set(labRef(uid), { coinCards: { ...coinCards, ...fresh } }, { merge: true });
+      storeCoins(transaction, board); // the first digits of a coin from before the cards are stored with it
+      giveCards(transaction, uid, fresh);
+      return { ...coinCards, ...fresh };
+    });
+  }
+
   // Brings D in line with the laboratory. Returns the market to write (read once more only when D really changes).
   async function moveRate(transaction, uid, value, nowMs, loaded, market) {
     const rate = rateOf(value, uid, loaded.config);
@@ -233,9 +260,12 @@ function createService(db, FieldValue) {
       const done = coins.trade({ board: before, lab: me.settled, uid, nick: me.nick }, request, nowMs);
       done.lab.ops = done.lab.ops.concat(opId).slice(-lab.MAX_OPS);
       const gifts = await readShares(transaction, done.gifts);
+      const fresh = await newCards(transaction, done.board, uid, done.lab.coinCards);
       const rate = await moveRate(transaction, uid, done.lab, nowMs, loaded, null);
+      Object.assign(done.lab.coinCards, fresh);
       store(transaction, uid, done.lab);
       storeCoins(transaction, done.board);
+      giveCards(transaction, uid, fresh);
       writeShares(transaction, gifts);
       if (rate) bitc().write(transaction, rate);
       transaction.set(playerRef(uid), { seenAt: nowMs }, { merge: true });
@@ -324,7 +354,9 @@ function createService(db, FieldValue) {
     const board = data.type === "state" ? await openBoard() : null;
     const answer = await act(uid, data);
     answer.lab.market = auction.publicBoard(board || await openBoard(), uid);
-    answer.lab.coins = coins.publicBoard(coinsOf(await coinsRef().get()), uid, Date.now());
+    const minted = coinsOf(await coinsRef().get());
+    if (coins.withoutCard(minted, uid, answer.lab.coinCards).length) answer.lab.coinCards = await lateCards(uid);
+    answer.lab.coins = coins.publicBoard(minted, uid, Date.now());
     return answer;
   }
 
@@ -430,7 +462,7 @@ function createService(db, FieldValue) {
       const market = rate > 0 ? await bitc().read((ref) => transaction.get(ref), Date.now(), secret) : null;
       if (stored) transaction.delete(labRef(uid));
       transaction.delete(designRef(uid));
-      if (stored && stored.numbers) Object.values(stored.numbers).forEach((number) => transaction.delete(numberRef(number)));
+      if (stored) Object.values({ ...stored.numbers, ...stored.coinCards }).forEach((number) => transaction.delete(numberRef(number)));
       if (market) {
         market.rate = Math.max(0, market.rate - rate);
         bitc().write(transaction, market);
@@ -444,7 +476,7 @@ function createService(db, FieldValue) {
     }
   }
 
-  return { access, checkAccess, isOpenFor, ready, enter, peek, action, remove, labRef, cardsRef };
+  return { access, checkAccess, isOpenFor, ready, enter, peek, action, remove, labRef, cardsRef, coinsRef, coinsOf, storeCoins };
 }
 
 function serviceFor(db, FieldValue) {

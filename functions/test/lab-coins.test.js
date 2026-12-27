@@ -125,17 +125,96 @@ test("closing: not before 30 days, the others get the full price of the reserve,
   assert.deepStrictEqual([b.coins.x.batch, b.coins.x.issued, b.coins.x.start, C.priceOf(b.coins.x)], [2, 2500, 400, 3800 * 200 / 2500]);
 });
 
-test("5 coins at a time", () => {
+test("a player makes as many coins as they like, but only 5 of them are on the market at a time", () => {
   const b = C.newBoard();
-  for (let i = 0; i < 5; i += 1) C.create(b, "A", { id: "c" + i });
-  assert.throws(() => C.create(b, "A", { id: "c5" }), /до 5/);
+  for (let i = 0; i < 40; i += 1) { C.create(b, "A", { id: "c" + i, tick: "T" + i }); C.work(b, "c" + i, 10); }
+  for (let i = 0; i < 5; i += 1) C.issue(b, "A", { id: "c" + i, n: 1, price: 1 }, 0);
+  assert.throws(() => C.issue(b, "A", { id: "c5", n: 1, price: 1 }, 0), /до 5 твоїх монет/);
+  C.create(b, "B", { id: "other" }); C.work(b, "other", 1);
+  C.issue(b, "B", { id: "other", n: 1, price: 1 }, 0);
+  C.close(b, "A", { id: "c2" }, 30 * DAY);
+  C.issue(b, "A", { id: "c5", n: 1, price: 1 }, 30 * DAY);
+  assert.throws(() => C.issue(b, "A", { id: "c2", n: 1, price: 1 }, 30 * DAY), /до 5 твоїх монет/, "a closed one needs a place again");
+});
+
+test("the board has room: no new coin when it is nearly full, and it always fits into one document", () => {
+  const b = C.newBoard(), rows = Array(16).fill("rycgvwkobpemrycg"), design = { ...require("../lib/lab-design.js").COIN, made: { metals: { metal1: Array(5).fill("#112233"), metal2: Array(5).fill("#112233") }, drawings: { my1: rows } } };
+  let n = 0;
+  assert.throws(() => { for (; n < 5000; n += 1) C.create(b, "uid-of-a-player-number-" + (n % 50), { name: "Довга назва 14", tick: "Т" + n, design }); }, /немає вільного місця/);
+  assert.ok(n > 300, String(n));
+  // The worst: five open batches of each of the 50 players, every one with the longest chart.
+  Object.values(b.coins).slice(0, 250).forEach((coin) => { coin.left = 1; coin.hist = Array.from({ length: C.MARKS }, (_, i) => [1798000000000 + i * 1800000, 123456.78]); });
+  assert.ok(Buffer.byteLength(C.pack(b).data) < 1040000, String(Buffer.byteLength(C.pack(b).data)));
+});
+
+test("every coin has the first four digits of its cards; the coins from before the cards get them in their order", () => {
+  const b = C.newBoard();
+  C.create(b, "A", {}); C.create(b, "B", {});
+  assert.deepStrictEqual(Object.values(b.coins).map((coin) => coin.code), ["3005", "3006"]);
+  C.removePlayer(b, "B", 0);
+  assert.strictEqual(C.create(C.unpack(C.pack(b)), "B", {}).code, "3007", "the digits of a coin that is gone are not given again");
+  const old = JSON.parse(C.pack(b).data);
+  delete old.codes; delete old.sent; Object.values(old.coins).forEach((coin) => { delete coin.code; });
+  const back = C.unpack({ rev: 3, data: JSON.stringify(old) });
+  assert.deepStrictEqual([back.coins.m1.code, back.codes, back.sent], ["3005", 3005, []]);
+  assert.deepStrictEqual([C.idOf("coin:m12"), C.idOf("coin:x"), C.idOf("uah"), C.idOf(undefined), C.currencyOf("m12")], ["m12", null, null, null, "coin:m12"]);
+});
+
+test("a transfer: the coins wait, then they are the other player's, or come back; the creator takes no part", () => {
+  const b = start({ share: 0, fund: 0 });
+  b.cash.B = 1e6;
+  C.buy(b, "B", { id: "x", n: 10, most: 1e6 }, 1);
+  const cost = b.hold.B.x.cost, go = (over) => C.send(b, { id: "t1", from: "B", to: "C", coin: "x", n: 4, fee: 0, ...over });
+  assert.throws(() => go({ n: 11 }), /Стільки монет/);
+  assert.throws(() => go({ n: 1.5 }), /цілу кількість/);
+  assert.throws(() => go({ from: "A" }), /Свої монети не переказують/);
+  assert.throws(() => go({ to: "A" }), /Творець не приймає/);
+  go();
+  assert.deepStrictEqual([b.hold.B.x.n, C.hasPlayer(b, "C"), C.unpack(C.pack(b)).sent.length], [6, true, 1]);
+  assert.strictEqual(C.land(b, "t1", "cancelled", 2), "cancelled");
+  assert.deepStrictEqual([b.hold.B.x, b.sent], [{ n: 10, cost }, []]);
+  go(); assert.strictEqual(C.land(b, "t1", "done", 2), "done");
+  assert.deepStrictEqual([b.hold.B.x, b.hold.C.x], [{ n: 6, cost: C.cents(cost * 0.6) }, { n: 4, cost: 0 }]);
+  assert.strictEqual(C.land(b, "t1", "done", 2), "cancelled", "nothing is given twice");
+});
+
+test("a debt: a quarter of the coins, rounded up, burns, and the reserve stays for the others", () => {
+  assert.deepStrictEqual([2, 3, 4, 5, 100].map((n) => C.sendPrice(n, true).fee), [1, 1, 1, 2, 25]);
+  assert.deepStrictEqual(C.sendPrice(7, false), { fee: 0, receive: 7 });
+  assert.throws(() => C.sendPrice(1, true), /щонайменше 2/);
+  const b = start({ share: 100, fund: 10000 }), { x } = b.coins, { left, reserve } = x;
+  b.cash.B = 1e6;
+  C.buy(b, "B", { id: "x", n: 10, most: 1e6 }, 1);
+  C.send(b, { id: "t", from: "B", to: "C", coin: "x", n: 8, fee: 2 }); C.land(b, "t", "done", 2);
+  assert.deepStrictEqual([b.hold.C.x.n, x.left, x.reserve], [6, left - 2, reserve]);
+});
+
+test("a batch closed while coins are on the way pays their sender; a deleted account gives them back", () => {
+  const b = start({ share: 100, fund: 10000 });
+  b.cash.B = 1e6;
+  C.buy(b, "B", { id: "x", n: 10, most: 1e6 }, 1);
+  const cash = b.cash.B, price = C.priceOf(b.coins.x), go = () => C.send(b, { id: "t", from: "B", to: "C", coin: "x", n: 4, fee: 0 });
+  go(); C.removePlayer(b, "C", 2);
+  assert.deepStrictEqual([b.hold.B.x.n, b.sent], [10, []]);
+  go(); C.close(b, "A", { id: "x" }, 30 * DAY);
+  assert.deepStrictEqual([b.sent, b.cash.B], [[], C.cents(cash + Math.floor(10 * price * 100 + 1e-6) / 100)]);
+  assert.strictEqual(C.land(b, "t", "done", 30 * DAY), "cancelled");
+});
+
+test("whoever has bought a coin gets a card for it, also when all the coins are on sale; the creator does not", () => {
+  const b = start({ share: 0, fund: 0 });
+  b.cash.B = 1e6;
+  C.buy(b, "B", { id: "x", n: 2, most: 1e6 }, 1);
+  assert.deepStrictEqual([C.withoutCard(b, "B", {}), C.withoutCard(b, "B", { x: "1" }), C.withoutCard(b, "A", {}), C.withoutCard(b, "C", {})], [["x"], [], [], []]);
+  C.offer(b, "B", { id: "x", n: 2, price: 5 });
+  assert.deepStrictEqual(C.withoutCard(b, "B", {}), ["x"]);
 });
 
 test("20 000 random actions of five players: every hryvnia and every coin is where it should be, and the price of the reserve never falls", () => {
   let seed = 42;
   const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648, pick = (list) => list[Math.floor(rnd() * list.length)];
   const nicks = ["A", "B", "C", "D", "E"], b = C.newBoard();
-  let came = 0, at = 0, done = 0;
+  let came = 0, at = 0, done = 0, sent = 0;
   nicks.forEach((nick) => { b.cash[nick] = 1e6; came += 1e6; for (let i = 0; i < 2; i += 1) C.create(b, nick, { id: nick + i }); });
   const ids = Object.keys(b.coins);
   for (let i = 0; i < 20000; i += 1) {
@@ -151,7 +230,9 @@ test("20 000 random actions of five players: every hryvnia and every coin is whe
       else if (what < 0.58) C.offer(b, nick, { id, n: 1 + Math.floor(rnd() * hand.n), price: C.cents(0.01 + C.priceOf(coin) * (0.7 + rnd())) });
       else if (what < 0.62) { const mine = b.offers.filter((one) => one.uid === nick); C.take(b, nick, { offer: (pick(mine) || {}).id }); }
       else if (what < 0.84) { const n = 1 + Math.floor(rnd() * 60); C.buy(b, nick, { id, n, most: C.basket(b, nick, id, n).sum }, at); }
-      else if (what < 0.95) C.giveBack(b, nick, { id, n: 1 + Math.floor(rnd() * hand.n) }, at);
+      else if (what < 0.9) C.giveBack(b, nick, { id, n: 1 + Math.floor(rnd() * hand.n) }, at);
+      else if (what < 0.93) { const n = 1 + Math.floor(rnd() * hand.n), { fee } = C.sendPrice(n, rnd() < 0.3); C.send(b, { id: "t" + i, from: nick, to: pick(nicks.filter((one) => one !== nick)), coin: id, n, fee }); sent += 1; }
+      else if (what < 0.96) { if (b.sent.length) C.land(b, pick(b.sent).id, rnd() < 0.7 ? "done" : "cancelled", at); }
       else C.close(b, coin.uid, { id }, at);
       done += 1;
     } catch (error) { if (!/[А-ЯІЇЄ]/.test(error.message)) throw error; }
@@ -159,14 +240,14 @@ test("20 000 random actions of five players: every hryvnia and every coin is whe
     const money = sum(Object.values(b.cash)) + sum(Object.values(b.fund)) + sum(ids.map((one) => b.coins[one].reserve + b.coins[one].rest));
     assert.ok(Math.abs(money - came) < 0.5, `step ${i}: ${money - came}`);
     for (const one of ids) {
-      const now = b.coins[one], out = sum(Object.values(b.hold).map((hands) => (hands[one] ? hands[one].n : 0))) + sum(b.offers.filter((item) => item.coin === one).map((item) => item.n));
+      const now = b.coins[one], out = sum(Object.values(b.hold).map((hands) => (hands[one] ? hands[one].n : 0))) + sum(b.offers.concat(b.sent).filter((item) => item.coin === one).map((item) => item.n));
       assert.strictEqual(out, now.left, `step ${i}: coins of ${one}`);
       assert.ok(now.reserve >= 0 && now.rest >= 0 && now.mined >= 0);
       if (was[one][0] === now.batch && was[one][1] && now.left) assert.ok(C.priceOf(now) >= was[one][2] - 1e-9, `step ${i}: the price of ${one} fell`);
     }
     nicks.forEach((one) => assert.ok((b.cash[one] || 0) >= 0));
   }
-  assert.ok(done > 8000, String(done));
+  assert.ok(done > 8000 && sent > 100, `${done} ${sent}`);
 });
 
 test("the chart of a batch keeps its first and its newest point and never more than 64", () => {
