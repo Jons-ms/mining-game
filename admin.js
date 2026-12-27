@@ -202,6 +202,7 @@
   }
 
   const WALLETS = [["uah", "₴"], ["cryp", "CRYP"], ["blue", "Blue"], ["bitc", "Bitc"]];
+  const label = (id) => (WALLETS.find(([key]) => key === id) || [id, id])[1];
   // What the player has in both banks: the ordinary one (the balance of the farm) and the vault of the laboratory.
   function purses(player) {
     const bank = { uah: player.cash, cryp: player.cryp, blue: player.blue, bitc: player.bitc };
@@ -217,18 +218,47 @@
       const answer = await send({ do: "player", uid: one.uid }, { quiet: true });
       const player = (answer && answer.player) || one;
       const hasLab = Boolean(player.lab);
-      ask(`Нарахувати: ${one.nick}`, `<p class="hint">Додає гроші гравцеві, а з мінусом — забирає. Нижче нуля баланс не впаде. Bitc не нараховують: його курс рахує сама гра з того, скільки Bitc реально в гравців.</p>
+      // Adding and taking away are two buttons, not a minus in front of the number: a phone's number keyboard has no
+      // minus key at all, and "take away 5000" is plainer than "add -5000".
+      ask(`Гроші гравця: ${one.nick}`, `<p class="hint">Bitc не нараховують і не забирають: його курс рахує сама гра з того, скільки Bitc реально в гравців.</p>
         ${purses(player)}
-        <label class="admin-field"><span><strong>Куди</strong></span><select id="askWhere"><option value="bank">Банк (баланс ферми)</option><option value="vault"${hasLab ? "" : " disabled"}>Сховище лабораторії</option></select></label>
+        <div class="admin-field"><span><strong>Що зробити</strong></span>
+          <div class="admin-switch" id="askDirection">
+            <button type="button" data-sign="1" class="is-on">Нарахувати</button>
+            <button type="button" data-sign="-1">Забрати</button>
+          </div>
+        </div>
+        <label class="admin-field"><span><strong>Де</strong></span><select id="askWhere"><option value="bank">Банк (баланс ферми)</option><option value="vault"${hasLab ? "" : " disabled"}>Сховище лабораторії</option></select></label>
         <label class="admin-field"><span><strong>Валюта</strong></span><select id="askCurrency"><option value="uah">гривні</option><option value="cryp">CRYP</option><option value="blue">Blue</option></select></label>
-        <label class="admin-field"><span><strong>Скільки</strong></span><input id="askAmount" type="number" step="any" value="10000"></label>`,
+        <label class="admin-field"><span><strong>Скільки</strong></span>
+          <span class="admin-amount"><input id="askAmount" type="number" min="0" step="any" value="10000"><button type="button" id="askAll">усе</button></span>
+          <small id="askNow"></small>
+        </label>`,
       async () => {
-        const result = await send({ do: "give", uid: one.uid, where: $("askWhere").value, currency: $("askCurrency").value, amount: Number($("askAmount").value) });
+        const amount = Math.abs(Number($("askAmount").value)) * sign();
+        const result = await send({ do: "give", uid: one.uid, where: $("askWhere").value, currency: $("askCurrency").value, amount });
         if (result) {
           const made = result.result || {};
-          say(`${made.nick}: ${made.given > 0 ? "нараховано" : "знято"} ${money(Math.abs(made.given))} ${made.currency === "uah" ? "₴" : made.currency.toUpperCase()} (${made.where === "vault" ? "Сховище" : "Банк"}). Лишилось: ${money(made.left)}.`, "ok");
+          say(`${made.nick}: ${made.given > 0 ? "нараховано" : "знято"} ${money(Math.abs(made.given))} ${label(made.currency)} (${made.where === "vault" ? "Сховище" : "Банк"}). Лишилось: ${money(made.left)}.`, "ok");
         }
       });
+      // The three controls talk to each other: the line under the field always says what the player has in the wallet
+      // that is chosen right now, and "усе" fills exactly that.
+      const sign = () => Number($("askDirection").querySelector(".is-on").dataset.sign);
+      const have = () => {
+        const id = $("askCurrency").value;
+        return Number(($("askWhere").value === "vault" ? (player.lab && player.lab.vault) || {} : { uah: player.cash, cryp: player.cryp, blue: player.blue })[id]) || 0;
+      };
+      const show = () => { $("askNow").textContent = `Зараз у гравця: ${money(have())} ${label($("askCurrency").value)}`; };
+      $("askDirection").addEventListener("click", (event) => {
+        const button = event.target.closest("[data-sign]");
+        if (!button) return;
+        $("askDirection").querySelectorAll("button").forEach((one) => one.classList.toggle("is-on", one === button));
+      });
+      $("askWhere").addEventListener("change", show);
+      $("askCurrency").addEventListener("change", show);
+      $("askAll").addEventListener("click", () => { $("askAmount").value = have(); });
+      show();
     },
     ban(one) {
       ask(`Заблокувати: ${one.nick}`, `<p class="hint">Акаунт більше не зможе грати, торгувати й переказувати гроші. Нічого не стирається — блокування можна зняти.</p>
