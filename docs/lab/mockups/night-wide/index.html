@@ -48,7 +48,7 @@ button:focus-visible{outline:3px solid #FDE68A;outline-offset:3px}
 <main>
 <h1>Фон входу в лабораторію</h1>
 <div id="stage">
-  <div id="fit"><div id="scene"><canvas id="view"></canvas><img id="lab" src="lab-4.png" alt=""><img id="neon" src="night-neon.png" alt=""><div id="sign">ЛАБОРАТОРІЯ</div></div></div>
+  <div id="fit"><div id="scene"><canvas id="view"></canvas><img id="lab" src="lab-7.png" alt=""><img id="neon" src="night-neon.png" alt=""><div id="sign">ЛАБОРАТОРІЯ</div></div></div>
   <img id="inside" src="inside.jpg" alt="" hidden>
   <div id="veil"></div>
   <button id="close" type="button" hidden>Закрити</button>
@@ -95,7 +95,7 @@ function begin() {
   if (night) night.stop();
   night = null;
   view.hidden = name === "now";
-  $("lab").src = name === "now" ? "night-4.png" : "lab-4.png";
+  $("lab").src = name === "now" ? "night-7.png" : "lab-7.png";
   if (name === "now") return;
   night = NightWide.createNight(view, name, art, data);
   if (still) night.draw(1.5); else night.start();

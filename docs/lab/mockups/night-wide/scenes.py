@@ -1,6 +1,6 @@
 """
 Five versions of the city night around the laboratory. `python3 scenes.py [name]` writes <name>.png next to this file.
-The game uses `city`: `python3 scenes.py city --game` writes assets/lab/night-wide.png and night-wide-0..4.png; its windows and stars
+The game uses `city`: `python3 scenes.py city --game` writes assets/lab/night-wide.png and night-wide-0..7.png; its windows and stars
 (data.json) are copied into lab-night.js.
 """
 import json
@@ -509,7 +509,7 @@ if __name__ == "__main__":
         save(out, os.path.join(HERE, name + ".png"))
         if "--game" in sys.argv:
             save(out, ART + "night-wide.png")
-            for n in range(5): save(stage(n), ART + f"night-wide-{n}.png")
+            for n in range(STAGES): save(stage(n), ART + f"night-wide-{n}.png")
         data[name] = {"windows": scene.seen(), "stars": scene.twinkles()}
         if hasattr(scene, "sky"):
             open_sky = scene.sky & (np.abs(scene.a - scene.before).max(2) < 40)
@@ -517,6 +517,6 @@ if __name__ == "__main__":
             Image.fromarray(m, "RGBA").save(os.path.join(HERE, name + "-sky.png"), optimize=True)
         if "--look" in sys.argv: save(compose(out), os.path.join(HERE, name + "-look.png"))
     Image.fromarray(rocket_sprite().round().astype(np.uint8), "RGBA").save(os.path.join(HERE, "rocket.png"))
-    for n in range(5): save(cutout(f"night-{n}"), os.path.join(HERE, f"lab-{n}.png"))
+    for n in range(STAGES): save(cutout(f"night-{n}"), os.path.join(HERE, f"lab-{n}.png"))
     data.update(wave=[int(v) for v in WAVE], fade=[round(float(v), 3) for v in FADE], turbines=TURBINES, pad=PAD)
     json.dump(data, open(path, "w"), separators=(",", ":"))

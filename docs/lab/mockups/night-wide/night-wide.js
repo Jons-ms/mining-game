@@ -1,6 +1,6 @@
 /*
  * The moving part of the wide night scene. One canvas of 1195 x 422 art pixels: the still picture, everything that moves over it,
- * and the same things upside down in the water. The laboratory itself (lab-0..4.png) and its neon lie above the canvas.
+ * and the same things upside down in the water. The laboratory itself (lab-0..7.png) and its neon lie above the canvas.
  */
 (function () {
   "use strict";
