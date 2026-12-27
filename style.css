@@ -916,3 +916,9 @@ body.electricity-open { overflow: hidden; }
    account is an administrator (game.js, setAdmin). */
 .nav-button.admin-nav { text-decoration: none; display: inline-flex; align-items: center; color: var(--purple); }
 .nav-button.admin-nav:hover { filter: brightness(1.15); }
+
+/* A new version of the game is out (game.js): the player reloads when it suits them. */
+.update-bar { position: fixed; z-index: 300; left: 50%; top: calc(env(safe-area-inset-top, 0px) + 12px); transform: translateX(-50%); display: flex; align-items: center; gap: 10px; width: max-content; max-width: calc(100% - 24px); padding: 8px 8px 8px 14px; background: #161b28; border: 1px solid #2f6656; border-radius: 12px; box-shadow: 0 10px 40px #0008; color: #e8eef8; font-size: 13px; font-weight: 700; }
+.update-bar[hidden] { display: none; }
+.update-bar .primary-button { padding: 8px 13px; font-size: 13px; }
+.update-bar-later { background: none; border: 0; color: var(--muted); font-size: 15px; padding: 6px 8px; cursor: pointer; }
