@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="uk">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#10131d">
+  <title>CRYP · Адмін-консоль</title>
+  <meta name="robots" content="noindex, nofollow">
+  <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png?v=20261224-1">
+  <link rel="stylesheet" href="style.css?v=20261227-1">
+  <link rel="stylesheet" href="admin.css?v=20261227-1">
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js" defer></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js" defer></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js" defer></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-functions-compat.js" defer></script>
+  <script src="firebase-config.js?v=20261122-1" defer></script>
+  <script src="admin.js?v=20261227-1" defer></script>
+</head>
+<body class="admin-body">
+  <div class="app">
+    <header class="admin-top">
+      <div>
+        <h1>Адмін-консоль <span class="admin-tag">CRYP</span></h1>
+        <p class="small-note" id="adminWho">Перевіряємо доступ…</p>
+      </div>
+      <div class="admin-top-buttons">
+        <button class="secondary-button" id="adminRefresh" type="button">Оновити</button>
+        <a class="secondary-button" href="index.html">До гри</a>
+      </div>
+    </header>
+
+    <p class="admin-message" id="adminMessage" hidden></p>
+
+    <main id="adminMain" hidden>
+      <nav class="admin-tabs" aria-label="Розділи консолі">
+        <button class="nav-button active" type="button" data-tab="overview">Огляд</button>
+        <button class="nav-button" type="button" data-tab="players">Гравці</button>
+        <button class="nav-button" type="button" data-tab="market">Ринок і аукціон</button>
+        <button class="nav-button" type="button" data-tab="log">Журнал</button>
+      </nav>
+
+      <section class="admin-tab" id="tab-overview">
+        <div class="stats" id="adminStats"></div>
+        <div class="panel">
+          <div class="section-heading"><h2>Стан систем</h2></div>
+          <div id="adminHealth" class="admin-health"></div>
+        </div>
+      </section>
+
+      <section class="admin-tab" id="tab-players" hidden>
+        <div class="panel">
+          <div class="section-heading">
+            <h2>Гравці <span class="admin-count" id="playersCount"></span></h2>
+            <input id="playersFilter" type="search" placeholder="Пошук за нікнеймом" autocomplete="off">
+          </div>
+          <div class="admin-table-wrap"><table class="admin-table" id="playersTable"></table></div>
+          <p class="small-note">Видалення стирає гравця назавжди: збереження, лабораторію з картами, банківські рахунки й сам вхід. Блокування нічого не стирає — акаунт просто не може грати.</p>
+        </div>
+      </section>
+
+      <section class="admin-tab" id="tab-market" hidden>
+        <div class="panel">
+          <div class="section-heading"><h2>Підтримка ринку</h2></div>
+          <p class="hint">Коли гравців небагато, Аукціон і Ринок монет можуть стояти пусті — тоді нікому нема в кого купити карту, деталь чи чужу монету. Бот торгує від імені цього адмін-акаунта й лише ДОДАЄ те, чого бракує до мінімумів: він ніколи не знімає й не перебиває того, що виставили гравці.</p>
+          <form id="botForm" class="admin-form"></form>
+          <div class="admin-actions">
+            <button class="primary-button" id="botSave" type="button">Зберегти налаштування</button>
+            <button class="secondary-button" id="botTick" type="button">Запустити зараз</button>
+            <button class="secondary-button" id="botRestock" type="button">Поповнити склад адміна</button>
+          </div>
+          <pre class="admin-out" id="botOut" hidden></pre>
+        </div>
+      </section>
+
+      <section class="admin-tab" id="tab-log" hidden>
+        <div class="panel">
+          <div class="section-heading"><h2>Журнал дій</h2></div>
+          <div class="admin-table-wrap"><table class="admin-table" id="logTable"></table></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div class="admin-modal" id="adminModal" hidden>
+    <div class="admin-modal-box" role="dialog" aria-modal="true" aria-labelledby="adminModalTitle">
+      <h2 id="adminModalTitle"></h2>
+      <div id="adminModalBody"></div>
+      <div class="admin-actions">
+        <button class="primary-button" id="adminModalOk" type="button">Підтвердити</button>
+        <button class="secondary-button" id="adminModalCancel" type="button">Скасувати</button>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

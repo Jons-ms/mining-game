@@ -289,5 +289,7 @@ test("how often Firestore is asked: looking again costs one read and no write", 
   assert.deepEqual(note("nothing new", await cost(() => call("ann", "marketLook", { rev }))).result, { same: true });
   clock = NOW + 6 * H;
   note("hammer", await cost(() => call("ann", "marketLook")));
-  assert.deepEqual(table, { enter: [5, 1], sell: [4, 4], buy: [4, 5], "sell again": [4, 4], "first bid": [3, 3], "higher bid": [4, 4], look: [2, 0], "nothing new": [1, 0], hammer: [6, 4] });
+  // "hammer" is the first call after the clock jumped 6 hours, so the cached adminConfig/main (the list of banned
+  // accounts every handler checks, lib/admin-service.js) is read once more there: 7 instead of 6.
+  assert.deepEqual(table, { enter: [5, 1], sell: [4, 4], buy: [4, 5], "sell again": [4, 4], "first bid": [3, 3], "higher bid": [4, 4], look: [2, 0], "nothing new": [1, 0], hammer: [7, 4] });
 });

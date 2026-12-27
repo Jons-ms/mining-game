@@ -1,0 +1,277 @@
+/* The admin console of CRYP (admin.html). Every power is on the server (functions/index.js, adminAction;
+ * functions/lib/admin-service.js): this page only shows what the server returns and sends what the admin pressed.
+ *
+ * A player who is not an administrator gets "permission-denied" for every call here, so the page is useless to them;
+ * the entries to it (the Адмін button of the game and of the laboratory) are shown only to the accounts the server
+ * itself marked as administrators when they logged in (initPlayer -> { admin: true }).
+ */
+(() => {
+  "use strict";
+
+  const $ = (id) => document.getElementById(id);
+  const text = (value) => String(value == null ? "" : value);
+  const escape = (value) => text(value).replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
+  const money = (value) => Number(value || 0).toLocaleString("uk-UA", { maximumFractionDigits: 2 });
+  const when = (ms) => (ms ? new Date(ms).toLocaleString("uk-UA", { dateStyle: "short", timeStyle: "short" }) : "—");
+  const ago = (ms) => {
+    if (!ms) return "ніколи";
+    const minutes = Math.round((Date.now() - ms) / 60000);
+    if (minutes < 2) return "зараз у грі";
+    if (minutes < 60) return `${minutes} хв тому`;
+    const hours = Math.round(minutes / 60);
+    return hours < 48 ? `${hours} год тому` : `${Math.round(hours / 24)} дн тому`;
+  };
+
+  let call = null; // the callable, once Firebase is ready
+  let me = null; // the UID of the admin who is looking: an admin never revokes or deletes themselves
+  let data = { overview: null, players: [], log: [] };
+  let busy = false;
+
+  function say(message, kind = "info") {
+    const box = $("adminMessage");
+    box.textContent = text(message);
+    box.hidden = !message;
+    box.className = "admin-message" + (kind === "error" ? " is-error" : kind === "ok" ? " is-ok" : "");
+  }
+
+  // One request to the server. Everything the console does goes through here, so one place shows the error.
+  async function send(payload, { quiet = false } = {}) {
+    if (busy) return null;
+    busy = true;
+    document.body.classList.add("is-busy");
+    try {
+      const answer = await call({ payload });
+      const result = (answer && answer.data) || {};
+      if (result.overview) data.overview = result.overview;
+      if (result.players) data.players = result.players;
+      if (result.log) data.log = result.log;
+      if (!quiet) say("");
+      render();
+      return result;
+    } catch (error) {
+      say((error && error.message) || "Сервер не відповів. Спробуй ще раз.", "error");
+      return null;
+    } finally {
+      busy = false;
+      document.body.classList.remove("is-busy");
+    }
+  }
+
+  // ---- The overview ----
+
+  function renderOverview() {
+    const view = data.overview;
+    if (!view) return;
+    const cards = [
+      ["Гравців", view.players, `заблокованих: ${view.banned}`],
+      ["Курс CRYP", money(view.rates.cryp) + " ₴", "курс Blue: " + money(view.rates.blue) + " ₴"],
+      ["Лотів на Аукціоні", view.auction.lots + view.auction.bids, `замовлень: ${view.auction.orders}, з них ботових лотів: ${view.auction.ofBot}`],
+      ["Монет у продажу", view.coins.open, `пропозицій: ${view.coins.offers}, резерв: ${money(view.coins.reserve)} ₴`]
+    ];
+    $("adminStats").innerHTML = cards.map(([name, value, note]) => `<div class="stat-card"><span>${escape(name)}</span><strong>${escape(value)}</strong><small>${escape(note)}</small></div>`).join("");
+    const rows = [
+      ["Бот підтримки ринку", view.bot.on ? "увімкнено" : "вимкнено", view.bot.on ? "ok" : "warn"],
+      ["Адміністраторів", String(view.admins.length), view.admins.length >= 2 ? "ok" : "warn"],
+      ["Останній гравець у грі", ago(view.online), view.online && Date.now() - view.online < 3600000 ? "ok" : "warn"],
+      ["Готових до купівлі лотів", String(view.auction.lots), view.auction.lots > 0 ? "ok" : "warn"],
+      ["Замовлень на дошці", String(view.auction.orders), view.auction.orders > 0 ? "ok" : "warn"],
+      ["Пропозицій монет", String(view.coins.offers), view.coins.offers > 0 ? "ok" : "warn"]
+    ];
+    $("adminHealth").innerHTML = rows.map(([name, value, kind]) => `<div class="admin-health-row"><span class="dot ${kind}"></span><span>${escape(name)}</span><strong>${escape(value)}</strong></div>`).join("");
+  }
+
+  // ---- The players ----
+
+  function renderPlayers() {
+    const filter = text($("playersFilter").value).trim().toLowerCase();
+    const list = data.players.filter((one) => !filter || text(one.nick).toLowerCase().includes(filter));
+    $("playersCount").textContent = `${list.length} / ${data.players.length}`;
+    const head = `<thead><tr><th>Нікнейм</th><th>Капітал</th><th>₴</th><th>CRYP</th><th>Blue</th><th>Bitc</th><th>Карти</th><th>У грі</th><th>Дії</th></tr></thead>`;
+    const rows = list.map((one) => {
+      const marks = [one.admin ? '<span class="admin-chip is-admin">адмін</span>' : "", one.banned ? '<span class="admin-chip is-banned">бан</span>' : "", one.hasLab ? '<span class="admin-chip">лаб</span>' : ""].join("");
+      const buttons = [
+        `<button type="button" class="link-button" data-act="give" data-uid="${escape(one.uid)}">Нарахувати</button>`,
+        // An admin is never banned and never deleted while they are an admin (the server refuses it too): first revoke.
+        one.admin ? "" : `<button type="button" class="link-button" data-act="${one.banned ? "unban" : "ban"}" data-uid="${escape(one.uid)}">${one.banned ? "Розблокувати" : "Блокувати"}</button>`,
+        one.uid === me ? "" : `<button type="button" class="link-button" data-act="${one.admin ? "revoke" : "grant"}" data-uid="${escape(one.uid)}">${one.admin ? "Зняти адміна" : "Зробити адміном"}</button>`,
+        one.admin ? "" : `<button type="button" class="link-button is-danger" data-act="remove" data-uid="${escape(one.uid)}">Видалити</button>`
+      ].join(" ");
+      return `<tr><td><strong>${escape(one.nick)}</strong>${marks}</td><td>${money(one.capital)}</td><td>${money(one.cash)}</td><td>${money(one.cryp)}</td><td>${money(one.blue)}</td><td>${money(one.bitc)}</td><td>${one.gpus}</td><td title="${escape(when(one.seenAt))}">${escape(ago(one.seenAt))}</td><td class="admin-row-actions">${buttons}</td></tr>`;
+    });
+    $("playersTable").innerHTML = head + `<tbody>${rows.join("") || '<tr><td colspan="9">Нікого не знайдено.</td></tr>'}</tbody>`;
+  }
+
+  function renderLog() {
+    const head = `<thead><tr><th>Коли</th><th>Що</th><th>Кого</th><th>Деталі</th></tr></thead>`;
+    const names = { give: "нарахування", ban: "блокування", unban: "розблокування", grant: "надано адміна", revoke: "знято адміна", remove: "видалення", bot: "налаштування бота", tick: "крок бота", restock: "поповнення складу" };
+    const rows = data.log.map((line) => {
+      const details = Object.entries(line).filter(([key]) => !["id", "at", "by", "what", "uid", "nick"].includes(key)).map(([key, value]) => `${key}: ${typeof value === "object" ? JSON.stringify(value) : value}`).join(", ");
+      return `<tr><td>${escape(when(line.at))}</td><td>${escape(names[line.what] || line.what)}</td><td>${escape(line.nick || "—")}</td><td>${escape(details)}</td></tr>`;
+    });
+    $("logTable").innerHTML = head + `<tbody>${rows.join("") || '<tr><td colspan="4">Поки порожньо.</td></tr>'}</tbody>`;
+  }
+
+  // ---- The bot ----
+
+  const FIELDS = [
+    ["on", "Увімкнути бота", "checkbox", "Поки вимкнено, бот не робить нічого."],
+    ["lots", "Лотів «купити одразу»", "number", "Скільки лотів бота має бути на Аукціоні."],
+    ["bids", "Торгів (ставки)", "number", "Скільки аукціонних торгів бота йде водночас."],
+    ["hours", "Тривалість торгів, год", "number", "6, 24 або 48."],
+    ["orders", "Замовлень на купівлю", "number", "Щоб гравцеві завжди було кому продати деталь чи карту."],
+    ["coinOffers", "Пропозицій монети", "number", "Скільки пропозицій бота тримати на кожну чужу монету."],
+    ["coinBuy", "Монет купувати", "number", "Скільки монет однієї партії бот викуповує, щоб випуск монети мав сенс."],
+    ["mark", "Націнка", "number", "У скільки разів бот просить більше, ніж коштує річ (1.2 = +20 %)."],
+    ["floor", "Нижня межа ціни", "number", "Частка справжньої вартості, нижче якої бот не продає й не замовляє."],
+    ["spend", "Витрати за крок, ₴", "number", "Більше за це бот за один крок не витратить."],
+    ["minVault", "Мінімум у сховищі, ₴", "number", "Якщо в сховищі адміна менше — бот тільки продає."]
+  ];
+
+  function renderBot() {
+    const bot = data.overview && data.overview.bot;
+    if (!bot) return;
+    $("botForm").innerHTML = FIELDS.map(([key, label, kind, note]) => (kind === "checkbox"
+      ? `<label class="admin-field is-check"><input type="checkbox" data-bot="${key}" ${bot[key] ? "checked" : ""}><span><strong>${escape(label)}</strong><small>${escape(note)}</small></span></label>`
+      : `<label class="admin-field"><span><strong>${escape(label)}</strong><small>${escape(note)}</small></span><input type="number" step="any" data-bot="${key}" value="${escape(bot[key])}"></label>`)).join("");
+  }
+
+  const botFromForm = () => {
+    const set = {};
+    $("botForm").querySelectorAll("[data-bot]").forEach((input) => {
+      set[input.dataset.bot] = input.type === "checkbox" ? input.checked : Number(input.value);
+    });
+    return set;
+  };
+
+  function render() {
+    renderOverview();
+    renderPlayers();
+    renderLog();
+    renderBot();
+  }
+
+  // ---- Asking before something that cannot be undone ----
+
+  let onOk = null;
+  function ask(title, body, ok) {
+    $("adminModalTitle").textContent = title;
+    $("adminModalBody").innerHTML = body;
+    onOk = ok;
+    $("adminModal").hidden = false;
+    const first = $("adminModalBody").querySelector("input");
+    if (first) first.focus();
+  }
+  const closeModal = () => { $("adminModal").hidden = true; onOk = null; };
+
+  function playerOf(uid) {
+    return data.players.find((one) => one.uid === uid) || { uid, nick: "?" };
+  }
+
+  const ACTS = {
+    give(one) {
+      ask(`Нарахувати: ${one.nick}`, `<p class="hint">Додає (або, з мінусом, знімає) гроші гравцеві. Bitc не нараховують: його курс рахує сама гра.</p>
+        <label class="admin-field"><span><strong>Валюта</strong></span><select id="askCurrency"><option value="cash">гривні</option><option value="cryp">CRYP</option><option value="blue">Blue</option></select></label>
+        <label class="admin-field"><span><strong>Скільки</strong></span><input id="askAmount" type="number" step="any" value="10000"></label>`,
+      () => send({ do: "give", uid: one.uid, currency: $("askCurrency").value, amount: Number($("askAmount").value) }));
+    },
+    ban(one) {
+      ask(`Заблокувати: ${one.nick}`, `<p class="hint">Акаунт більше не зможе грати, торгувати й переказувати гроші. Нічого не стирається — блокування можна зняти.</p>
+        <label class="admin-field"><span><strong>Причина (побачать лише адміни)</strong></span><input id="askReason" type="text" maxlength="200" placeholder="наприклад: використання помилки гри"></label>`,
+      () => send({ do: "ban", uid: one.uid, reason: $("askReason").value }));
+    },
+    unban(one) {
+      ask(`Розблокувати: ${one.nick}`, "<p class=\"hint\">Акаунт зможе грати далі, усе його лишилось на місці.</p>", () => send({ do: "unban", uid: one.uid }));
+    },
+    grant(one) {
+      ask(`Зробити адміном: ${one.nick}`, "<p class=\"hint\">Цей акаунт отримає консоль: побачить усіх гравців, зможе блокувати, видаляти й підтримувати ринок.</p>", () => send({ do: "grant", uid: one.uid }));
+    },
+    revoke(one) {
+      ask(`Зняти адміна: ${one.nick}`, "<p class=\"hint\">Акаунт лишиться звичайним гравцем. Останнього адміністратора зняти не можна.</p>", () => send({ do: "revoke", uid: one.uid }));
+    },
+    remove(one) {
+      ask(`Видалити назавжди: ${one.nick}`, `<p class="hint">Буде стерто все: збереження, лабораторію з картами, банківські рахунки, депозити й сам вхід у гру. Це неможливо скасувати.</p>
+        <label class="admin-field"><span><strong>Впиши нікнейм, щоб підтвердити</strong></span><input id="askNick" type="text" autocomplete="off" placeholder="${escape(one.nick)}"></label>`,
+      () => {
+        if (text($("askNick").value).trim() !== one.nick) {
+          say("Нікнейм не збігається — нічого не видалено.", "error");
+          return null;
+        }
+        return send({ do: "remove", uid: one.uid, confirm: true });
+      });
+    }
+  };
+
+  // ---- Start ----
+
+  async function start() {
+    const firebase = window.crypFirebase;
+    if (!firebase || !firebase.ready || !firebase.functions) {
+      say("Firebase не завантажився. Перезавантаж сторінку.", "error");
+      return;
+    }
+    firebase.auth.onAuthStateChanged(async (user) => {
+      if (!user) {
+        $("adminWho").textContent = "Потрібен вхід";
+        say("Увійди в гру тим самим акаунтом, а тоді повернись сюди.", "error");
+        $("adminMain").hidden = true;
+        return;
+      }
+      call = firebase.functions.httpsCallable("adminAction");
+      me = user.uid;
+      $("adminWho").textContent = user.email || user.displayName || "адміністратор";
+      const answer = await send({ do: "overview" }, { quiet: true });
+      if (!answer) {
+        $("adminMain").hidden = true;
+        return;
+      }
+      $("adminMain").hidden = false;
+      await send({ do: "players" }, { quiet: true });
+      say("");
+    });
+  }
+
+  document.addEventListener("DOMContentLoaded", () => {
+    document.querySelectorAll(".admin-tabs .nav-button").forEach((button) => {
+      button.addEventListener("click", () => {
+        document.querySelectorAll(".admin-tabs .nav-button").forEach((one) => one.classList.toggle("active", one === button));
+        document.querySelectorAll(".admin-tab").forEach((section) => { section.hidden = section.id !== "tab-" + button.dataset.tab; });
+      });
+    });
+    $("playersFilter").addEventListener("input", renderPlayers);
+    $("adminRefresh").addEventListener("click", async () => {
+      await send({ do: "overview" });
+      await send({ do: "players" });
+    });
+    $("playersTable").addEventListener("click", (event) => {
+      const button = event.target.closest("[data-act]");
+      if (!button) return;
+      const act = ACTS[button.dataset.act];
+      if (act) act(playerOf(button.dataset.uid));
+    });
+    $("botSave").addEventListener("click", () => send({ do: "bot", set: botFromForm() }).then((result) => { if (result) say("Налаштування бота збережено.", "ok"); }));
+    $("botTick").addEventListener("click", async () => {
+      const result = await send({ do: "tick" });
+      if (!result) return;
+      const report = result.result || {};
+      $("botOut").hidden = false;
+      $("botOut").textContent = report.on === false
+        ? "Бот вимкнений — увімкни його й збережи налаштування."
+        : `Зроблено: ${(report.ran || []).length}\n${(report.ran || []).map((step) => "· " + JSON.stringify(step)).join("\n")}\n\nВідмовлено: ${(report.failed || []).length}\n${(report.failed || []).map((line) => "· " + line).join("\n")}`;
+    });
+    $("botRestock").addEventListener("click", async () => {
+      const result = await send({ do: "restock" });
+      if (!result) return;
+      const made = result.result || {};
+      say(`Склад поповнено: ${money(made.uah)} ₴, карт: ${made.cards}, видів деталей: ${made.parts}.`, "ok");
+    });
+    $("adminModalCancel").addEventListener("click", closeModal);
+    $("adminModalOk").addEventListener("click", async () => {
+      const run = onOk;
+      closeModal();
+      if (run) await run();
+    });
+    $("adminModal").addEventListener("click", (event) => { if (event.target === $("adminModal")) closeModal(); });
+    document.addEventListener("keydown", (event) => { if (event.key === "Escape" && !$("adminModal").hidden) closeModal(); });
+    start();
+  });
+})();

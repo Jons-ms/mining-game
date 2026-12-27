@@ -94,5 +94,16 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // The administration of the game (lib/admin.js). adminConfig/main holds who the administrators are, which accounts are
+    // banned and the settings of the market maker; adminConfig/log the last things the administrators did; bans/{uid} why
+    // and by whom. Both are closed to the browser completely: the console reads them only through the Cloud Function
+    // adminAction, which checks the caller first. A player must not even be able to see who the administrators are.
+    match /adminConfig/{docId} {
+      allow read, write: if false;
+    }
+    match /bans/{uid} {
+      allow read, write: if false;
+    }
+
   }
 }
