@@ -23,7 +23,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="CRYP">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
-  <link rel="stylesheet" href="style.css?v=20261227-4">
+  <link rel="stylesheet" href="style.css?v=20261227-5">
   <script>
     // Diagnostics for login issues, including browser-native form validation.
     window.addEventListener("error", function (event) {
@@ -73,7 +73,7 @@
   <script src="bank-deposit.js?v=20261226-1" defer></script>
   <script src="bank-request.js?v=20261215-1" defer></script>
   <script src="login-lights.js?v=20261226-1" defer></script>
-  <script src="game.js?v=20261227-8" defer></script>
+  <script src="game.js?v=20261227-9" defer></script>
 </head>
 <body>
 
@@ -103,7 +103,7 @@
       </div>
     </section>
 
-  <main class="app" id="gameApp" hidden>
+  <main class="app" id="gameApp" data-nav="tabs" hidden>
     <header class="topbar"></header>
 
     <!-- Новий вигляд балансу (варіант A, «Гаманець»). Старий вигляд нижче вмикається в Налаштуваннях. -->
@@ -149,16 +149,20 @@
       <article class="stat-card bitc-stat-card bitc-only" hidden><span>Курс Bitc</span><strong id="bitcPriceValue">—</strong><small>за 1 Bitc · спільний</small></article>
     </section>
 
-    <nav class="page-nav" aria-label="Основна навігація">
-      <button class="nav-button active" type="button" data-page="farm">Ферма</button>
-      <button class="nav-button" type="button" data-page="exchange">Біржа</button>
-      <button class="nav-button" type="button" data-page="shop">Магазин</button>
-      <button class="nav-button" type="button" data-page="podium">Подіум</button>
-      <button class="nav-button" type="button" data-page="bank">Банк<span class="nav-badge" id="bankBadge" hidden></span></button>
-      <button class="nav-button" type="button" data-page="info">Налаштування</button>
-      <!-- Only an admin account ever sees this: game.js shows it when the server says so (initPlayer -> { admin: true }).
-           It is a link, not a page of the game: the console lives on its own page (admin.html, admin.js). -->
-      <a class="nav-button admin-nav" id="adminLink" href="admin.html" hidden>Адмін</a>
+    <nav class="page-nav" id="pageNav" aria-label="Основна навігація">
+      <button class="nav-button active" type="button" data-page="farm">Ферма<svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></button>
+      <button class="nav-button" type="button" data-page="exchange">Біржа<svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l5-5 4 4 8-8M15 8h5v5"/></svg></button>
+      <button class="nav-button" type="button" data-page="shop">Магазин<svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8h14l-1 12H6L5 8zM9 8V6a3 3 0 0 1 6 0v2"/></svg></button>
+      <button class="nav-button" type="button" data-page="bank">Банк<span class="nav-badge" id="bankBadge" hidden></span><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10l9-6 9 6M5 10v8M10 10v8M14 10v8M19 10v8M3 21h18"/></svg></button>
+      <!-- Подіум, Налаштування й Адмін: у старому вигляді стоять у ряду з рештою; у новому — збоку, у «Ще» або значками. -->
+      <div class="nav-extras" id="navExtras">
+        <button class="nav-button nav-extra" type="button" data-page="podium">Подіум<svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4zM7 6H4a3 3 0 0 0 3 4M17 6h3a3 3 0 0 1-3 4"/></svg></button>
+        <button class="nav-button nav-extra" type="button" data-page="info">Налаштування<svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
+        <!-- Only an admin account ever sees this: game.js shows it when the server says so (initPlayer -> { admin: true }).
+             It is a link, not a page of the game: the console lives on its own page (admin.html, admin.js). -->
+        <a class="nav-button nav-extra admin-nav" id="adminLink" href="admin.html" hidden>Адмін<svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6l8-3z"/></svg></a>
+      </div>
+      <button class="nav-button nav-more" type="button" id="navMore" aria-expanded="false" aria-controls="navExtras">Ще<svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg></button>
     </nav>
 
     <!-- The way into the laboratory: outside the pages, so every page of the game shows it. -->
@@ -578,10 +582,13 @@
           </div>
         </div>
         <article class="profile-stat"><span>Відеокарт в інвентарі</span><strong id="infoInventory">0</strong></article>
-        <div class="lab-settings" id="homeSettings">
-          <h3>Головний екран</h3>
-          <label class="setting-row"><span><strong>Старий вигляд балансу</strong><small>Окремі картки для грошей, кожної монети, швидкості й курсу, як було раніше</small></span><input type="checkbox" role="switch" id="homeClassicSwitch"></label>
-        </div>
+        <fieldset class="lab-settings look-settings" id="homeSettings">
+          <legend><h3>Вигляд гри</h3></legend>
+          <label class="look-option"><input type="radio" name="homeLook" value="tabs"><span><strong>Нижня панель</strong><small>Гаманець; розділи внизу екрана, Подіум і Налаштування — у «Ще»</small></span></label>
+          <label class="look-option"><input type="radio" name="homeLook" value="top"><span><strong>Значки вгорі</strong><small>Гаманець; Подіум і Налаштування — значками вгорі, розділи плитками</small></span></label>
+          <label class="look-option"><input type="radio" name="homeLook" value="big"><span><strong>Великі кнопки</strong><small>Гаманець; чотири головні розділи великими кнопками, решта під ними</small></span></label>
+          <label class="look-option"><input type="radio" name="homeLook" value="classic"><span><strong>Старий вигляд</strong><small>Окремі картки для грошей, монет, швидкості й курсу та старі кнопки розділів</small></span></label>
+        </fieldset>
         <div class="lab-settings" id="farmSettings">
           <h3>Ферма</h3>
           <label class="setting-row"><span><strong>Без підписів під картами</strong><small>Слоти ферми показують лише відеокарту: назва карти й швидкість видобутку сховані</small></span><input type="checkbox" role="switch" id="farmLabelsSwitch"></label>

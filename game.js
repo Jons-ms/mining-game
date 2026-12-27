@@ -1279,24 +1279,44 @@
     renderFarm();
   });
 
-  // Which look of the balance the home screen shows: the new "Гаманець" by default, the old cards with the switch.
-  // Stored on this device only, per account, like the farm labels.
+  // The look of the game, chosen by the player in Налаштування: "classic" = the old cards and the old menu buttons;
+  // "tabs" (default), "top" and "big" = the wallet with one of the three new menus. Stored on this device only, per account.
   const HOME_VIEW_KEY = "crypHomeView:";
-  function homeClassic() {
-    try { return !!currentUserUID && window.localStorage.getItem(HOME_VIEW_KEY + currentUserUID) === "classic"; } catch (error) { return false; }
+  const HOME_LOOKS = ["tabs", "top", "big", "classic"];
+  function homeLook() {
+    try {
+      const stored = currentUserUID ? window.localStorage.getItem(HOME_VIEW_KEY + currentUserUID) : null;
+      return HOME_LOOKS.includes(stored) ? stored : "tabs";
+    } catch (error) { return "tabs"; }
+  }
+  function setNavMore(open) {
+    $("pageNav").classList.toggle("more-open", open);
+    $("navMore").setAttribute("aria-expanded", String(open));
   }
   function renderHomeView() {
-    const classic = homeClassic();
-    $("statsClassic").hidden = !classic;
-    $("walletView").hidden = classic;
-    $("homeClassicSwitch").checked = classic;
-    $("homeClassicSwitch").setAttribute("aria-checked", String(classic));
+    const look = homeLook();
+    $("statsClassic").hidden = look !== "classic";
+    $("walletView").hidden = look === "classic";
+    $("gameApp").setAttribute("data-nav", look);
+    setNavMore(false);
+    document.querySelectorAll('input[name="homeLook"]').forEach((input) => { input.checked = input.value === look; });
   }
-  $("homeClassicSwitch").addEventListener("change", (event) => {
-    try {
-      if (currentUserUID) window.localStorage.setItem(HOME_VIEW_KEY + currentUserUID, event.target.checked ? "classic" : "wallet");
-    } catch (error) { /* storage blocked */ }
-    renderHomeView();
+  document.querySelectorAll('input[name="homeLook"]').forEach((input) => {
+    input.addEventListener("change", () => {
+      try {
+        if (currentUserUID) window.localStorage.setItem(HOME_VIEW_KEY + currentUserUID, input.value);
+      } catch (error) { /* storage blocked */ }
+      renderHomeView();
+    });
+  });
+  // "Ще" (only in the bottom-panel look) opens Подіум, Налаштування and Адмін above the panel.
+  $("navMore").addEventListener("click", (event) => {
+    event.stopPropagation();
+    setNavMore(!$("pageNav").classList.contains("more-open"));
+  });
+  document.addEventListener("click", (event) => {
+    if (!$("pageNav").classList.contains("more-open")) return;
+    if (event.target.closest(".nav-extras .nav-button") || !event.target.closest("#pageNav")) setNavMore(false);
   });
 
   $("labIntroSwitch").addEventListener("change", (event) => { setLabPref("intro", event.target.checked ? "on" : "off"); renderLabSettings(); });

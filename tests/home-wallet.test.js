@@ -20,21 +20,38 @@ test('both looks are on the page, the old cards hidden at first', () => {
   assert.match(html, /class="wallet-row wallet-bitc bitc-only" hidden/);
 });
 
-test('the settings page has the switch for the old look', () => {
+test('the settings page lets the player pick one of four looks', () => {
   const html = read('index.html');
-  const page = html.slice(html.indexOf('id="page-info"'), html.indexOf('id="page-info"') + 6000);
+  const page = html.slice(html.indexOf('id="page-info"'), html.indexOf('id="page-info"') + 8000);
   assert.match(page, /id="homeSettings"/);
-  assert.match(page, /<input type="checkbox" role="switch" id="homeClassicSwitch">/);
+  for (const look of ['tabs', 'top', 'big', 'classic']) {
+    assert.match(page, new RegExp('<input type="radio" name="homeLook" value="' + look + '">'));
+  }
 });
 
-test('the old look shows only when this device stored "classic" for this account', () => {
+test('the look is stored on this device per account; anything unknown means the bottom panel', () => {
   const js = read('game.js');
   assert.match(js, /const HOME_VIEW_KEY = "crypHomeView:";/);
-  assert.match(js, /getItem\(HOME_VIEW_KEY \+ currentUserUID\) === "classic"/);
-  assert.match(js, /catch \(error\) \{ return false; \}/);
-  assert.match(js, /\$\("statsClassic"\)\.hidden = !classic;/);
-  assert.match(js, /\$\("walletView"\)\.hidden = classic;/);
+  assert.match(js, /const HOME_LOOKS = \["tabs", "top", "big", "classic"\];/);
+  assert.match(js, /return HOME_LOOKS\.includes\(stored\) \? stored : "tabs";/);
+  assert.match(js, /catch \(error\) \{ return "tabs"; \}/);
+  // The old look shows the old cards and the old menu buttons together.
+  assert.match(js, /\$\("statsClassic"\)\.hidden = look !== "classic";/);
+  assert.match(js, /\$\("walletView"\)\.hidden = look === "classic";/);
+  assert.match(js, /\$\("gameApp"\)\.setAttribute\("data-nav", look\);/);
   assert.match(js, /currentUserUID = user\.uid;\s+renderHomeView\(\);/);
+});
+
+test('the menu keeps every section, the old order in the old look, and leaves the laboratory banner alone', () => {
+  const html = read('index.html');
+  const nav = html.slice(html.indexOf('<nav class="page-nav"'), html.indexOf('</nav>'));
+  for (const page of ['farm', 'exchange', 'shop', 'bank', 'podium', 'info']) assert.match(nav, new RegExp('data-page="' + page + '"'));
+  assert.match(nav, /id="adminLink" href="admin\.html" hidden/);
+  assert.match(nav, /id="navMore" aria-expanded="false" aria-controls="navExtras"/);
+  assert.ok(!/labBanner/.test(nav));
+  const css = read('style.css');
+  assert.match(css, /\.app\[data-nav="classic"\] \.nav-button\[data-page="podium"\] \{ order: 4; \}/);
+  assert.match(css, /\.page-nav \[hidden\] \{ display: none !important; \}/);
 });
 
 test('the wallet is filled together with the old cards and counts coins at the current rate', () => {
