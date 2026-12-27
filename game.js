@@ -1141,7 +1141,7 @@
     }
   }
 
-  // ---- The laboratory: the banner on the Farm, the section in the Shop and the way in. The rest is in lab.js. ----
+  // ---- The laboratory: the banner under the menu (on every page), the section in the Shop and the way in. The rest is in lab.js. ----
   let labOpen = false; // the server lets this account see the laboratory (labConfig/access)
   let labLoading = null;
   let labShopAsk = null; // the item whose purchase waits for a confirmation
@@ -1154,7 +1154,7 @@
   function setLabOpen(open) {
     labOpen = open;
     renderLabSettings();
-    // The banner uses the laboratory's own fonts; the pictures of the laboratory are not loaded on the Farm.
+    // The banner uses the laboratory's own fonts; the pictures of the laboratory are not loaded before the first visit.
     if (open && !$("labFonts")) {
       const link = document.createElement("link");
       link.id = "labFonts";

@@ -535,10 +535,12 @@ test('a debt: the strip, what can be paid, paying in parts', () => {
   assert.match(words(meter(0, { tab: 'log' })), /До сплати 1\s240 ₴ Перейшов у борг Борг Чек 1 з 1$/);
 });
 
-test('the Farm loads none of the laboratory but its banner; the files come on the first visit', () => {
+test('the game loads none of the laboratory but its banner; the files come on the first visit', () => {
   const page = read('index.html');
   assert.doesNotMatch(page, /lab\.js|lab\.css|lab-book\.js|lab-night\.js/);
   assert.match(page, /<button class="lab-banner" id="labBanner" type="button" hidden>/, 'hidden until the server lets the player in');
+  const banner = page.indexOf('id="labBanner"');
+  assert.ok(banner > page.indexOf('</nav>') && banner < page.indexOf('class="page-section"'), 'under the menu and outside the pages: every page shows it');
   const game = read('game.js');
   assert.match(game, /if \(labOpen && labNumbers\) els\.shop\.appendChild\(labShopGroup\(\)\)/);
   assert.match(game, /banner\.hidden = !labOpen/);

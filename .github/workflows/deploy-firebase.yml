@@ -11,7 +11,7 @@ name: Deploy Firebase
 # The code that runs is pinned to ONE commit: the input commit_sha, a full 40-character SHA. A branch name is not
 # accepted, so the code cannot change between the owner's review and the run. The guard job refuses a SHA that is not
 # part of the history of server-migration or main in THIS repository (GitHub also serves commits from forks by SHA).
-# For deploy-functions, deploy-rules, migrate-* and admin-* it also refuses a commit that is not MIN_CODE_SHA or a descendant of
+# For deploy-functions, deploy-rules, migrate-*, admin-* and lab-* it also refuses a commit that is not MIN_CODE_SHA or a descendant of
 # it, so old rules, functions or migration code cannot be published by accident. The only exception is a deliberate
 # rules rollback (deploy-rules with rules_rollback = rollback, commit from main).
 #
@@ -34,6 +34,8 @@ on:
           - migrate-apply
           - admin-dry-run
           - admin-apply
+          - lab-open
+          - lab-close
       confirm:
         description: "Type the step name again to confirm (for example: deploy-rules)"
         type: string
@@ -93,7 +95,7 @@ jobs:
           [ "$RUN_REF" = "refs/heads/main" ] || fail "Run this workflow from the main branch (got $RUN_REF)."
           [ "$ACTOR" = "$OWNER" ] || fail "Only the repository owner can run it."
           [ "$CONFIRM" = "$STEP" ] || fail "Confirmation does not match: type exactly '$STEP' in the 'confirm' field."
-          case "$STEP" in backup|migrate-dry-run|deploy-functions|set-image-cleanup|deploy-rules|migrate-apply|admin-dry-run|admin-apply) ;; *) fail "Unknown step." ;; esac
+          case "$STEP" in backup|migrate-dry-run|deploy-functions|set-image-cleanup|deploy-rules|migrate-apply|admin-dry-run|admin-apply|lab-open|lab-close) ;; *) fail "Unknown step." ;; esac
           case "$STEP" in
             admin-*) [ -n "$NICKNAME" ] || fail "Type the nickname of the player in the 'nickname' field." ;;
             *) [ -z "$NICKNAME" ] || fail "nickname is only for admin-dry-run and admin-apply. Leave it empty." ;;
@@ -115,7 +117,7 @@ jobs:
             WHERE="main"
           else
             case "$STEP" in
-              deploy-functions|deploy-rules|migrate-dry-run|migrate-apply|admin-dry-run|admin-apply)
+              deploy-functions|deploy-rules|migrate-dry-run|migrate-apply|admin-dry-run|admin-apply|lab-open|lab-close)
                 git merge-base --is-ancestor "$MIN_CODE_SHA" "$CODE_SHA" 2>/dev/null || fail "This commit is too old for $STEP: it must be $MIN_CODE_SHA or a descendant of it." ;;
             esac
           fi
@@ -176,21 +178,21 @@ jobs:
 
       # Dependencies and tests run BEFORE any Google credential exists, so the test code never runs with access to production.
       - name: Install dependencies
-        if: ${{ env.STEP == 'deploy-functions' || startsWith(env.STEP, 'migrate') || startsWith(env.STEP, 'admin') }}
+        if: ${{ env.STEP == 'deploy-functions' || startsWith(env.STEP, 'migrate') || startsWith(env.STEP, 'admin') || startsWith(env.STEP, 'lab') }}
         run: npm install --prefix functions --no-audit --no-fund --ignore-scripts
 
       - name: Run server tests before touching Firebase
-        if: ${{ env.STEP == 'deploy-functions' || startsWith(env.STEP, 'migrate') || startsWith(env.STEP, 'admin') }}
+        if: ${{ env.STEP == 'deploy-functions' || startsWith(env.STEP, 'migrate') || startsWith(env.STEP, 'admin') || startsWith(env.STEP, 'lab') }}
         run: npm test --prefix functions
 
-      # Migration and admin steps use a separate account that can only read/write Firestore data;
+      # Migration, admin and lab steps use a separate account that can only read/write Firestore data;
       # everything else uses the deploy account. Neither has a key.
       - name: Authenticate to Google Cloud (keyless)
         uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
         with:
           project_id: ${{ env.PROJECT_ID }}
           workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
-          service_account: ${{ (startsWith(inputs.action, 'migrate') || startsWith(inputs.action, 'admin')) && vars.GCP_MIGRATOR_SA || vars.GCP_DEPLOYER_SA }}
+          service_account: ${{ (startsWith(inputs.action, 'migrate') || startsWith(inputs.action, 'admin') || startsWith(inputs.action, 'lab')) && vars.GCP_MIGRATOR_SA || vars.GCP_DEPLOYER_SA }}
           create_credentials_file: true
           export_environment_variables: true
 
@@ -261,6 +263,12 @@ jobs:
             admin-apply)
               # Makes that player the owner's admin account (scripts/admin-account.js). The log has no UID and no balances.
               node scripts/admin-account.js --nickname "$NICKNAME" --apply ;;
+            lab-open)
+              # Shows the laboratory to all players: labConfig/access.open = true (scripts/lab-access.js). Nothing else changes.
+              node scripts/lab-access.js --open ;;
+            lab-close)
+              # Back to the testers of labConfig/access only. Bought laboratories stay with their players.
+              node scripts/lab-access.js --close ;;
             *)
               echo "::error::Unknown step: $STEP"; exit 1 ;;
           esac

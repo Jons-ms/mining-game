@@ -72,7 +72,7 @@ const refused = (message, ...args) => {
   assert.match(result.output, message);
 };
 
-const GUARDED = ['deploy-functions', 'deploy-rules', 'migrate-dry-run', 'migrate-apply', 'admin-dry-run', 'admin-apply'];
+const GUARDED = ['deploy-functions', 'deploy-rules', 'migrate-dry-run', 'migrate-apply', 'admin-dry-run', 'admin-apply', 'lab-open', 'lab-close'];
 
 test('the minimum commit is the one the guide requires', () => {
   assert.equal(MIN, '69a4ff98e4418ed4947538d44573c119bda3965f');
