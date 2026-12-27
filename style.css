@@ -925,3 +925,35 @@ body.electricity-open { overflow: hidden; }
 .update-bar[hidden] { display: none; }
 .update-bar .primary-button { padding: 8px 13px; font-size: 13px; }
 .update-bar-later { background: none; border: 0; color: var(--muted); font-size: 15px; padding: 6px 8px; cursor: pointer; }
+
+/* Головний екран, новий вигляд балансу (варіант A, «Гаманець»). Старий — .stats, вмикається в Налаштуваннях. */
+.wallet { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 16px; margin-bottom: 16px; align-items: start; }
+.wallet[hidden], .stats[hidden] { display: none; }
+.wallet-hero { display: grid; gap: 6px; padding: 18px; border: 1px solid #26304a; border-radius: 20px; background: linear-gradient(160deg, #1a2440, #121828); }
+.wallet-label { color: var(--muted); font-size: 13px; }
+.wallet-total { font-size: clamp(26px, 3.4vw, 32px); font-weight: 700; letter-spacing: -.03em; overflow-wrap: anywhere; }
+.wallet-split { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 8px; }
+.wallet-split > div { display: grid; gap: 2px; min-width: 0; padding: 10px; border-radius: 12px; background: var(--bg); }
+.wallet-split span { color: var(--muted); font-size: 11px; }
+.wallet-split strong { font-size: 14px; overflow-wrap: anywhere; }
+.wallet-coins { display: grid; gap: 8px; }
+.wallet-heading { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 4px; }
+.wallet-heading h2 { font-size: 16px; }
+.wallet-heading span { color: var(--muted); font-size: 12px; }
+.wallet-row { display: flex; align-items: center; gap: 12px; padding: 12px; border: 1px solid var(--border); border-radius: 16px; background: var(--panel); }
+.wallet-row[hidden] { display: none; }
+.wallet-icon { flex: none; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: 14px; background: #2a3150; color: #c7cdff; }
+.wallet-name, .wallet-amount { display: grid; gap: 2px; min-width: 0; }
+.wallet-name { flex: 1; }
+.wallet-amount { text-align: right; }
+.wallet-name strong, .wallet-amount strong { font-size: 15px; overflow-wrap: anywhere; }
+.wallet-name small, .wallet-amount small { color: var(--muted); font-size: 12px; }
+.wallet-blue { border-color: #1f4860; }
+.wallet-blue .wallet-icon { background: #123548; color: #8fe0ff; }
+.wallet-blue .wallet-name strong { color: #8fe0ff; }
+.wallet-bitc { border-color: #4a3418; }
+.wallet-bitc .wallet-icon { background: #3a2810; color: #ffc56b; }
+.wallet-bitc .wallet-name strong { color: #ffc56b; }
+@media (max-width: 760px) {
+  .wallet { grid-template-columns: 1fr; }
+}

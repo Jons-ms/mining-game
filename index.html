@@ -23,7 +23,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="CRYP">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
-  <link rel="stylesheet" href="style.css?v=20261227-3">
+  <link rel="stylesheet" href="style.css?v=20261227-4">
   <script>
     // Diagnostics for login issues, including browser-native form validation.
     window.addEventListener("error", function (event) {
@@ -73,7 +73,7 @@
   <script src="bank-deposit.js?v=20261226-1" defer></script>
   <script src="bank-request.js?v=20261215-1" defer></script>
   <script src="login-lights.js?v=20261226-1" defer></script>
-  <script src="game.js?v=20261227-7" defer></script>
+  <script src="game.js?v=20261227-8" defer></script>
 </head>
 <body>
 
@@ -106,7 +106,37 @@
   <main class="app" id="gameApp" hidden>
     <header class="topbar"></header>
 
-    <section class="stats" aria-label="Статистика">
+    <!-- Новий вигляд балансу (варіант A, «Гаманець»). Старий вигляд нижче вмикається в Налаштуваннях. -->
+    <section class="wallet" id="walletView" aria-label="Гаманець">
+      <div class="wallet-hero">
+        <span class="wallet-label">Загальний капітал</span>
+        <strong class="wallet-total" id="walletTotal">0,00 ₴</strong>
+        <div class="wallet-split">
+          <div><span>Гроші</span><strong id="walletCash">0,00 ₴</strong></div>
+          <div><span>У криптовалюті</span><strong id="walletCrypto">0,00 ₴</strong></div>
+        </div>
+      </div>
+      <div class="wallet-coins">
+        <div class="wallet-heading"><h2>Мої монети</h2><span id="walletCards">0 / 0 карт</span></div>
+        <div class="wallet-row wallet-cryp">
+          <span class="wallet-icon" aria-hidden="true">C</span>
+          <span class="wallet-name"><strong>CRYP</strong><small id="walletCrypMeta">—</small></span>
+          <span class="wallet-amount"><strong id="walletCrypAmount">0,000</strong><small id="walletCrypValue">≈ 0,00 ₴</small></span>
+        </div>
+        <div class="wallet-row wallet-blue">
+          <span class="wallet-icon" aria-hidden="true">B</span>
+          <span class="wallet-name"><strong>Blue</strong><small id="walletBlueMeta">—</small></span>
+          <span class="wallet-amount"><strong id="walletBlueAmount">0,0000</strong><small id="walletBlueValue">≈ 0,00 ₴</small></span>
+        </div>
+        <div class="wallet-row wallet-bitc bitc-only" hidden>
+          <span class="wallet-icon" aria-hidden="true">₿</span>
+          <span class="wallet-name"><strong>Bitc</strong><small id="walletBitcMeta">—</small></span>
+          <span class="wallet-amount"><strong id="walletBitcAmount">0,0000</strong><small id="walletBitcValue">≈ 0,00 ₴</small></span>
+        </div>
+      </div>
+    </section>
+
+    <section class="stats" id="statsClassic" aria-label="Статистика" hidden>
       <article class="stat-card"><span>Гроші</span><strong id="cashValue">490 ₴</strong><small>на рахунку</small></article>
       <article class="stat-card"><span>Криптовалюта</span><strong id="crypValue">0.000 CRYP</strong><small>видобуто</small></article>
       <article class="stat-card"><span>Швидкість майнінгу</span><strong id="rateValue">0.000 CRYP/с</strong><small id="gpuCount">0 відеокарт</small></article>
@@ -548,6 +578,10 @@
           </div>
         </div>
         <article class="profile-stat"><span>Відеокарт в інвентарі</span><strong id="infoInventory">0</strong></article>
+        <div class="lab-settings" id="homeSettings">
+          <h3>Головний екран</h3>
+          <label class="setting-row"><span><strong>Старий вигляд балансу</strong><small>Окремі картки для грошей, кожної монети, швидкості й курсу, як було раніше</small></span><input type="checkbox" role="switch" id="homeClassicSwitch"></label>
+        </div>
         <div class="lab-settings" id="farmSettings">
           <h3>Ферма</h3>
           <label class="setting-row"><span><strong>Без підписів під картами</strong><small>Слоти ферми показують лише відеокарту: назва карти й швидкість видобутку сховані</small></span><input type="checkbox" role="switch" id="farmLabelsSwitch"></label>

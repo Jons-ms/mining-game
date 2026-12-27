@@ -758,6 +758,7 @@
       + (state.hasThirdField ? state.thirdUnlockedSlots.filter(Boolean).length : 0);
     els.gpuCount.textContent = allGPUs().length + " / " + availableSlots + " встановлено";
     els.price.textContent = marketReady ? money(marketState.price) : "—";
+    renderWallet(availableSlots);
     if (window.CrypBank) {
       window.CrypBank.setBalances({
         cash: state.cash, cryp: state.cryp, blue: state.blue, bitc: state.bitc, hasExtraField: state.hasExtraField,
@@ -785,6 +786,29 @@
     updateSellPreview();
     renderElectricity();
     renderPodium();
+  }
+
+  // The new look of the balance (variant A, "Гаманець"): capital on top, then one row per coin.
+  // Coins are counted at the current rate; a coin whose rate is not known yet adds nothing and shows "—".
+  function renderWallet(availableSlots) {
+    const set = (id, text) => { const node = $(id); if (node) node.textContent = text; };
+    const crypWorth = marketReady ? state.cryp * marketState.price : 0;
+    const blueWorth = blueMarketReady ? state.blue * blueMarketState.price : 0;
+    const bitcWorth = bitcMarketReady ? state.bitc * bitcMarketState.price : 0;
+    const cryptoWorth = crypWorth + blueWorth + bitcWorth;
+    set("walletTotal", money(state.cash + cryptoWorth));
+    set("walletCash", money(state.cash));
+    set("walletCrypto", money(cryptoWorth));
+    set("walletCards", allGPUs().length + " / " + availableSlots + " карт");
+    set("walletCrypMeta", (marketReady ? money(marketState.price) : "—") + " · +" + number(totalRate()) + "/с");
+    set("walletCrypAmount", number(state.cryp));
+    set("walletCrypValue", marketReady ? "≈ " + money(crypWorth) : "—");
+    set("walletBlueMeta", (blueMarketReady ? money(blueMarketState.price) : "—") + " · +" + number(totalRate("blue")) + "/с");
+    set("walletBlueAmount", number(state.blue, 4));
+    set("walletBlueValue", blueMarketReady ? "≈ " + money(blueWorth) : "—");
+    set("walletBitcMeta", (bitcMarketReady ? money(bitcMarketState.price) : "—") + " · +" + number(bitcPerHour(), 2) + "/год");
+    set("walletBitcAmount", number(state.bitc, 4));
+    set("walletBitcValue", bitcMarketReady ? "≈ " + money(bitcWorth) : "—");
   }
 
   function renderPodiumMessage(message) {
@@ -1253,6 +1277,26 @@
     } catch (error) { /* storage blocked */ }
     renderFarmSettings();
     renderFarm();
+  });
+
+  // Which look of the balance the home screen shows: the new "Гаманець" by default, the old cards with the switch.
+  // Stored on this device only, per account, like the farm labels.
+  const HOME_VIEW_KEY = "crypHomeView:";
+  function homeClassic() {
+    try { return !!currentUserUID && window.localStorage.getItem(HOME_VIEW_KEY + currentUserUID) === "classic"; } catch (error) { return false; }
+  }
+  function renderHomeView() {
+    const classic = homeClassic();
+    $("statsClassic").hidden = !classic;
+    $("walletView").hidden = classic;
+    $("homeClassicSwitch").checked = classic;
+    $("homeClassicSwitch").setAttribute("aria-checked", String(classic));
+  }
+  $("homeClassicSwitch").addEventListener("change", (event) => {
+    try {
+      if (currentUserUID) window.localStorage.setItem(HOME_VIEW_KEY + currentUserUID, event.target.checked ? "classic" : "wallet");
+    } catch (error) { /* storage blocked */ }
+    renderHomeView();
   });
 
   $("labIntroSwitch").addEventListener("change", (event) => { setLabPref("intro", event.target.checked ? "on" : "off"); renderLabSettings(); });
@@ -1740,7 +1784,7 @@
     });
     if (pageName === "shop") renderShop();
     if (pageName === "farm") renderFarm();
-    if (pageName === "info") { renderLabSettings(); renderFarmSettings(); }
+    if (pageName === "info") { renderLabSettings(); renderFarmSettings(); renderHomeView(); }
     syncChartVisibility();
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
@@ -2331,6 +2375,7 @@
 
       try {
         currentUserUID = user.uid;
+        renderHomeView(); // this account's choice of the old or new balance look
         state = newState();
 
         const db = firebase.db;
