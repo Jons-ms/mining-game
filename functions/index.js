@@ -63,7 +63,9 @@ const labs = () => labService.serviceFor(getDb(), FieldValue);
 const admins = () => adminService.serviceFor(getDb(), FieldValue, {
   labs,
   removeAccount,
-  labAction: (uid, data) => labs().action(uid, data)
+  // The third argument is the name the market maker signs a lot with. Only this wire passes it; the callable labAction
+  // below calls labs().action with two arguments, so nothing from a browser can ever sign a lot with another name.
+  labAction: (uid, data, as) => labs().action(uid, data, as)
 });
 // The Bitc rate for the browser ({ price, at }), or null if it cannot be read now. Never fails the caller's request.
 async function bitcRateForClient() {

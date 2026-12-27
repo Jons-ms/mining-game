@@ -207,7 +207,9 @@ function takeRest(board, uid, { id, to }) {
 
 // ---- The market ----
 
-function offer(board, uid, { id, n, price }) {
+// `as`: the name the market maker of the administration trades under (lib/admin.js). Only the console can pass it; it is
+// kept on the offer itself, so the real `names` map of the board stays as it is.
+function offer(board, uid, { id, n, price }, at, as) {
   if (openOf(board, id).uid === uid) fail("Ціна твоїх монет одна на всю партію. Зміни її в монеті.");
   const hand = handOf(board, uid, id);
   if (whole(n) > hand.n) fail("Стільки монет у тебе немає.");
@@ -216,7 +218,7 @@ function offer(board, uid, { id, n, price }) {
   if (board.offers.length >= ALL_OFFERS) fail("На Ринку зараз немає вільного місця. Спробуй пізніше.", "resource-exhausted");
   const cost = cents(hand.cost * n / hand.n);
   hand.n -= n; hand.cost = cents(hand.cost - cost);
-  board.offers.push({ id: "f" + (board.ids += 1), uid, coin: id, n, price, cost });
+  board.offers.push({ id: "f" + (board.ids += 1), uid, coin: id, n, price, cost, ...(as ? { as } : {}) });
 }
 function take(board, uid, { offer: which }) {
   const one = board.offers.find((item) => item.id === which && item.uid === uid) || fail("Цих монет уже немає на Ринку.", "not-found");
@@ -238,7 +240,7 @@ function basket(board, uid, id, n) {
   return { parts, n: n - rest, sum: cents(parts.reduce((sum, part) => sum + part[2], 0)) };
 }
 // `most`: what the player has agreed to pay.
-function buy(board, uid, { id, n, most }, at) {
+function buy(board, uid, { id, n, most }, at, as) {
   const coin = openOf(board, id);
   if (coin.uid === uid) fail("Свою монету купити не можна.");
   const found = basket(board, uid, id, whole(n));
@@ -251,7 +253,7 @@ function buy(board, uid, { id, n, most }, at) {
     one.n -= k;
     pay(board, one.uid, sum);
     if (one.uid === coin.uid) coin.earned = cents(coin.earned + sum);
-    tell(board, one.uid, at, { kind: "sold", coin, n: k, sum, nick: nameOf(board, uid) });
+    tell(board, one.uid, at, { kind: "sold", coin, n: k, sum, nick: as || nameOf(board, uid) });
   }
   board.offers = board.offers.filter((one) => one.n > 0);
   pay(board, uid, -found.sum);
@@ -389,9 +391,9 @@ function receive(lab, { uah, news }) {
  * `lab` is the player's laboratory, already settled to `at`. Returns { board, lab, gifts } and leaves the input untouched. The money goes
  * through the vault; the Fund and the mined coins are lent to the board while the action runs.
  */
-function trade({ board: source, lab: before, uid, nick }, request, at) {
+function trade({ board: source, lab: before, uid, nick, as = null }, request, at) {
   const board = newBoard(clone(source)), lab = clone(before), { do: name, ...args } = request;
-  board.names[uid] = nick;
+  if (!as) board.names[uid] = nick;
   feed(board, lab, uid, at);
   if (name !== "take") {
     const mine = coinsBy(board, uid).find((coin) => coin.drawn === args.id);
@@ -400,7 +402,7 @@ function trade({ board: source, lab: before, uid, nick }, request, at) {
   if (name === "buy" && lab.electricity.debt > 0) fail("Поки є борг за світло, купувати не можна.");
   Object.assign(board, { cash: { [uid]: lab.vault.uah }, fund: { [uid]: lab.fund } });
   coinsBy(board, uid).forEach((coin) => { coin.mined = lab.mined[coin.drawn] || 0; });
-  ACTIONS[name](board, uid, args, at);
+  ACTIONS[name](board, uid, args, at, as);
   coinsBy(board, uid).forEach((coin) => { if (coin.mined > 0) lab.mined[coin.drawn] = coin.mined; else delete lab.mined[coin.drawn]; coin.mined = 0; });
   lab.vault.uah = board.cash[uid]; lab.fund = board.fund[uid];
   if (board.news[uid]) receive(lab, { uah: 0, news: board.news[uid] });
@@ -433,7 +435,7 @@ function publicBoard(board, uid, nowMs) {
         ...(mine ? { share: coin.share, rest: coin.rest, earned: coin.earned, closing: end && { sold: end.sold, mine: end.mine, out: end.out, rest: end.rest } } : {})
       };
     }),
-    offers: board.offers.map(({ id, coin, uid: who, n, price }) => ({ id, coin: publicId(board.coins[coin], uid), nick: nameOf(board, who), mine: who === uid, n, price }))
+    offers: board.offers.map(({ id, coin, uid: who, n, price, as }) => ({ id, coin: publicId(board.coins[coin], uid), nick: as || nameOf(board, who), mine: who === uid, n, price }))
   });
 }
 

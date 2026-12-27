@@ -47,6 +47,24 @@ const BOT = {
   minVault: 1000000 // below this much in the vault a tick only sells, and the console says to restock
 };
 
+/*
+ * The names the market maker signs its lots and offers with. One nickname on every lot of the game would look odd, so a
+ * lot carries one of these instead of the admin's own nickname — the owner's decision of 27.12.2026. The name is only a
+ * label on the lot: the goods, the money and the laboratory are the admin account's, and the console counts the lots of
+ * the bot by UID, never by name. A name that a real player already has is never used (see `taken` in botPlan).
+ */
+const TRADERS = ["Ростик", "Марта", "Зеник", "Кіра", "Данко", "Леся", "Орест", "Яся", "Богдан", "Нана", "Тарас", "Ліда"];
+
+// Always the same name for the same thing, so a trader does not change identity between ticks, and two lots of one tick
+// are rarely from the same one.
+function traderFor(key, taken = new Set(), index = 0) {
+  const free = TRADERS.filter((name) => !taken.has(name.toLowerCase()));
+  const names = free.length ? free : TRADERS;
+  let hash = index * 7;
+  for (let i = 0; i < String(key).length; i += 1) hash = (hash * 31 + String(key).charCodeAt(i)) % 100000;
+  return names[hash % names.length];
+}
+
 // What the admin's own laboratory keeps in store, so there is always something to put on the auction. Minted by
 // `restock`, never taken from a player.
 const STOCK = {
@@ -202,9 +220,11 @@ const priceOf = (item) => (item.type === "part" ? partWorth(item.part, item.q) :
  * "coins"). It only adds; it never removes or changes what anybody else put on a board.
  *
  *  - `board`: the auction (lib/lab-market.js), `coins`: the market of coins (lib/lab-coins.js), `lab`: the admin's own
- *    laboratory with its storage, `cards`: the cards in the storage as they are stored.
+ *    laboratory with its storage, `cards`: the cards in the storage as they are stored, `taken`: the nicknames real
+ *    players have (lower-cased), so that no trader of the bot borrows one.
+ * Every step carries `as`: the name the lot or the offer is signed with.
  */
-function botPlan({ board, coins, lab, cards = [], uid, bot, nowMs }) {
+function botPlan({ board, coins, lab, cards = [], uid, bot, nowMs, taken = new Set() }) {
   const plan = [];
   if (!bot.on) return plan;
   const vault = Number(lab && lab.vault ? lab.vault.uah : 0) || 0;
@@ -231,15 +251,17 @@ function botPlan({ board, coins, lab, cards = [], uid, bot, nowMs }) {
   let next = 0;
   const take = () => (next < stock.length ? stock[next++] : null);
 
+  const keyOfItem = (item) => (item.type === "card" ? item.card.id : item.part + item.q);
+  const sign = (item) => traderFor(keyOfItem(item), taken, plan.length);
   for (let need = Math.max(0, bot.lots - lots.filter(mine).length); need > 0 && lots.length + plan.length < 40; need -= 1) {
     const item = take();
     if (!item) break;
-    plan.push({ type: "market", payload: { do: "sell", mode: "lot", price: Math.round(priceOf(item) * bot.mark), ...thingOf(item) } });
+    plan.push({ as: sign(item), type: "market", payload: { do: "sell", mode: "lot", price: Math.round(priceOf(item) * bot.mark), ...thingOf(item) } });
   }
   for (let need = Math.max(0, bot.bids - bids.filter(mine).length); need > 0; need -= 1) {
     const item = take();
     if (!item) break;
-    plan.push({ type: "market", payload: { do: "sell", mode: "bid", hours: bot.hours, price: Math.max(1, Math.round(priceOf(item) * bot.floor)), ...thingOf(item) } });
+    plan.push({ as: sign(item), type: "market", payload: { do: "sell", mode: "bid", hours: bot.hours, price: Math.max(1, Math.round(priceOf(item) * bot.floor)), ...thingOf(item) } });
   }
 
   // 2. Orders, so a player always has somebody to sell a part or a card to. One per kind of part that nobody orders.
@@ -249,26 +271,43 @@ function botPlan({ board, coins, lab, cards = [], uid, bot, nowMs }) {
     if (wanted.has(keyOf(want))) continue;
     const price = Math.round((want.type === "part" ? partWorth(want.part, want.min * 4) : cardWorth({ chip: want.chip, parts: rules.MACHINES.map(() => want.min * 4) })) * bot.floor);
     if (!afford(price)) break;
-    plan.push({ type: "market", payload: { do: "order", want, price: Math.max(1, price) } });
+    plan.push({ as: traderFor(keyOf(want), taken, plan.length), type: "market", payload: { do: "order", want, price: Math.max(1, price) } });
   }
 
   // 3. The coins of the other players: buy some of a fresh batch, so issuing a coin is worth something even when nobody
   //    else is online, and put what the bot holds back on the market, so a coin can always be bought.
   Object.entries(coins.coins || {}).forEach(([id, coin]) => {
     if (coin.uid === uid || !(coin.left > 0)) return;
-    const price = Number(coin.price) || (coin.left > 0 ? coin.reserve / coin.left : 0);
-    if (!(price > 0)) return;
-    const theirs = (coins.offers || []).filter((offer) => offer.coin === id && offer.uid !== uid);
+    const reserve = coin.reserve / coin.left; // what the reserve itself gives for one coin
     const ours = (coins.offers || []).filter((offer) => offer.coin === id && offer.uid === uid);
-    const hand = ((coins.hold || {})[uid] || {})[id] || { n: 0, cost: 0 };
-    const buy = Math.min(bot.coinBuy, theirs.reduce((sum, offer) => sum + offer.n, 0));
-    if (buy > 0 && hand.n < bot.coinBuy) {
-      const most = engine.roundCash(buy * price * bot.mark);
-      if (afford(most)) plan.push({ type: "coins", payload: { do: "buy", id, n: buy, most } });
+    const hand = { n: 0, cost: 0, ...(((coins.hold || {})[uid] || {})[id] || {}) };
+
+    // Buying: exactly the cheapest offers of the others, at the price they really ask. `most` is that sum, so the game
+    // never refuses the step with "the price has changed".
+    // What the bot already supplies this coin with: in its hands and already on the market. Without counting the offers
+    // it would buy the same amount again every half hour and swallow the whole batch.
+    const onSale = ours.reduce((sum, offer) => sum + offer.n, 0);
+    let bought = 0;
+    const want = Math.max(0, bot.coinBuy - hand.n - onSale);
+    if (want > 0) {
+      let sum = 0;
+      for (const offer of (coins.offers || []).filter((one) => one.coin === id && one.uid !== uid).sort((a, b) => a.price - b.price)) {
+        if (bought >= want) break;
+        const take = Math.min(want - bought, offer.n);
+        bought += take;
+        sum = engine.roundCash(sum + take * offer.price);
+      }
+      if (bought > 0 && afford(sum)) plan.push({ as: traderFor(id, taken, plan.length), type: "coins", payload: { do: "buy", id, n: bought, most: sum } });
+      else bought = 0;
     }
-    if (hand.n > 0 && ours.length < bot.coinOffers) {
-      const n = Math.max(1, Math.floor(hand.n / Math.max(1, bot.coinOffers - ours.length)));
-      plan.push({ type: "coins", payload: { do: "offer", id, n, price: Number((price * bot.mark).toFixed(2)) } });
+
+    // Selling it on, so the coin can be bought at any hour. The price is what the bot paid, or the reserve price when it
+    // paid nothing, plus the mark-up.
+    const have = hand.n + bought;
+    if (have > 0 && ours.length < bot.coinOffers) {
+      const paid = hand.n > 0 ? hand.cost / hand.n : reserve;
+      const price = Math.max(0.01, Number((Math.max(paid, reserve) * bot.mark).toFixed(2)));
+      plan.push({ as: traderFor(id, taken, plan.length), type: "coins", payload: { do: "offer", id, n: have, price } });
     }
   });
 
@@ -304,7 +343,7 @@ function stockPlan(lab, cards = []) {
 }
 
 module.exports = {
-  CONFIG_COLLECTION, CONFIG_DOC, BANS, CONFIG_CACHE_MS, MAX_ADMINS, MAX_REASON, BOT, STOCK, ORDERS, GIFTS,
+  CONFIG_COLLECTION, CONFIG_DOC, BANS, CONFIG_CACHE_MS, MAX_ADMINS, MAX_REASON, BOT, STOCK, ORDERS, GIFTS, TRADERS, traderFor,
   normalizeConfig, normalizeBot, isAdmin, isBanned, withAdmin, withBan, checkRequest, publicPlayer,
   partWorth, cardWorth, priceOf, botPlan, stockPlan
 };

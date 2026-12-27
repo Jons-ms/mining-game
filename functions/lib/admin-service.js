@@ -282,8 +282,9 @@ function createService(db, FieldValue, { labs, removeAccount, labAction }) {
     const conf = await config();
     if (!conf.bot.on) return { on: false, ran: [], failed: [] };
     if (!admin.isAdmin(conf, as)) fail("permission-denied", "Ботом торгує лише адміністратор.");
-    const [stored, cards, board, coins] = await Promise.all([
-      labs().labRef(as).get(), labs().cardsRef(as).get(), labs().boardRef().get(), labs().coinsRef().get()
+    const [stored, cards, board, coins, everybody] = await Promise.all([
+      labs().labRef(as).get(), labs().cardsRef(as).get(), labs().boardRef().get(), labs().coinsRef().get(),
+      db.collection("players").get()
     ]);
     if (!stored.exists) return { on: true, ran: [], failed: ["В адміністратора ще немає лабораторії."] };
     const plan = admin.botPlan({
@@ -293,13 +294,15 @@ function createService(db, FieldValue, { labs, removeAccount, labAction }) {
       cards: cards.docs.map((doc) => ({ ...doc.data(), id: doc.id })),
       uid: as,
       bot: conf.bot,
-      nowMs: Date.now()
+      nowMs: Date.now(),
+      // No trader of the bot borrows the nickname of a real player.
+      taken: new Set(everybody.docs.map((doc) => String(doc.data().playerName || "").toLowerCase()))
     });
     const ran = [], failed = [];
     for (const step of plan) {
       try {
-        await labAction(as, { ...step, opId: "bot-" + newId() });
-        ran.push(step.payload);
+        await labAction(as, { type: step.type, payload: step.payload, opId: "bot-" + newId() }, step.as);
+        ran.push({ ...step.payload, as: step.as });
       } catch (error) {
         failed.push(`${step.payload.do}: ${(error && error.message) || errorCode(error) || "?"}`);
       }
