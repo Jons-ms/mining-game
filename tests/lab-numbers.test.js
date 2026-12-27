@@ -36,6 +36,7 @@ test('the browser counts a card, a job and a top-up like the server', () => {
   }
   for (const level of [1, 2, 3, 4, 5]) for (const time of [10, 37, 100]) assert.equal(numbers.improveMs(level, time), rules.improveMs(level, time));
   for (const part of rules.MACHINES) assert.deepEqual(numbers.meltReturn(part), rules.meltReturn(part));
+  for (const chip of ['bitc', 'own:c1']) assert.deepEqual(numbers.meltReturn('card', chip), rules.meltReturn('card', chip));
   for (const [amount, used] of [[0.01, 0], [20000, 90000], [10000, 110000], [333.33, 99999.99], [500000, 0]]) assert.deepEqual(numbers.topUpPrice(amount, used), lab.topUpPrice(amount, used));
 });
 

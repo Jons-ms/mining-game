@@ -395,6 +395,22 @@ test("multi-machine: repairs only a worn card from the storage and starts its ti
   assert.equal(done.lab.multi.job, null);
 });
 
+test("multi-machine: a card from the storage is melted whole, worn or not, for the time of a repair", () => {
+  const melt = (item, over = {}) => act({ lab: labWith([], { multi: { level: 2 }, ...over }), state: player() }, "melt", { cardId: item.id }, { card: item });
+  for (const [item, raw] of [[cardOf({ chip: "bitc", worn: true }), { cu: 180, al: 138, pl: 129, si: 87 }], [cardOf({ chip: "own:c1", chipQ: 320 }), { cu: 192, al: 138, pl: 135, si: 177 }]]) {
+    const done = melt(item);
+    assert.deepEqual([done.dropped, done.saved, done.lab.multi.job], [[item.id], [], { kind: "melt", part: "card", chip: item.chip, startedAt: clock(14), endsAt: clock(14) + 20 * 60000 }]);
+    assert.deepEqual(L.publicLab(done.lab).multi.job.chip, item.chip);
+    refuses(() => act({ lab: done.lab, state: player() }, "melt", { cardId: "z" }, { card: cardOf() }), /зайнятий/);
+    const after = act({ lab: done.lab, state: player() }, "take", { machine: "multi" }, { nowMs: clock(14) + 20 * 60000 });
+    assert.deepEqual([after.result, after.lab.raw], [{ kind: "melt", machine: "multi", part: "card", chip: item.chip, raw }, raw]);
+  }
+  refuses(() => act({ lab: labWith([], { multi: { level: 1 } }), state: player() }, "melt", { cardId: "gone" }), /немає на складі/);
+  refuses(() => act({ lab: labWith([], { multi: { level: 1 } }), state: player() }, "melt", { part: "card", q: 0 }), /не можна переплавити/);
+  assert.equal(L.neededCardId(null, { type: "melt", payload: { cardId: "a" } }), "a");
+  assert.equal(L.neededCardId(null, { type: "melt", payload: { part: "mem", q: 0 } }), null);
+});
+
 test("multi-machine: melting any part returns 30 % of its material; a bought chip cannot be melted", () => {
   let world = { lab: labWith([], { multi: { level: 5 }, parts: { board: { 204: 2 } } }), state: player() };
   world = act(world, "melt", { part: "board", q: 204 });
@@ -579,11 +595,11 @@ test("the way of an own coin: make a chip, improve it, bind it to the coin, asse
   assert.deepEqual(L.publicLab(lab).field[made.saved[0].id].chipQ, 380);
 });
 
-test("a chip is bound for ever, to one of up to five coins, and only when the coin has a name", () => {
-  const world = { lab: labWith([], { multi: { level: 1 }, parts: { chip: { 200: 9 } } }), state: player(), design: drafts(6) };
+test("a chip is bound for ever, to any of as many coins as the player likes, and only when the coin has a name", () => {
+  const world = { lab: labWith([], { multi: { level: 1 }, parts: { chip: { 200: 9 } } }), state: player(), design: drafts(8) };
   let now = world;
-  for (let i = 1; i <= 5; i += 1) { const done = act(now, "bind", { q: 200, coin: "c" + i }); now = { ...done, design: done.design }; }
-  refuses(() => act(now, "bind", { q: 200, coin: "c6" }), /до 5 монет/);
+  for (let i = 1; i <= 8; i += 1) { const done = act(now, "bind", { q: 200, coin: "c" + i }); now = { ...done, design: done.design }; }
+  assert.equal(now.design.coins.filter((one) => one.issued).length, 8);
   assert.deepEqual(act(now, "bind", { q: 200, coin: "c1" }).lab.bound.c1, { 200: 2 }, "one more chip for a coin that is there");
   refuses(() => act({ ...world, design: { coins: [{ id: "c1", name: " ", tick: "X" }] } }, "bind", { q: 200, coin: "c1" }), /назву/);
   refuses(() => act({ ...world, lab: labWith([], { parts: { chip: { 200: 1 } } }) }, "bind", { q: 200, coin: "c1" }), /Мультистанок/);

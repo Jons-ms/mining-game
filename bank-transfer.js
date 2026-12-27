@@ -285,7 +285,7 @@
   }
 
   function applyContacts(data) {
-    contacts = Array.isArray(data.items) ? data.items : [];
+    contacts = (Array.isArray(data.items) ? data.items : []).filter((contact) => LABELS[contact.currency]); // the coins of the players are only in the vault
     renderContacts();
     renderSettings();
   }

@@ -637,5 +637,10 @@ const loadSkins = (src) => (skinArt ? Promise.resolve(true) : new Promise((done)
   picture.src = src;
 }));
 
-root.CrypLabPaint = { loadSkins, mix, Painter, Sheet, PAL, INKS, LISTS, FAMILY, WORD, PARTS, FORMS, SCENES, SKIES, METALS, LOOK, spot, hex, hsl, money };
+// A bank card as the vault and the design floor show it. `face`: its painted picture (Painter.skin), or "" while design-skins.png is on its way.
+const skinHtml = ({ scene, gleam }, face) => `<i class="skin" style="${face ? `background:url(${face}) 0 0/100% 100%` : `background-position:0 ${SCENES[scene][2] / (Object.keys(SCENES).length - 1) * 100}%`}">${gleam === 'none' ? '' : `<i class="gleam ${gleam}"></i>`}</i>`;
+// The colour of its picture, for the letters that follow it.
+const lineCss = (painter, one) => `rgb(${mix(painter.lineOf(one), [255, 255, 255], .5).map(Math.round)})`;
+
+root.CrypLabPaint = { loadSkins, skinHtml, lineCss, mix, Painter, Sheet, PAL, INKS, LISTS, FAMILY, WORD, PARTS, FORMS, SCENES, SKIES, METALS, LOOK, spot, hex, hsl, money };
 })(typeof self !== "undefined" ? self : this);

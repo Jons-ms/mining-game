@@ -157,8 +157,12 @@ test("closing a batch: not before 30 days; the reserve buys out what the others 
   const seen = await act("ann", "close", { id: "c1" });
   assert.deepEqual([uah("bob"), news("bob").map(({ kind, n, sum }) => [kind, n, sum])], [50000, [["closed", 20, 10000]]]);
   assert.deepEqual([mine(seen).left, mine(seen).rest, mine(seen).last, seen.coins.offers, stored("ann").feeds, seen.fund], [0, 30000, 500, [], {}, 60000]);
+  const back = await act("ann", "takeRest", { id: "c1", to: "vault" }, "rest-once");
+  assert.deepEqual([mine(back).rest, uah("ann"), back.fund], [0, 35500, 60000], "30 000 without 15 %");
+  assert.equal((await act("ann", "takeRest", { id: "c1", to: "vault" }, "rest-once")).vault.uah, 35500, "the same request twice takes once");
+  await rejects(act("ann", "takeRest", { id: "c1", to: "fund" }), "failed-precondition", /немає/);
   const next = await act("ann", "issue", { id: "c1", n: 20, price: 2000, share: 0 });
-  assert.deepEqual([mine(next).batch, mine(next).reserve, next.mined], [2, 30000, {}], "the money of the unsold coins goes on to the next batch");
+  assert.deepEqual([mine(next).batch, mine(next).reserve, next.mined], [2, 0, {}], "the rest was taken");
 });
 
 test("the last coin was given back while the creator was away: what has come for it returns to the Fund", async () => {
@@ -254,10 +258,11 @@ test("how often Firestore is asked", async () => {
   await note("bind", () => call("ann", "bind", { q: 400, coin: "c1" }));
   await note("issue", () => act("ann", "issue", { id: "c1", n: 100, price: 900, share: 50 }));
   await note("buy", () => act("bob", "buy", { id: "m1", n: 10, most: 9000 }));
+  await note("buy again", () => act("bob", "buy", { id: "m1", n: 1, most: 900 }));
   await note("give back", () => act("bob", "giveBack", { id: "m1", n: 1 }));
   const { rev } = (await note("look", () => call("bob", "coinsLook"))).lab.coins;
   assert.deepEqual((await note("nothing new", () => call("bob", "coinsLook", { rev }))).result, { same: true });
-  assert.deepEqual(table, { bind: [4, 4], issue: [3, 3], buy: [4, 4], "give back": [4, 4], look: [2, 0], "nothing new": [1, 0] });
+  assert.deepEqual(table, { bind: [4, 4], issue: [3, 3], buy: [5, 5], "buy again": [4, 4], "give back": [4, 4], look: [2, 0], "nothing new": [1, 0] }); // the first purchase gives the card: one number more
   // A coin on the market costs its creator one read and one write an hour of the game: the heartbeat after the hour, next to a player without a coin.
   for (const uid of ["ann", "kit"]) { clock = NOW; await call(uid, "state"); await play(uid, 59 * M); clock += 61000; await note(uid, () => fns.heartbeat({ auth: { uid }, data: {} })); }
   assert.deepEqual([table.ann[0] - table.kit[0], table.ann[1] - table.kit[1]], [1, 1]);

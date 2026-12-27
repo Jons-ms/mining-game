@@ -61,8 +61,23 @@ test("many coins, several designs of one coin; an issued one stays for ever", ()
   assert.equal(D.saveDesign(design, sent(design, { coins: [{ ...first, issued: true }, issued] })).coins[0].issued, undefined, "the browser cannot issue a coin");
   refuses(() => D.saveDesign(design, sent(design, { coins: [first] })), /Випущену/);
   refuses(() => D.saveDesign(design, sent(design, { coins: [issued, first, first] })), /не збережено/);
-  refuses(() => D.saveDesign(design, sent(design, { coins: Array.from({ length: 21 }, (_, i) => ({ ...first, id: "c" + (i + 10) })) })), /не збережено/);
+  const many = (n, name = "c") => Array.from({ length: n }, (_, i) => ({ ...first, id: name + (i + 10) }));
+  refuses(() => D.saveDesign(fresh(), sent(fresh(), { coins: many(21) })), /не збережено/);
+  // Only the drafts are counted: 60 issued coins and 20 drafts.
+  const crowd = fresh({ coins: Array.from({ length: 60 }, (_, i) => ({ ...first, id: "c" + (i + 100), issued: true })) });
+  assert.equal(D.saveDesign(crowd, sent(crowd, { coins: crowd.coins.concat(many(20)) })).coins.length, 80);
+  refuses(() => D.saveDesign(crowd, sent(crowd, { coins: crowd.coins.concat(many(21)) })), /не збережено/);
   refuses(() => D.saveDesign(fresh(), sent(fresh(), { coins: [] })), /не збережено/);
+});
+
+test("the colours and drawings on issued coins do not take the places of new ones", () => {
+  const rows = ["rr", ".k"], ramp = Array(5).fill("#112233"), list = (n, name, value, from = 0) => Object.fromEntries(Array.from({ length: n }, (_, i) => [name + (i + from), value]));
+  const coins = Array.from({ length: 30 }, (_, i) => ({ ...D.COIN, id: "c" + i, issued: true, icon: "my" + i, metal: "metal" + i, edge: "metal" + i }));
+  const design = fresh({ coins, drawings: list(30, "my", rows), metals: list(30, "metal", ramp) }), save = (more) => D.saveDesign(design, sent(design, more));
+  const next = save({ drawings: list(D.MAX.drawings + 30, "my", rows), metals: list(D.MAX.metals + 30, "metal", ramp) });
+  assert.deepEqual([Object.keys(next.drawings).length, Object.keys(next.metals).length], [70, 60]);
+  refuses(() => save({ drawings: list(D.MAX.drawings + 31, "my", rows) }), /не збережено/);
+  refuses(() => save({ metals: list(D.MAX.metals + 31, "metal", ramp) }), /не збережено/);
 });
 
 test("own colours, drawings, templates and the order are checked too", () => {

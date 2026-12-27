@@ -20,12 +20,17 @@
  *    share the daily limit of the transfers to other players. The farm's debt does not touch it (docs/lab/RULES.md, section 9);
  *  - vault -> anywhere: no limits, no fee (25 % while the laboratory has a debt); to the own bank at once.
  * Everything else waits 10 s, when the sender may cancel.
+ *
+ * The coins of the players (currency "coin:m3") go only from vault to vault, whole ones, and only by whoever has bought them: the creator
+ * sells them on the market. Who has how many is in labCoins/main (lib/lab-coins.js), so they have a way of their own here: createCoins
+ * and finishCoins. Neither side's laboratory is written.
  */
 const engine = require("./engine.js");
 const bank = require("./bank.js");
 const rules = require("./transfers.js");
 const labService = require("./lab-service.js");
 const labEngine = require("./lab-engine.js");
+const coins = require("./lab-coins.js");
 
 const fail = (code, message) => { throw new engine.GameError(code, message); };
 const HISTORY_SIZE = 30;
@@ -70,6 +75,7 @@ function createService(db, FieldValue) {
   }
   function checkCard(card, uid, side, currency) {
     if (card.uid === uid && card.side === side) fail("failed-precondition", side === LAB ? "Це та сама картка, з якої ти переказуєш." : "Не можна переказувати на власну картку.");
+    if (card.currency !== currency && [card.currency, currency].some(coins.idOf)) fail("failed-precondition", "Це картка іншої валюти.");
     if (card.currency !== currency) fail("failed-precondition", side === LAB ? `Це картка ${rules.ruleOf(card.currency).label}, а ти переказуєш ${rules.ruleOf(currency).label}.` : "Ця картка в іншій валюті.");
   }
 
@@ -148,7 +154,7 @@ function createService(db, FieldValue) {
     await countLookup(uid);
     const get = (ref) => ref.get();
     const card = await cardOf(get, input.cardNumber);
-    rules.ruleOf(input.currency);
+    if (!coins.idOf(input.currency)) rules.ruleOf(input.currency);
     checkCard(card, uid, LAB, input.currency);
     return { nickname: await nicknameOf(get, card.uid), ...(card.side === LAB ? { lab: true } : {}), ...(card.uid === uid ? { own: true } : {}) };
   }
@@ -156,13 +162,58 @@ function createService(db, FieldValue) {
   // What the browser may see of a laboratory; null when there is none.
   const labView = (value) => (value ? labEngine.publicLab(value) : null);
 
+  const opIdOf = (input) => { const opId = String(input.opId || ""); return /^[A-Za-z0-9_-]{8,64}$/.test(opId) ? opId : fail("invalid-argument", "Відсутній ідентифікатор операції."); };
+
+  // Coins of another player go to a card of the same coin. For 10 s they are on the board as `sent`, on neither card.
+  async function createCoins(uid, input) {
+    await labs.checkAccess(uid);
+    const id = uid + "_" + opIdOf(input), which = coins.idOf(input.currency), comment = rules.cleanComment(input.comment);
+    await countLookup(uid);
+    return db.runTransaction(async (transaction) => {
+      const get = (ref) => transaction.get(ref), nowMs = Date.now();
+      const [existing, card, sender, limits, drawn] = await Promise.all([get(transferRef(id)), cardOf(get, input.cardNumber), get(player(uid)), get(limitsRef(uid)), get(labs.coinsRef())]);
+      if (!sender.exists || sender.data().serverManaged !== true) fail("failed-precondition", "Перезавантаж гру.");
+      const lab = await labs.peek(get, uid, engine.normalizeState(sender.data(), nowMs), nowMs), board = labs.coinsOf(drawn);
+      if (!lab) fail("failed-precondition", "Лабораторію ще не куплено.");
+      const answer = ({ status, executeAt, amount, receive }) => ({ id, status, executeAt, amount, receive, feeFromCard: false, lab: { ...labView(lab), coins: coins.publicBoard(board, uid, nowMs) } });
+      if (existing.exists) return answer(existing.data());
+      checkCard(card, uid, LAB, input.currency);
+      const nickname = await nicknameOf(get, card.uid);
+      if (limits.exists && limits.data().pending) fail("failed-precondition", "Попередній переказ ще виконується.");
+      const amount = input.all === true ? coins.handOf(board, uid, which).n : input.amount;
+      const { fee, receive } = coins.sendPrice(amount, lab.electricity.debt > 0);
+      if (Number(input.fee) !== fee) fail("aborted", "Комісія змінилася. Перевір переказ ще раз.");
+      coins.send(board, { id, from: uid, to: card.uid, coin: which, n: amount, fee });
+      Object.assign(board.names, { [uid]: nameOf(sender.data()), [card.uid]: nickname });
+      const item = { from: uid, to: card.uid, currency: input.currency, amount, fee, receive, charged: amount, ...(comment ? { comment } : {}), day: rules.dayKey(nowMs), status: "pending", createdAt: nowMs, executeAt: nowMs + rules.HOLD_MS, fromBank: LAB, toBank: LAB };
+      labs.storeCoins(transaction, board);
+      transaction.set(transferRef(id), item);
+      transaction.set(limitsRef(uid), { pending: id }, { merge: true });
+      return answer(item);
+    });
+  }
+  // The second half, inside the transaction of finish(). What the board says is what happens: without the coins there (the batch was closed,
+  // an account was deleted) nothing is given and nothing comes back.
+  async function finishCoins(transaction, id, item, wanted) {
+    const nowMs = Date.now();
+    const [sender, stored, limits, drawn] = await Promise.all([transaction.get(player(item.from)), transaction.get(labs.labRef(item.from)), transaction.get(limitsRef(item.from)), transaction.get(labs.coinsRef())]);
+    const board = labs.coinsOf(drawn), lab = stored.exists ? labView(labEngine.normalizeLab(stored.data())) : null;
+    const answer = (status) => ({ id, status, state: sender.exists ? engine.normalizeState(sender.data(), nowMs) : null, ...(lab ? { lab: { ...lab, coins: coins.publicBoard(board, item.from, nowMs) } } : {}) });
+    if (item.status !== "pending") return answer(item.status);
+    if (wanted === "cancelled" && nowMs > item.executeAt + rules.GRACE_MS) fail("failed-precondition", "Час для скасування минув.");
+    const status = coins.land(board, id, wanted, nowMs);
+    labs.storeCoins(transaction, board);
+    if (limits.exists && limits.data().pending === id) transaction.set(limitsRef(item.from), { pending: null }, { merge: true });
+    transaction.set(transferRef(id), { status, doneAt: nowMs }, { merge: true });
+    return answer(status);
+  }
+
   // `side`: the bank the money leaves ("lab": the vault).
   async function create(uid, original, side = BANK) {
+    if (side === LAB && coins.idOf(original.currency)) return createCoins(uid, original);
     if (side === LAB) await labs.checkAccess(uid);
-    const opId = String(original.opId || "");
-    if (!/^[A-Za-z0-9_-]{8,64}$/.test(opId)) fail("invalid-argument", "Відсутній ідентифікатор операції.");
+    const id = uid + "_" + opIdOf(original);
     const comment = rules.cleanComment(original.comment);
-    const id = uid + "_" + opId;
     await countLookup(uid);
     const loaded = await labs.ready();
     return db.runTransaction(async (transaction) => {
@@ -229,6 +280,7 @@ function createService(db, FieldValue) {
       const snapshot = await transaction.get(transferRef(id));
       if (!snapshot.exists || (byUid && snapshot.data().from !== byUid)) fail("not-found", "Переказ не знайдено.");
       const item = snapshot.data();
+      if (coins.idOf(item.currency)) return finishCoins(transaction, id, item, wanted);
       const fromLab = item.fromBank === LAB, toLab = item.toBank === LAB;
       const [sender, recipient, recipientAccount, limits, requestDoc, senderLab] = await Promise.all([
         transaction.get(player(item.from)), transaction.get(player(item.to)),
@@ -401,13 +453,14 @@ function createService(db, FieldValue) {
     const cardNumber = String(input.cardNumber || "").replace(/\s+/g, "");
     if (!bank.isValidCardNumber(cardNumber)) fail("invalid-argument", "Перевір номер картки (16 цифр).");
     const forCurrency = String(input.currency || "");
-    if (!rules.RULES[forCurrency]) fail("invalid-argument", "Невідома валюта картки.");
+    if (!rules.RULES[forCurrency] && !coins.idOf(forCurrency)) fail("invalid-argument", "Невідома валюта картки.");
     const alias = String(input.alias || "").replace(/\s+/g, " ").trim();
     if (alias.length > ALIAS_MAX) fail("invalid-argument", "Нікнейм у контактах — до " + ALIAS_MAX + " символів.");
     const card = await db.collection("cardNumbers").doc(cardNumber).get();
     if (!card.exists) fail("not-found", "Картку з таким номером не знайдено.");
     const { uid: to, currency } = card.data();
     if (isOwnBankCard(card.data(), uid)) fail("failed-precondition", "Не можна додати власну картку.");
+    if (currency !== forCurrency && [currency, forCurrency].some(coins.idOf)) fail("failed-precondition", "Це картка іншої валюти.");
     if (currency !== forCurrency) fail("failed-precondition", "Це картка " + (rules.RULES[currency] ? rules.RULES[currency].label : "іншої валюти") + ". У контакти картки " + rules.RULES[forCurrency].label + " можна додати лише картку " + rules.RULES[forCurrency].label + ".");
     const recipient = await player(to).get();
     if (!recipient.exists) fail("not-found", "Картку з таким номером не знайдено.");

@@ -78,7 +78,11 @@
   };
   const clean = (value) => round(value, 9);
   const improveMs = (level, time) => FULL_MINUTES[level - 1] * time * (MINUTE_MS / 100);
-  const meltReturn = (part) => Object.fromEntries(RAW.map((item) => [item, Math.round(RECIPES[part][item] * MELT_RETURN)]));
+  // A part, or "card": its five parts and the chip of an own coin (a chip from the Shop has no recipe).
+  const meltReturn = (part, chip = null) => {
+    const melted = part === "card" ? MACHINES.concat(isOwnChip(chip) ? "chip" : []) : [part];
+    return Object.fromEntries(RAW.map((item) => [item, melted.reduce((sum, one) => sum + Math.round(RECIPES[one][item] * MELT_RETURN), 0)]));
+  };
   const speedPerMs = (chip, speed) => speed / (isOwnChip(chip) || CHIPS[chip].per === "h" ? HOUR_MS : 1000);
 
   // Every characteristic of a card, or null while a part it needs is not chosen yet (the assembly table counts as you pick).

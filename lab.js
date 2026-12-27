@@ -99,8 +99,15 @@
   const WALLET_IDS = Object.keys(WALLETS);
   // Every issued coin of the player has a card too, after the others: create() keeps them in WALLETS as "own:c2" ...
   const isOwn = (currency) => currency.startsWith("own:");
-  const walletIds = () => WALLET_IDS.concat(Object.keys(WALLETS).filter(isOwn));
+  // So has every coin of another player this one has bought: "coin:m3", its number in lab.coinCards.
+  const isBought = (currency) => currency.startsWith("coin:");
+  const isMinted = (currency) => isOwn(currency) || isBought(currency);
+  const walletIds = () => WALLET_IDS.concat(Object.keys(WALLETS).filter(isOwn), Object.keys(WALLETS).filter(isBought));
+  const numbersOf = (lab) => ({ ...lab.numbers, ...Object.fromEntries(Object.entries(lab.coinCards || {}).map(([id, number]) => ["coin:" + id, number])) });
+  // Both kinds of coins on the picture of a card or beside a name.
+  const coinFace = (currency) => (isBought(currency) ? traded && traded.coinFace(currency.slice(5)) : painted && painted.coinFace(currency.slice(4))) || "";
   const CARD_STEP = 332; // a card and the gap to the next one
+  const DOTS_MOST = 12; // under more cards than this there is a number instead of the dots
   const HOLD_S = 10; // the sender may cancel during this time (transfers.js, HOLD_MS)
   const RAW_OF = { cu: "міді", al: "алюмінію", pl: "пластику", si: "кремнію" };
   const RAW_COLORS = { cu: "#E08A4A", al: "#B9C6E8", pl: PINK, si: "#6FD6E8" };
@@ -179,6 +186,7 @@
     // The wallets, and under "own:c2" the own coins that wait for their next batch: what the server has counted already and what has come since.
     const vault = { ...lab.vault };
     Object.entries(lab.mined || {}).forEach(([id, n]) => { vault["own:" + id] = n; });
+    if (hasCoins(lab)) lab.coins.coins.forEach((coin) => { if (!coin.mine && (lab.coinCards || {})[coin.id]) vault["coin:" + coin.id] = coin.hold.n; });
     working.forEach(({ card }) => { vault[card.chip] = (vault[card.chip] || 0) + N.speedPerMs(card.chip, card.speed) * ms; });
     return {
       vault, debt, due, unpaid: sum(due), owed: N.round(debt + sum(due), 2), autoPay, prepaid, working,
@@ -214,6 +222,7 @@
 
   // What the player has painted (lab-studio.js); create() sets it while the studios are open.
   let painted = null;
+  let traded = null; // the market of coins (lab-exchange.js), for the cards of the coins the player has bought
 
   // building.png and its frames, then one layer for each thing the player has (docs/lab/DESIGN.md, section 3).
   function art({ lab, cards, now }) {
@@ -401,7 +410,7 @@
 
   function jobName(job, type) {
     if (job.kind === "repair") return "Ремонт карти";
-    if (job.kind === "melt") return "Переплавка " + PARTS[job.part][4];
+    if (job.kind === "melt") return "Переплавка " + (job.part === "card" ? "карти" : PARTS[job.part][4]);
     return (job.kind === "make" ? "Виготовлення " : "Покращення ") + PARTS[type][4];
   }
   // The machine that works or waits with something ready; null when it is free.
@@ -461,8 +470,9 @@
   const throttle = (mem, cool) => warn(`Тротлінг: пам’ять ${percent(mem)} працює як ${percent(cool)}, бо охолодження слабше.`, "slim");
   // Parts lying on the table: only those that are still in the storage.
   const onTable = (lab, table) => Object.fromEntries(Object.entries(table).filter(([type, value]) => (type !== "chip" ? lab.parts[type][value] : isOwnChip(chipOf(value).id) ? ((lab.bound || {})[chipOf(value).id.slice(4)] || {})[chipOf(value).q] : lab.chips[value]) > 0));
-  // Raw materials a melted part gives back: [[item, grams]].
-  const backTo = (part) => Object.entries(N.meltReturn(part)).filter(([, count]) => count);
+  // Raw materials a melted part ("card": a whole card with this chip) gives back: [[item, grams]].
+  const backTo = (part, chip) => Object.entries(N.meltReturn(part, chip)).filter(([, count]) => count);
+  const backWords = (part, chip) => backTo(part, chip).map(([item, count]) => `${count} г ${RAW_OF[item]}`).join(" · ");
   const inRepair = ({ multi }) => (multi && multi.job && multi.job.cardId) || null;
 
   // The picture of a card: the usual one, or the one the player has painted.
@@ -632,28 +642,35 @@
   const groups = (digits) => digits.replace(/(\d{4})(?=\d)/g, "$1 ");
   const digitsOf = (value) => value.replace(/\D/g, "").slice(0, CARD_LENGTH);
   const bankOf = (number) => (number.startsWith("300") ? "lab" : number.startsWith("900") ? "bank" : null);
+  // The coins of the players go on after them: 3005, 3006 ... `coins`: the market.
+  function currencyOf(number, coins) {
+    const coin = coins && coins.coins.find((one) => one.code && number.startsWith(one.code)), usual = bankOf(number) && WALLET_IDS[Number(number[3]) - 1];
+    return coin ? { currency: "coin:" + coin.id, name: plain(coin.tick), where: "lab" } : usual ? { currency: usual, name: WALLETS[usual][0], where: bankOf(number) } : null;
+  }
   // What can be said about a typed number before the server is asked: { text, bad } or null when it is time to ask.
-  function hintOf(number, currency, numbers) {
+  function hintOf(number, currency, numbers, coins = null) {
     if (number.length < 4) return { text: "Введи номер, і банк одразу покаже, чия це картка." };
-    const other = WALLET_IDS[Number(number[3]) - 1], where = bankOf(number);
-    if (!where || !other) return { bad: true, text: "Такого номера немає. Картки Сховища починаються з 300, картки звичайного Банку — з 900." };
-    if (other !== currency) return { bad: true, text: `Це картка ${WALLETS[other][0]}, а ти переказуєш ${WALLETS[currency][0]}.` };
+    const found = currencyOf(number, coins), code = isBought(currency) && numbers[currency] ? numbers[currency].slice(0, 4) : null;
+    if (!found) return { bad: true, text: `Такого номера немає. ${code ? `Картки ${WALLETS[currency][0]} починаються з ${code}.` : "Картки Сховища починаються з 300, картки звичайного Банку — з 900."}` };
+    const { where } = found;
+    if (found.currency !== currency) return { bad: true, text: `Це картка ${found.name}, а ти переказуєш ${WALLETS[currency][0]}.` };
     if (number.length < CARD_LENGTH) return { text: `Картка ${where === "lab" ? "Сховища" : "звичайного Банку"}, ${WALLETS[currency][0]}. Ще ${count(CARD_LENGTH - number.length, "цифра", "цифри", "цифр")}.` };
     return number === numbers[currency] ? { bad: true, text: "Це та сама картка, з якої ти переказуєш." } : null;
   }
 
   const BANK_NAMES = { lab: ["Сховище", "vaultBank", GOLD], bank: ["Звичайний Банк", "bank", "#7FB4FF"] };
-  const digitsIn = (currency) => (currency === "uah" ? 2 : 6);
+  const digitsIn = (currency) => (currency === "uah" ? 2 : isBought(currency) ? 0 : 6);
   // The picture of a card, as wide as `width`; the four stand one under another on a sheet of 160 x 392.
   const cardArt = (currency, width) => { const k = width / 160; return `background:url(${ART}vault-cards.png) 0 ${-WALLET_IDS.indexOf(currency) * 98 * k}px/${width}px ${392 * k}px;width:${width}px;height:${98 * k}px`; };
+  const cardThumb = (currency, width) => (isBought(currency) ? `background:url(${coinFace(currency)}) center/contain no-repeat;width:${width * 0.6}px;height:${width * 0.6}px` : cardArt(currency, width));
   const walletMoney = (currency, value = 0) => (currency === "uah" ? uah(value) : `${coins(value)} ${WALLETS[currency][0]}`);
   // Never more than there is: the sum behind "Усе".
   const mostOf = (currency, have) => Math.floor(have * Math.pow(10, digitsIn(currency)) + 1e-6) / Math.pow(10, digitsIn(currency));
 
   // One face of the vault: the card with its balance and number. Without a number (a server older than this file) it has dots.
   const bankCard = (currency, vault, numbers, on) => {
-    const own = isOwn(currency) && painted.issued().find((one) => "own:" + one.id === currency);
-    return `<button type="button" class="lab-bank-card ${own ? own.tone : ""}" data-do="currency" data-arg="${currency}" aria-pressed="${on}" aria-label="Картка ${WALLETS[currency][0]}, ${walletMoney(currency, vault[currency])}" style="${own ? `width:320px;height:196px;--line:${own.line}` : cardArt(currency, 320)};--c:${WALLETS[currency][1]}">${own ? `${own.skin}<img class="coin" alt="" src="${painted.coinFace(own.id)}">` : ""}`
+    const own = isOwn(currency) ? painted.issued().find((one) => "own:" + one.id === currency) : isBought(currency) ? traded.cards({ [currency.slice(5)]: true })[0] : null;
+    return `<button type="button" class="lab-bank-card ${own ? own.tone : ""}" data-do="currency" data-arg="${currency}" aria-pressed="${on}" aria-label="Картка ${WALLETS[currency][0]}, ${walletMoney(currency, vault[currency])}" style="${own ? `width:320px;height:196px;--line:${own.line}` : cardArt(currency, 320)};--c:${WALLETS[currency][1]}">${own ? `${own.skin}<img class="coin" alt="" src="${coinFace(currency)}">` : ""}`
     + `<span class="brand">СХОВИЩЕ</span><span class="code">${WALLETS[currency][0]}</span><span class="label">${own ? own.name : "Баланс"}</span><b>${walletMoney(currency, vault[currency])}</b><span class="number">${numbers && numbers[currency] ? groups(numbers[currency]) : "•••• •••• •••• ••••"}</span></button>`;
   };
 
@@ -682,7 +699,8 @@
       CHIP_IDS.forEach((chip) => { if (totals[chip] >= 0.001) rows.push({ day, at: 0, currency: chip, icon: "chip", tone: "get", title: "Намайнено за день", note: "карти на серверах", sum: totals[chip] }); });
       if (totals.light > 0) rows.push({ day, at: 0, currency: "uah", icon: "light", tone: "warm", title: "Світло за день", note: "чеки в Щитовій", sum: -totals.light });
     });
-    return rows.filter((item) => !currency || item.currency === currency).sort((a, b) => (a.day === b.day ? b.at - a.at : a.day < b.day ? 1 : -1));
+    // A coin whose creator has left the game has no card any more.
+    return rows.filter((item) => (currency ? item.currency === currency : WALLETS[item.currency])).sort((a, b) => (a.day === b.day ? b.at - a.at : a.day < b.day ? 1 : -1));
   }
   function dayName(day, now) {
     if (day === kyivDay.format(new Date(now))) return "Сьогодні";
@@ -700,14 +718,15 @@
     const rate = state.working.filter(({ card }) => card.chip === currency).reduce((sum, { card }) => sum + N.speedPerMs(card.chip, card.speed) * N.HOUR_MS, 0);
     const issued = isOwn(currency) && hasCoins(lab) ? lab.coins.coins.find((coin) => coin.mine && "own:" + coin.id === currency) : null; // an own coin: its batch on the market
     const cell = (name, value, tone = "") => `<div><span>${name}</span><b class="${tone}">${value}</b></div>`;
+    const numbers = numbersOf(lab), bought = isBought(currency) ? traded.cards({ [currency.slice(5)]: true })[0] : null;
     const came = ((bank && bank.items) || []).filter((item) => !item.outgoing && item.currency === "uah" && kyivDay.format(new Date(item.at)) === kyivDay.format(new Date(now))).reduce((sum, item) => sum + item.amount, 0);
-    const facts = currency === "uah" ? cell("Світло за сьогодні", today.light > 0 ? "−" + uah(today.light) : uah(0), "warm") + cell("Надійшло сьогодні", !bank || !bank.items ? "…" : came > 0 ? "+" + uah(came) : uah(0), "get")
+    const facts = bought ? cell("Якщо продати зараз", uah(bought.worth), "get") + cell("Створив", bought.nick) : currency === "uah" ? cell("Світло за сьогодні", today.light > 0 ? "−" + uah(today.light) : uah(0), "warm") + cell("Надійшло сьогодні", !bank || !bank.items ? "…" : came > 0 ? "+" + uah(came) : uah(0), "get")
       : (isOwn(currency) ? cell("Чекають на Ринку", num(issued && issued.closing ? issued.closing.mine : 0)) : cell("Намайнено сьогодні", "+" + coins(today[currency] || 0), "get")) + cell("Майнить зараз", `${num(rate, 1)} / год`);
     return { sub: "Банк лабораторії", body: main(
-      `<div class="lab-bank"><div class="track" style="transform:translateX(${-walletIds().indexOf(currency) * CARD_STEP}px)">${walletIds().map((id) => bankCard(id, vault, lab.numbers, id === currency)).join("")}</div></div>`,
-      `<div class="lab-dots" role="group" aria-label="Картки">${walletIds().map((id) => `<button type="button" data-do="currency" data-arg="${id}" aria-pressed="${id === currency}" aria-label="${WALLETS[id][0]}" style="--c:${WALLETS[id][1]}"><i></i></button>`).join("")}</div>`,
-      `<div class="lab-pair bank">${button(icon("swap") + "Переказати", "toSend", { off: !lab.numbers || isOwn(currency) })}${button(icon("copy") + "Номер", "copy", { kind: "sec", off: !lab.numbers || !lab.numbers[currency] })}</div>`,
-      lab.numbers ? "" : text("Картки отримають номери, щойно оновиться сервер. Зайди трохи пізніше."),
+      `<div class="lab-bank"><div class="track" style="transform:translateX(${-walletIds().indexOf(currency) * CARD_STEP}px)">${walletIds().map((id) => bankCard(id, vault, numbers, id === currency)).join("")}</div></div>`,
+      walletIds().length > DOTS_MOST ? `<p class="lab-text page">Картка ${walletIds().indexOf(currency) + 1} з ${walletIds().length}</p>` : `<div class="lab-dots" role="group" aria-label="Картки">${walletIds().map((id) => `<button type="button" data-do="currency" data-arg="${id}" aria-pressed="${id === currency}" aria-label="${WALLETS[id][0]}" style="--c:${WALLETS[id][1]}"><i></i></button>`).join("")}</div>`,
+      `<div class="lab-pair bank">${button(icon("swap") + "Переказати", "toSend", { off: !lab.numbers || isOwn(currency) })}${button(icon("copy") + "Номер", "copy", { kind: "sec", off: !numbers[currency] })}</div>`,
+      isOwn(currency) ? text("Свої монети не переказують, їх продають на Ринку.") : "", lab.numbers ? "" : text("Картки отримають номери, щойно оновиться сервер. Зайди трохи пізніше."),
       state.debt > 0 ? warn(`Борг за світло ${uah(state.debt)}. Комісія за перекази ${num(N.DEBT_FEE_RATE * 100)} %.`, "bad") : "",
       `<div class="lab-cells two vault">${facts}</div>`,
       `<div class="lab-ops"><div class="top"><h3>Історія картки</h3><button type="button" data-do="log">Уся ${icon("next")}</button></div>${rows.map((item) => opRow(item, item.day === kyivDay.format(new Date(now)) ? "" : dayName(item.day, now).toLowerCase() + ", ")).join("")
@@ -730,7 +749,7 @@
 
   // Whose card has been typed.
   function whoBox(c) {
-    const { ui } = c, { who } = ui, hint = hintOf(ui.to, ui.currency, c.lab.numbers || {});
+    const { ui } = c, { who } = ui, hint = hintOf(ui.to, ui.currency, numbersOf(c.lab), c.lab.coins);
     const line = (tone, name, message) => `<div class="lab-who ${tone}">${icon(name)}<span>${message}</span></div>`;
     if (hint) return line(hint.bad ? "bad" : "empty", hint.bad ? "alert" : "search", hint.text);
     if (!who) return line("empty", "search", "Шукаю отримувача…");
@@ -745,24 +764,25 @@
   function sendingOf({ ui }, state) {
     const { currency } = ui, have = mostOf(currency, state.vault[currency]);
     const amount = ui.all ? have : typed(ui.amount);
-    const good = amount >= N.MIN_TRANSFER && amount <= have && Math.abs(N.round(amount, digitsIn(currency)) - amount) < 1e-9;
-    const fee = good && state.debt > 0 ? N.round(amount * N.DEBT_FEE_RATE, digitsIn(currency)) : 0;
+    const whole = isBought(currency), typedWell = amount >= (whole ? 1 : N.MIN_TRANSFER) && amount <= have && Math.abs(N.round(amount, digitsIn(currency)) - amount) < 1e-9;
+    // Of coins the fee is whole too, rounded up (lab-coins.js, sendPrice): one coin cannot be sent during a debt.
+    const fee = typedWell && state.debt > 0 ? (whole ? Math.ceil(amount * N.DEBT_FEE_RATE - 1e-9) : N.round(amount * N.DEBT_FEE_RATE, digitsIn(currency))) : 0, good = typedWell && fee < amount;
     return { amount, have, good, fee, receive: good ? N.round(amount - fee, digitsIn(currency)) : 0 };
   }
 
   function vaultSend(c, state) {
-    const { lab, ui, accounts, wait } = c, { currency } = ui, [name] = WALLETS[currency];
+    const { lab, ui, accounts, wait } = c, { currency } = ui, [name] = WALLETS[currency], numbers = numbersOf(lab);
     const { amount, have, good, fee, receive } = sendingOf(c, state);
     const own = accounts[currency] && accounts[currency].cardNumber;
     const pick = (number, label) => `<button type="button" data-do="pickTo" data-arg="${number}" aria-pressed="${ui.to === number}">${label}</button>`;
     const saved = (own ? pick(own, "Мій Банк") : "") + contactsOf(c).filter((item) => !item.own).map((item) => pick(item.cardNumber, plain(item.nickname))).join("");
-    const known = Boolean(ui.who && !ui.who.error) && !hintOf(ui.to, currency, lab.numbers || {});
+    const known = Boolean(ui.who && !ui.who.error) && !hintOf(ui.to, currency, numbers, lab.coins);
     return { title: "Переказ", sub: state.debt > 0 ? `Борг за світло: комісія ${num(N.DEBT_FEE_RATE * 100)} %` : "Без лімітів і комісій", back: true, body: main(
-      `<div class="lab-from"><i style="${cardArt(currency, 80)}"></i><span><small>З картки ${name} · •• ${(lab.numbers || {})[currency] ? lab.numbers[currency].slice(-4) : "••••"}</small><b>${walletMoney(currency, state.vault[currency])}</b></span></div>`,
+      `<div class="lab-from"><i style="${cardThumb(currency, 80)}"></i><span><small>З картки ${name} · •• ${numbers[currency] ? numbers[currency].slice(-4) : "••••"}</small><b>${walletMoney(currency, state.vault[currency])}</b></span></div>`,
       `<div class="lab-amount one"><span>Номер картки отримувача</span><input type="text" inputmode="numeric" autocomplete="off" data-number="1" maxlength="19" placeholder="0000 0000 0000 0000" aria-label="Номер картки отримувача" value="${groups(ui.to)}">${saved ? `<div class="lab-picks" role="group" aria-label="Збережені картки">${saved}</div>` : ""}</div>`,
       `<div aria-live="polite">${whoBox(c)}</div>`,
-      own ? "" : text(`Щоб переказати собі, відкрий картку ${name} у Банку.${CARD_PRICES[currency] ? ` Вона коштує ${num(CARD_PRICES[currency])} ${name}.` : ""}`),
-      amountField("Сума, " + name, ui.all ? num(have, digitsIn(currency)) : ui.amount),
+      isBought(currency) ? text(state.debt > 0 ? "Під час боргу можна переказати щонайменше 2 монети: чверть, округлена вгору, згорає." : `Картку ${name} має кожен, хто хоч раз купив цю монету.`) : own ? "" : text(`Щоб переказати собі, відкрий картку ${name} у Банку.${CARD_PRICES[currency] ? ` Вона коштує ${num(CARD_PRICES[currency])} ${name}.` : ""}`),
+      amountField((isBought(currency) ? "Скільки " : "Сума, ") + name, ui.all ? num(have, digitsIn(currency)) : ui.amount),
       `<div class="lab-amount one words"><span>Коментар (необов’язково)</span><input type="text" autocomplete="off" data-comment="1" maxlength="${N.COMMENT_MAX}" placeholder="Його побачить отримувач" aria-label="Коментар до переказу" value="${plain(ui.comment || "")}"></div>`,
       row("Комісія", state.debt > 0 ? `${num(N.DEBT_FEE_RATE * 100)} %${good ? " · " + moneyOf(currency, fee) : ""}` : "немає", state.debt > 0 ? "bad" : ""), row("Отримає", moneyOf(currency, receive), "get"),
       button(amount > have ? "На картці стільки немає" : good ? "Переказати " + moneyOf(currency, amount) : "Переказати", "sendMoney", { off: !known || !good, wait })) };
@@ -772,11 +792,11 @@
   function vaultWait({ bank, now, wait }) {
     const item = bank.pending, left = Math.max(0, Math.ceil((item.executeAt - now) / 1000));
     return { title: "Переказ", sub: "Ще можна скасувати", body: main(
-      `<div class="lab-sent"><i style="${cardArt(item.currency, 160)}"></i><strong>${moneyOf(item.currency, item.amount)}</strong>${whoLine(item)}</div>`,
+      `<div class="lab-sent"><i style="${cardThumb(item.currency, 160)}"></i><strong>${moneyOf(item.currency, item.amount)}</strong>${whoLine(item)}</div>`,
       `<div class="lab-hold"><div aria-hidden="true">${Array.from({ length: HOLD_S }, (_, i) => `<i class="${i < left ? "on" : ""}"></i>`).join("")}</div><p>${left > 0 ? `Надійде через <b>${left} с</b>` : "Надсилаю…"}</p></div>`,
       button("Надіслати зараз", "sendNow", { wait }), button("Скасувати", "sendStop", { kind: "sec", wait, off: left === 0 })) };
   }
-  const vaultDone = ({ ui }, { vault }) => ({ title: "Переказано", sub: ui.sent.own ? "Гроші вже на твоїй картці" : "Гроші вже в отримувача", body: main(
+  const vaultDone = ({ ui }, { vault }) => ({ title: "Переказано", sub: ui.sent.own ? "Гроші вже на твоїй картці" : isBought(ui.sent.currency) ? "Монети вже в отримувача" : "Гроші вже в отримувача", body: main(
     `<div class="lab-sent"><i class="ok">${icon("yes")}</i><strong>${moneyOf(ui.sent.currency, ui.sent.amount)}</strong>${whoLine(ui.sent)}</div>`,
     ui.sent.receive < ui.sent.amount ? row("Отримано після комісії", moneyOf(ui.sent.currency, ui.sent.receive)) : "", row("Лишилось на картці", walletMoney(ui.sent.currency, vault[ui.sent.currency])),
     button("Гаразд", "sentOk", { kind: "ok" })) });
@@ -784,13 +804,12 @@
   // The multi-machine writes a coin into a chip: two places, a chip and a coin, and what comes of them.
   function bindView(c, view) {
     const { lab, ui, wait, studio } = c, chips = freshOf(lab).filter((pile) => pile.value !== "new:0"), all = studio ? studio.design().coins : [];
-    const named = (one) => String(one.name).trim() && String(one.tick).trim(), full = all.filter((one) => one.issued).length >= 5;
-    const coins = all.filter((one) => named(one) && (one.issued || !full)), q = chips.some((pile) => pile.value === "new:" + ui.bindQ) ? ui.bindQ : chips.length ? Number(chips[0].value.slice(4)) : null;
+    const named = (one) => String(one.name).trim() && String(one.tick).trim(), coins = all.filter(named), q = chips.some((pile) => pile.value === "new:" + ui.bindQ) ? ui.bindQ : chips.length ? Number(chips[0].value.slice(4)) : null;
     const coin = coins.find((one) => one.id === ui.bindTo) || (coins.length === 1 ? coins[0] : null) || (coins.filter((one) => !one.issued).length === 1 ? coins.find((one) => !one.issued) : null);
     if (ui.step === "bindChip") return { ...view, tabs: null, title: "Обери чип", sub: "Найсильніші зверху", back: true, body: main(list("bind-chip", chips.map((pile) => pileRow(pile, { act: "bindChip" })))) };
     if (ui.step === "bindCoin") {
       const line = (one) => `<button type="button" class="lab-part" data-do="bindCoin" data-arg="${one.id}" style="--c:${GOLD}"><img class="coin" alt="" src="${studio.coinFace(one.id)}"><span><b>${plain(one.name)}</b><small>${one.issued ? "вже має чип" : "ще без чипа"}</small></span><strong>${plain(one.tick)}</strong></button>`;
-      return { ...view, tabs: null, title: "Обери монету", sub: "Її вигляд після прив’язки не змінити", back: true, body: main(list("bind-coin", coins.map(line)), full ? text("Одночасно можна мати до 5 монет.") : "") };
+      return { ...view, tabs: null, title: "Обери монету", sub: "Її вигляд після прив’язки не змінити", back: true, body: main(list("bind-coin", coins.map(line))) };
     }
     if (ui.step === "bindSure" && q && coin) {
       return { ...view, tabs: null, title: "Прив’язати назавжди?", sub: "", back: true, body: main(row("Чип", percent(q)), row("Монета", plain(coin.name)), row("Карта дасть", `до ${num(q / 4, 1)} ${plain(coin.tick)} за годину`, "good"),
@@ -954,14 +973,14 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
       const machine = lab.multi;
       if (!machine) {
         if (ui.step === "multi") return { sub: "Ще не куплено", body: confirm(c, "Купити мультистанок?", PRICES.multi, "Купити", "buyMulti") };
-        return { sub: "Ще не куплено", body: main(text(`Ремонтує карти, які зупинилися, і переплавляє непотрібні деталі: повертає ${num(N.MELT_RETURN * 100)} % матеріалів.${hasCoins(lab) ? " Прив’язує чип до твоєї монети." : ""}`), row("Одночасно", "одна робота"), row("Ремонт карти", N.REPAIR_MINUTES[0] + " хв"),
+        return { sub: "Ще не куплено", body: main(text(`Ремонтує карти, які зупинилися, і переплавляє непотрібні деталі й карти: повертає ${num(N.MELT_RETURN * 100)} % матеріалів.${hasCoins(lab) ? " Прив’язує чип до твоєї монети." : ""}`), row("Одночасно", "одна робота"), row("Ремонт карти", N.REPAIR_MINUTES[0] + " хв"),
           player.cash < PRICES.multi ? text(`На рахунку ${uah(player.cash)}, бракує ${uah(PRICES.multi - player.cash)}.`) : "", button("Купити · " + uah(PRICES.multi), "step", { arg: "multi", kind: "gold", off: player.cash < PRICES.multi })) };
       }
       const view = { sub: machineSub(machine, jobOf(machine, c.now)) };
       const time = { repair: N.REPAIR_MINUTES[machine.level - 1] + " хв", melt: N.MELT_MINUTES[machine.level - 1] + " хв" };
       if (ui.result) {
-        const { kind, card, part } = ui.result;
-        if (kind === "melt") return { ...view, body: main(`<h3>Деталь переплавлено</h3>`, ...backTo(part).map(([item, count]) => row(RAW_NAMES[item], "+ " + grams(count), "good")), text("Сировина вже на складі."), button("Гаразд", "shut")) };
+        const { kind, card, part, chip } = ui.result;
+        if (kind === "melt") return { ...view, body: main(`<h3>${part === "card" ? "Карту" : "Деталь"} переплавлено</h3>`, ...backTo(part, chip).map(([item, count]) => row(RAW_NAMES[item], "+ " + grams(count), "good")), text("Сировина вже на складі."), button("Гаразд", "shut")) };
         return { ...view, body: main(card ? bigResult("Рейтинг карти " + CHIP_NAMES[card.chip], num(card.rating, 1) + " %") : "<h3>Карту відремонтовано</h3>", text("Карта знову як нова й лежить на складі."),
           card ? button("Поставити на сервер", "hand", { arg: card.id }) + button("На склад", "stored", { kind: "sec" }) : button("На склад", "stored")) };
       }
@@ -996,13 +1015,24 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
         }
         if (ui.step === "melt") {
           const [part, q] = ui.view.replace("chip:new:", "chip:").split(":");
-          return { ...view, tabs: null, body: askStart(c, "Переплавити деталь?", time.melt, "melt", row(PARTS[part][0], percent(Number(q))) + row("Повернеться", backTo(part).map(([item, count]) => `${count} г ${RAW_OF[item]}`).join(" · "), "get")) };
+          return { ...view, tabs: null, body: askStart(c, "Переплавити деталь?", time.melt, "melt", row(PARTS[part][0], percent(Number(q))) + row("Повернеться", backWords(part), "get")) };
         }
-        return { ...view, body: main(text("Непотрібну деталь можна переплавити на сировину."), row("Повертається", `${num(N.MELT_RETURN * 100)} % матеріалів`), row("Час", time.melt), button("Обрати деталь", "step", { arg: "parts" })) };
+        // A whole card: the weakest first. A card on a server goes to the storage before.
+        const stock = (c.cards || []).filter((card) => card.id !== inRepair(lab)).sort((a, b) => a.rating - b.rating || a.madeAt - b.madeAt);
+        if (ui.step === "meltCards") {
+          return { ...view, tabs: null, title: "Обери карту", sub: "Зі складу, найслабші зверху", back: true, body: !c.cards ? cardList(c) : main(stock.length ? list("melt-cards", stock.map((card) => cardRow(card, "scrapCard", { note: card.worn ? "Потрібен ремонт" : "", off: c.wait }))) : none("На складі немає карт."), text("Карту із сервера спершу зніми на склад.")) };
+        }
+        const doomed = ui.step === "meltCard" && stock.find((card) => card.id === ui.view);
+        if (doomed) {
+          return { ...view, tabs: null, back: true, title: "Переплавити карту?", body: main(cardRow(doomed, "", { off: true }), row("Повернеться", backWords("card", doomed.chip), "get"), row("Триватиме", time.repair),
+            text(`Карта зникне назавжди, разом із її дизайном.${isOwnChip(doomed.chip) ? "" : " Чип із Магазину сировини не дає."}`, "hot"), pair(button("Назад", "back", { kind: "sec", wait: c.wait }), button("Переплавити", "meltCard", { arg: doomed.id, wait: c.wait }))) };
+        }
+        return { ...view, body: main(text("Непотрібну деталь або цілу карту можна переплавити на сировину."), row("Повертається", `${num(N.MELT_RETURN * 100)} % матеріалів`), row("Деталь", time.melt), row("Карта", time.repair),
+          pair(button("Обрати карту", "step", { arg: "meltCards", kind: "sec" }), button("Обрати деталь", "step", { arg: "parts" }), "even")) };
       }
       const last = machine.level === N.MAX_LEVEL;
       const change = (times) => (last ? `${times[machine.level - 1]} хв` : `${times[machine.level - 1]} хв → ${times[machine.level]} хв`);
-      return { ...view, body: main(levelCells(machine.level, N.REPAIR_MINUTES), row("Ремонт карти", change(N.REPAIR_MINUTES), "good"), row("Переплавка", change(N.MELT_MINUTES), "good"),
+      return { ...view, body: main(levelCells(machine.level, N.REPAIR_MINUTES), row("Ремонт або переплавка карти", change(N.REPAIR_MINUTES), "good"), row("Переплавка деталі", change(N.MELT_MINUTES), "good"),
         text("Рівень лише пришвидшує мультистанок."), last ? none("Найвищий рівень") : offer(c, "Покращити мультистанок", PRICES.levels[machine.level], "level")) };
     },
 
@@ -1378,10 +1408,11 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
     }
 
     // ---- The design floor ----
-    function dropWallets() { Object.keys(WALLETS).filter(isOwn).forEach((id) => { [WALLETS, COINS, CHIP_NAMES].forEach((names) => { delete names[id]; }); }); }
+    function dropWallets() { Object.keys(WALLETS).filter(isMinted).forEach((id) => { [WALLETS, COINS, CHIP_NAMES].forEach((names) => { delete names[id]; }); }); }
     function ownWallets() {
       dropWallets();
       studio.issued().forEach(({ id, name, tick, colour }) => { WALLETS["own:" + id] = [tick, colour]; COINS["own:" + id] = [tick, colour, "год"]; CHIP_NAMES["own:" + id] = name; });
+      if (traded) traded.cards(lab.coinCards || {}).forEach(({ id, name, tick, colour }) => { WALLETS["coin:" + id] = [tick, colour]; COINS["coin:" + id] = [tick, colour, "год"]; CHIP_NAMES["coin:" + id] = name; });
       if (!WALLETS[ui.currency]) ui = { ...ui, currency: "uah" };
       if (ui.logOf !== "all" && !WALLETS[ui.logOf]) ui = { ...ui, logOf: "all" };
     }
@@ -1454,10 +1485,16 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
       if (!coins || !window.CrypLabExchange) return;
       if (!exchange) {
         const state = () => live(lab, host.serverNow());
-        exchange = window.CrypLabExchange.create({
+        exchange = traded = window.CrypLabExchange.create({
           kit: { uah, num, row, text, warn, none, digits, count }, open: () => Boolean(ui && ui.sel && isFair(ui.sel)), readNews: () => readNews(coinNewsKey()), keepNews: (ids) => keepNews(ids, coinNewsKey()),
           now: () => host.serverNow(), money: () => state().vault.uah, debt: () => state().debt, busy: () => wait, render: () => render(),
-          design: () => (studio ? studio.design() : {}), nick: () => host.player().playerName || "CRYP", goto: (id, more) => go(id, more), toServer, send: async (type, payload) => { const data = await send("coins", { ...payload, do: type }); if (!data) coinsAskedAt = 0; return data; }, // somebody was faster: what is there now is asked for at once
+          design: () => (studio ? studio.design() : {}), nick: () => host.player().playerName || "CRYP", goto: (id, more) => go(id, more), toServer, 
+          send: async (type, payload) => {
+            const had = lab.coinCards || {}, data = await send("coins", { ...payload, do: type });
+            if (!data) coinsAskedAt = 0; // somebody was faster: what is there now is asked for at once
+            else if (Object.keys(lab.coinCards || {}).some((id) => !had[id])) toast("Картка цієї монети вже у твоєму Сховищі.");
+            return data;
+          },
           lab: () => lab, cards: () => (cards || []).filter((card) => !lab.field[card.id]).concat(Object.values(lab.field)), placed: () => placed(lab), mined: (id) => state().vault["own:" + id] || 0
         });
         lettersLater(() => { if (exchange) { exchange.fonts(); render(); } });
@@ -1645,7 +1682,7 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
         const answer = await host.transfer(action, data);
         if (mine !== session) return null;
         answers += 1;
-        if (answer.lab && answer.lab.vault) lab = withCoins(answer.lab, lab); // in labFind it is `true`: a card of the vault
+        if (answer.lab && answer.lab.vault) { lab = withCoins(answer.lab, lab); openExchange(lab.coins); } // in labFind it is `true`: a card of the vault
         return answer;
       } catch (error) {
         if (mine !== session) return null;
@@ -1659,7 +1696,7 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
     // Opening the vault: the balances of this very moment (somebody may have sent money), the history and the saved cards.
     async function openVault() {
       const mine = session;
-      const fresh = wait ? null : host.request("state").then((data) => { if (mine === session && !wait) lab = withCoins(data.lab, lab); }).catch(() => {});
+      const fresh = wait ? null : host.request("state").then((data) => { if (mine === session && !wait) { lab = withCoins(data.lab, lab); openExchange(lab.coins); } }).catch(() => {});
       const [past, saved] = await Promise.all([askBank("labHistory", {}, true), bank && bank.contacts ? null : askBank("contacts", {}, true), fresh]);
       if (mine !== session) return;
       takeBank(past, saved);
@@ -1675,7 +1712,7 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
     // The number has changed: when it is whole, the server says whose card it is.
     async function findOwner() {
       const { to, currency } = ui, turn = asked += 1;
-      if (hintOf(to, currency, lab.numbers || {})) return;
+      if (hintOf(to, currency, numbersOf(lab), lab.coins)) return;
       const answer = await askBank("labFind", { cardNumber: to, currency }, true);
       if (!answer || turn !== asked || !ui || ui.to !== to || ui.currency !== currency) return;
       set({ who: answer });
@@ -1711,7 +1748,7 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
     const watchTransfer = () => { if (bank && bank.pending && !wait && bank.pending.executeAt <= host.serverNow()) endTransfer("complete"); };
 
     async function copyNumber() {
-      const number = lab.numbers[ui.currency];
+      const number = numbersOf(lab)[ui.currency];
       try { await navigator.clipboard.writeText(number); toast("Номер картки скопійовано."); } catch (error) { toast(groups(number)); }
     }
     // Another card of the vault: a number and a sum typed for the old one mean nothing here.
@@ -1840,12 +1877,18 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
         if (await send("bind", { q, coin })) { shut(); exchange.bound(coin, q); render(); } else set({ step: null });
       },
       melt: () => { const [part, q] = ui.view.replace("chip:new:", "chip:").split(":"); start("melt", { part, q: Number(q) }); },
+      scrapCard: (id) => set({ step: "meltCard", view: id }),
+      meltCard: async (id) => { if (studio) await studio.flush(); if (await send("melt", { cardId: id })) { cards = cards && cards.filter((card) => card.id !== id); shut(); } else askCards(); },
       stored: () => go("store", { tab: "cards" }),
       buyServer: (server) => act("buyServer", { server: Number(server) }),
       buyColumn: (server) => act("buyColumn", { server: Number(server) }),
       currency: turnTo,
       toSend: () => set({ step: "send", ...NO_FORM }),
-      log: () => set({ step: "log", logOf: ui.currency }),
+      log: () => {
+        set({ step: "log", logOf: ui.currency });
+        const chosen = el.panel.querySelector('.lab-tabs.many [aria-pressed="true"]'); // with many cards the row is longer than the screen
+        if (chosen) chosen.parentNode.scrollLeft = chosen.offsetLeft - chosen.parentNode.offsetLeft - 60;
+      },
       logOf: (logOf) => set({ logOf }),
       copy: copyNumber,
       pickTo: (to) => { set({ to, who: null }); findOwner(); },
@@ -2231,7 +2274,7 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
       dropWallets();
       el.root.remove();
       asking = false; coinsAskedAt = 0; shownCoins = null;
-      el = studio = auction = exchange = cat = painted = host = lab = cards = ui = night = city = bank = swipe = null;
+      el = studio = auction = exchange = cat = painted = traded = host = lab = cards = ui = night = city = bank = swipe = null;
     }
 
     // The button and the phone's own "back" do the same: the browser history has one entry for the laboratory.

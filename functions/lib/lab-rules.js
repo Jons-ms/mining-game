@@ -100,9 +100,11 @@ function successOf(sliders, secret) {
   return sliders.slice(1).reduce((sum, value, index) => sum + Math.max(0, 100 - 2 * Math.abs(value - secret[index])), sliders[0]);
 }
 
-// 30 % of the raw material of a part (whole grams for every recipe).
-function meltReturn(part) {
-  return Object.fromEntries(RAW.map((item) => [item, Math.round(RECIPES[part][item] * MELT_RETURN)]));
+// 30 % of the raw material of a part (whole grams for every recipe), or of a whole card: its five parts and the chip of an own coin.
+// A chip from the Shop has no recipe, so it gives nothing back.
+function meltReturn(part, chip = null) {
+  const melted = part === "card" ? MACHINES.concat(isOwnChip(chip) ? "chip" : []) : [part];
+  return Object.fromEntries(RAW.map((item) => [item, melted.reduce((sum, one) => sum + Math.round(RECIPES[one][item] * MELT_RETURN), 0)]));
 }
 
 /*
