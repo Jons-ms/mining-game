@@ -1,11 +1,12 @@
 {
-  "name": "CRYP",
+  "name": "CRYP Mining",
   "short_name": "CRYP",
   "description": "Майнінг-гра",
   "lang": "uk",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
+  "orientation": "portrait",
   "background_color": "#10131d",
   "theme_color": "#10131d",
   "icons": [
