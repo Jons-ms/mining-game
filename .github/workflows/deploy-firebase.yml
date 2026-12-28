@@ -30,6 +30,7 @@ on:
           - migrate-dry-run
           - deploy-functions
           - set-image-cleanup
+          - grant-token-signer
           - deploy-rules
           - migrate-apply
           - admin-dry-run
@@ -98,7 +99,7 @@ jobs:
           [ "$RUN_REF" = "refs/heads/main" ] || fail "Run this workflow from the main branch (got $RUN_REF)."
           [ "$ACTOR" = "$OWNER" ] || fail "Only the repository owner can run it."
           [ "$CONFIRM" = "$STEP" ] || fail "Confirmation does not match: type exactly '$STEP' in the 'confirm' field."
-          case "$STEP" in backup|migrate-dry-run|deploy-functions|set-image-cleanup|deploy-rules|migrate-apply|admin-dry-run|admin-apply|admin-grant|admin-revoke|admin-list|lab-open|lab-close) ;; *) fail "Unknown step." ;; esac
+          case "$STEP" in backup|migrate-dry-run|deploy-functions|set-image-cleanup|grant-token-signer|deploy-rules|migrate-apply|admin-dry-run|admin-apply|admin-grant|admin-revoke|admin-list|lab-open|lab-close) ;; *) fail "Unknown step." ;; esac
           case "$STEP" in
             admin-list) [ -z "$NICKNAME" ] || fail "admin-list is about nobody in particular. Leave 'nickname' empty." ;;
             admin-*) [ -n "$NICKNAME" ] || fail "Type the nickname of the player in the 'nickname' field." ;;
@@ -248,6 +249,16 @@ jobs:
               # 3) Deploy ONLY the named functions, without --force. In non-interactive mode the Firebase CLI aborts instead of
               #    deleting any function that is missing from the code, and --only keeps every other function out of the plan.
               firebase deploy --only "$DEPLOY_ONLY" --project "$PROJECT_ID" --non-interactive ;;
+            grant-token-signer)
+              # One-off. "Зайти як" in the admin console (adminAction impersonate) makes a Firebase custom token, which the
+              # Admin SDK signs through IAM signBlob as the functions' own runtime service account. That account needs the
+              # role Service Account Token Creator on ITSELF. Only this one binding is added; nothing is removed. The public
+              # log shows neither the account nor its policy (--format=none): only whether it worked.
+              SA="$(gcloud functions describe adminAction --gen2 --region "$FUNCTIONS_REGION" --project "$PROJECT_ID" --format='value(serviceConfig.serviceAccountEmail)')"
+              [ -n "$SA" ] || { echo "::error::Could not find the runtime service account of adminAction."; exit 1; }
+              gcloud iam service-accounts add-iam-policy-binding "$SA" --member="serviceAccount:$SA" \
+                --role=roles/iam.serviceAccountTokenCreator --project "$PROJECT_ID" --condition=None --quiet --format=none
+              echo "Token Creator granted to the functions' runtime service account." ;;
             set-image-cleanup)
               # Optional. Sets the Artifact Registry cleanup policy (old build images are deleted after 7 days) for the functions
               # repository. This is the only command here with --force; it makes the CLI skip its confirmation for creating

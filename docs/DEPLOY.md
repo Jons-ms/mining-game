@@ -200,6 +200,7 @@ gcloud scheduler jobs run firebase-schedule-hourlyPodium-europe-west1 --project=
 | `migrate-dry-run` | `firebase-migrator` | Cloud Datastore User (лише читає) |
 | `deploy-functions` | `firebase-deployer` | Cloud Functions Developer (у т.ч. `functions.list` для перегляду наявних функцій); Cloud Run Admin; Cloud Scheduler Admin; Firebase Viewer; Service Usage Consumer; Service Account User на двох акаунтах (appspot і compute, див. 1.2); увімкнені наперед API з 1.1 (зокрема `cloudbilling`) |
 | `set-image-cleanup` (необов'язковий) | `firebase-deployer` | Artifact Registry Repository Administrator лише на репозиторії функцій (див. нижче) |
+| `grant-token-signer` (разовий) | `firebase-deployer` | право змінювати IAM-політику service account функцій (`iam.serviceAccounts.setIamPolicy`) |
 | `deploy-rules` | `firebase-deployer` | Firebase Rules Admin; Firebase Viewer; Cloud Datastore Index Admin (для `firestore.indexes.json`) |
 | `migrate-apply` | `firebase-migrator` | Cloud Datastore User |
 | `admin-dry-run` | `firebase-migrator` | Cloud Datastore User (лише читає) |
