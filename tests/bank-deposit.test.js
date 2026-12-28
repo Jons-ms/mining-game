@@ -9,21 +9,24 @@ const vm = require('node:vm');
 const read = (file) => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
 
 // Just enough of a page for bank-deposit.js: every element it asks for exists and remembers what was put in it.
-function page(items) {
+function page(items, centred = 'uah') {
   const nodes = new Map();
-  const node = () => ({
+  const node = () => { const made = blank(); made.classList = { add: (name) => made.classes.add(name), remove: (name) => made.classes.delete(name), toggle: (name, on) => made.classes[on ? 'add' : 'delete'](name) }; return made; };
+  const blank = () => ({
     hidden: false, value: '', textContent: '', children: [], attributes: {},
-    addEventListener() {}, append() {}, replaceChildren() {}, querySelector: () => node(), setAttribute(name, value) { this.attributes[name] = value; },
+    classes: new Set(), classList: null, listeners: {},
+    addEventListener(type, run) { this.listeners[type] = run; }, append() {}, replaceChildren() {}, querySelector: () => node(), setAttribute(name, value) { this.attributes[name] = value; },
     getBoundingClientRect: () => ({ left: 0, width: 0 })
   });
   const byId = (id) => { if (!nodes.has(id)) nodes.set(id, node()); return nodes.get(id); };
+  byId('bankCards').children = [{ ...node(), dataset: { currency: centred } }];
   const menu = {}, ticks = [];
   const root = {
     document: { getElementById: byId, createElement: node, querySelector: node },
-    CrypBank: { subscribe: (listener) => listener({ uah: { cardNumber: '1' } }), setBadge: (kind, count) => { menu[kind] = count; } }
+    CrypBank: { subscribe: (listener) => listener({ uah: { cardNumber: '1' }, bitc: { cardNumber: '2' } }), setBadge: (kind, count) => { menu[kind] = count; } }
   };
   let time = 1000;
-  vm.runInNewContext(read('bank-deposit.js'), { self: root, console, setTimeout, setInterval: (run) => ticks.push(run), clearInterval() {}, Date: class extends Date { static now() { return time; } } });
+  vm.runInNewContext(read('bank-deposit.js'), { self: root, console, setTimeout, clearTimeout, setInterval: (run) => ticks.push(run), clearInterval() {}, Date: class extends Date { static now() { return time; } } });
   const functions = { httpsCallable: () => async () => ({ data: { items, history: [], limit: 8, serverNow: time } }) };
   return {
     byId, menu, start: async () => { root.CrypDeposits.start(functions, () => {}); await new Promise(setImmediate); },
@@ -51,4 +54,19 @@ test('the badges stand in the buttons of the phone and of the computer, and in t
   for (const [button, badge] of [['depositSwipeButton', BADGES[0]], ['depositOpenButton', BADGES[1]], ['depositShowList', BADGES[2]]]) {
     assert.match(html, new RegExp(`id="${button}"(?:(?!</button>)[\\s\\S])*id="${badge}" hidden`), button);
   }
+});
+
+test('on a Bitc card the deposit button is shown dark and explains itself instead of opening the form', async () => {
+  const bitc = page([], 'bitc');
+  await bitc.start();
+  const button = bitc.byId('depositSwipeButton');
+  assert.equal(button.hidden, false);
+  assert.ok(button.classes.has('is-idle'));
+  button.listeners.click();
+  assert.equal(bitc.byId('depositForm').hidden, true);
+  assert.match(bitc.byId('toast').textContent, /Депозитів у Bitc немає/);
+  const uah = page([]);
+  await uah.start();
+  assert.equal(uah.byId('depositSwipeButton').hidden, false);
+  assert.ok(!uah.byId('depositSwipeButton').classes.has('is-idle'));
 });
