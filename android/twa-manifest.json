@@ -13,7 +13,7 @@
   "navigationDividerColorDark": "#10131D",
   "backgroundColor": "#10131D",
   "enableNotifications": false,
-  "enableSiteSettingsShortcut": false,
+  "enableSiteSettingsShortcut": true,
   "startUrl": "/mining-game/",
   "iconUrl": "https://jons-ms.github.io/mining-game/icons/icon-512.png",
   "maskableIconUrl": "https://jons-ms.github.io/mining-game/icons/icon-maskable-512.png",

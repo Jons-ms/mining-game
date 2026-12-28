@@ -45,6 +45,13 @@ jobs:
           mkdir "$RUNNER_TEMP/project"
           npx --no-install bubblewrap update --skipVersionUpgrade --config="$RUNNER_TEMP/bubblewrap.json" \
             --manifest="$RUNNER_TEMP/twa-manifest.json" --directory="$RUNNER_TEMP/project" < /dev/null
+          # android-browser-helper 2.8 enables or disables ManageDataLauncherActivity on every launch. If the
+          # manifest lacks it (Bubblewrap leaves it out when enableSiteSettingsShortcut is false), the app crashes
+          # right after it opens. Refuse to build such an APK.
+          grep -q 'trusted.ManageDataLauncherActivity' "$RUNNER_TEMP/project/app/src/main/AndroidManifest.xml" || {
+            echo "::error::У AndroidManifest.xml немає ManageDataLauncherActivity: застосунок падатиме при запуску. Залиште \"enableSiteSettingsShortcut\": true в android/twa-manifest.json."
+            exit 1
+          }
 
       - name: Build the unsigned APK
         run: |
