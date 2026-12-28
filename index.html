@@ -23,7 +23,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="CRYP">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
-  <link rel="stylesheet" href="style.css?v=20261228-3">
+  <link rel="stylesheet" href="style.css?v=20261228-4">
   <script>
     // Diagnostics for login issues, including browser-native form validation.
     window.addEventListener("error", function (event) {
@@ -64,7 +64,7 @@
   <script src="chart-scrub.js?v=20261216-1" defer></script>
   <script src="market-chart.js?v=20261216-1" defer></script>
   <script src="bitc-chart.js?v=20261216-1" defer></script>
-  <script src="electricity.js?v=20261212-5" defer></script>
+  <script src="electricity.js?v=20261228-1" defer></script>
   <script src="lab-numbers.js?v=20261227-1" defer></script>
   <script src="bank.js?v=20261226-3" defer></script>
   <script src="card-number.js?v=20261226-1" defer></script>
@@ -74,7 +74,7 @@
   <script src="bank-info.js?v=20261228-3" defer></script>
   <script src="bank-request.js?v=20261215-1" defer></script>
   <script src="login-lights.js?v=20261228-1" defer></script>
-  <script src="game.js?v=20261228-4" defer></script>
+  <script src="game.js?v=20261228-5" defer></script>
 </head>
 <body>
 
@@ -420,7 +420,7 @@
             <span class="bank-action-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 18a8 8 0 1 1 16 0"/><path d="M12 18l4-6"/><path d="M6 18h.01M18 18h.01"/></svg></span>
             <span>Ліміти</span>
           </button>
-          <button type="button" class="bank-action" id="electricitySwipeButton" aria-controls="electricityScreen" aria-expanded="false" hidden>
+          <button type="button" class="bank-action" id="electricitySwipeButton" aria-controls="electricityScreen" aria-expanded="false">
             <span class="bank-action-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 4 14h7l-1 8 9-12h-7l1-8z"/></svg><span class="nav-badge action-badge" id="electricitySwipeBadge" hidden></span></span>
             <span>Електроенергія</span>
           </button>
@@ -434,7 +434,7 @@
           <button type="button" class="primary-button" id="depositOpenButton" hidden>Депозит<span class="nav-badge" id="depositOpenBadge" hidden></span></button>
           <button type="button" class="primary-button" id="requestOpenButton" hidden>Запит коштів</button>
           <button type="button" class="primary-button" id="limitsOpenButton">Ліміти</button>
-          <button type="button" class="primary-button" id="electricityOpenButton" aria-controls="electricityScreen" aria-expanded="false" hidden>Електроенергія<span class="nav-badge" id="electricityOpenBadge" hidden></span></button>
+          <button type="button" class="primary-button" id="electricityOpenButton" aria-controls="electricityScreen" aria-expanded="false">Електроенергія<span class="nav-badge" id="electricityOpenBadge" hidden></span></button>
           <button type="button" class="primary-button" id="statsOpenButton">Статистика</button>
           <div class="transfer-choose" id="transferChoose" hidden></div>
           <div class="transfer-choose" id="requestChoose" hidden></div>
@@ -769,16 +769,6 @@
       </div>
     </div>
   </div>
-  <div class="gpu-action-modal" id="uahCardModal" hidden>
-    <div class="gpu-action-dialog panel" role="dialog" aria-modal="true" aria-labelledby="uahCardTitle">
-      <h2 id="uahCardTitle">Відкрий ₴-картку</h2>
-      <p class="hint">Щоб грати далі, потрібна банківська ₴-картка. Вона безкоштовна, гроші та прогрес не змінюються.</p>
-      <button type="button" class="primary-button full-width" id="uahCardOpen">Відкрити ₴-картку</button>
-      <button type="button" class="secondary-button full-width" id="uahCardSignOut">Вийти з акаунта</button>
-      <p class="small-note" id="uahCardMessage" role="status" aria-live="polite"></p>
-    </div>
-  </div>
-
   <div class="gpu-action-modal" id="gpuActionModal" hidden>
     <div class="gpu-action-dialog panel" role="dialog" aria-modal="true" aria-labelledby="gpuActionTitle">
       <div class="section-heading">

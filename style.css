@@ -618,6 +618,7 @@ body.skins-open .toast { z-index: 70; }
 .nav-badge { display: inline-grid; place-items: center; min-width: 18px; height: 18px; margin-left: 6px; padding: 0 5px; border-radius: 99px; background: #ff7a8a; color: #1a0a0e; font-size: 11px; font-weight: 800; vertical-align: 1px; }
 .nav-badge[hidden] { display: none; }
 .bank-action-icon { position: relative; }
+#electricityOpenButton.is-idle, #electricitySwipeButton.is-idle { opacity: .45; }
 .action-badge { position: absolute; top: -4px; right: -6px; margin: 0; }
 .transfer-desktop { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; }
 .transfer-desktop .transfer-choose { flex-basis: 100%; margin-top: 0; }
@@ -652,15 +653,16 @@ body.skins-open .toast { z-index: 70; }
 .deposit-done { color: var(--accent); font-size: 13px; font-weight: 750; }
 .deposit-matured .deposit-info strong { color: var(--accent); }
 @media (max-width: 760px) {
-  .bank-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 14px 6px; margin-top: 14px; }
+  .bank-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 14px 4px; margin-top: 14px; }
   .bank-actions.no-account { display: none; }
-  .bank-action { display: grid; justify-items: center; gap: 8px; width: 104px; padding: 0; border: 0; background: none; color: var(--text); font: inherit; font-size: 13px; cursor: pointer; }
+  .bank-action { display: grid; justify-items: center; align-content: start; gap: 8px; width: calc((100% - 8px) / 3); min-width: 0; padding: 0; border: 0; background: none; color: var(--text); font: inherit; font-size: 13px; cursor: pointer; }
   .bank-action span:last-child { white-space: pre-line; text-align: center; }
   .bank-action-icon { display: grid; place-items: center; width: 60px; height: 60px; border-radius: 50%; background: var(--panel-soft); border: 1px solid rgba(255, 255, 255, .12); }
   .bank-note { display: none; }
   .bank-history { margin-top: 18px; padding: 14px; border-radius: 18px; background: var(--panel-soft); }
   .transfer-desktop { display: none; }
 }
+@media (max-width: 350px) { .bank-action { font-size: 11px; } }
 
 .password-card { display:grid; gap:7px; width:min(320px, 100%); margin:14px 0; }
 .password-card h3 { margin:0; }
@@ -743,7 +745,6 @@ body.skins-open .toast { z-index: 70; }
 
 /* Електроенергія */
 .farm-power.is-stopped, .debt-warning { color: var(--danger); }
-#uahCardModal .full-width { margin-top: 8px; }
 
 /* Екран «Електроенергія» (концепт E): баланс, оплата й поповнення в нижній панелі */
 .electricity-screen { position: fixed; inset: 0; z-index: 60; overflow-y: auto; background: var(--bg); }
