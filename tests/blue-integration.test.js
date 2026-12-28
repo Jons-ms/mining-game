@@ -431,7 +431,8 @@ test('Firestore rules: rates and their history are read-only for the browser; pl
   assert.doesNotMatch(rules, /validRateData|allow (create|update)/, 'no browser write rule is left anywhere');
   // Server-owned data: players may read their own save but never write it; the Podium snapshot is read-only.
   assert.match(rules, /match \/players\/\{playerId\}\s*\{\s*(?:\/\/[^\n]*\n\s*)*allow read: if request\.auth != null && request\.auth\.uid == playerId;\s*allow write: if false;/);
-  assert.match(rules, /match \/podium\/\{docId\}\s*\{\s*allow read: if request\.auth != null;\s*allow write: if false;/);
+  // podium/current is public for the site about the game; every other podium document still needs a signed-in player.
+  assert.match(rules, /match \/podium\/\{docId\}\s*\{\s*allow read: if request\.auth != null \|\| docId == "current";\s*allow write: if false;/);
   assert.doesNotMatch(rules, /podiumPlayers/);
 });
 
