@@ -141,6 +141,37 @@ test("an admin is never banned and never deleted while they are an admin", async
   await ask(fns, "a1", { do: "ban", uid: "u-none", reason: "" }).catch(() => {}); // no such player: refused
 });
 
+// ---- Signing in as a player ----
+
+test("an admin gets a one-off token to sign in as a player, and it is logged", async () => {
+  const { fns, log } = setup({ who: { a1: { nick: "Admin" }, u1: { nick: "Bob" } } });
+  const deleted = await withAuth(async () => {
+    const answer = await ask(fns, "a1", { do: "impersonate", uid: "u1" });
+    assert.equal(answer.result.nick, "Bob");
+    // The token names the player and carries the admin's UID in the imp claim.
+    assert.match(answer.result.token, /^token:u1:/);
+    assert.match(answer.result.token, /"imp":"a1"/);
+  });
+  assert.deepEqual(deleted, [], "nothing was deleted");
+  assert.deepEqual(log()[0], { ...log()[0], what: "impersonate", uid: "u1", nick: "Bob" });
+});
+
+test("you cannot sign in as another admin, as yourself, or as a player who does not exist", async () => {
+  const { fns } = setup({ who: { a1: { nick: "Admin" }, a2: { nick: "Admin2" }, u1: { nick: "Bob" } }, config: { admins: ["a1", "a2"] } });
+  await withAuth(async () => {
+    await rejects(ask(fns, "a1", { do: "impersonate", uid: "a2" }), "failed-precondition", /іншого адміністратора/);
+    await rejects(ask(fns, "a1", { do: "impersonate", uid: "a1" }), "failed-precondition", /власний акаунт/);
+    await rejects(ask(fns, "a1", { do: "impersonate", uid: "nobody-here" }), "not-found", /Такого гравця немає/);
+  });
+});
+
+test("only an admin may ask to sign in as a player", async () => {
+  const { fns } = setup({ who: { a1: { nick: "Admin" }, u1: { nick: "Bob" }, u2: { nick: "Ann" } } });
+  await withAuth(async () => {
+    await rejects(ask(fns, "u1", { do: "impersonate", uid: "u2" }), "permission-denied", /адміністратор/i);
+  });
+});
+
 // ---- Deleting a player ----
 
 test("an admin deletes a player for good: the save, the name, the laboratory, the cards and the sign-in", async () => {

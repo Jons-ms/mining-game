@@ -1169,6 +1169,19 @@
 
   const wholeMoney = (value) => Number(value).toLocaleString("uk-UA", { maximumFractionDigits: 2 }) + " ₴";
 
+  // The banner shown while an admin is signed in as a player (window.crypImpersonating, firebase-config.js). It is built
+  // once; "Вийти" closes the tab, which ends the in-memory session.
+  function showImpersonationBar(name) {
+    if (document.getElementById("impBar")) return;
+    const bar = document.createElement("div");
+    bar.id = "impBar";
+    bar.innerHTML = `<span>Режим адміністратора: ти в акаунті гравця <strong></strong>. Дії відбуваються від його імені.</span><button type="button">Вийти</button>`;
+    bar.querySelector("strong").textContent = name || "—";
+    bar.querySelector("button").addEventListener("click", () => window.close());
+    document.body.appendChild(bar);
+    document.body.classList.add("has-imp-bar");
+  }
+
   // The admin console (admin.html): the link in the menu and the icon under the roof of the laboratory (lab.js).
   let isAdmin = false;
   function setAdmin(on) {
@@ -2512,6 +2525,9 @@
         if (cardSkins) $("skinsBannerLine").textContent = cardSkins.offerLine(digitPrice > 0);
         applyServerState(init.data);
         serverReady = true;
+        // Impersonation (firebase-config.js): a clear, always-visible bar so an admin can never mistake this tab for
+        // their own account. Closing the tab ends the session (it lives in memory only).
+        if (window.crypImpersonating) showImpersonationBar(state.playerName);
         startHeartbeat();
 
         // Both shared rates come from one document; a broken Blue rate never blocks CRYP or the game.

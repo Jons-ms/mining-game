@@ -30,7 +30,7 @@ const MAX_LOG = 50;
 const newId = () => crypto.randomBytes(9).toString("base64url");
 const randomInt = (min, max) => crypto.randomInt(min, max);
 
-function createService(db, FieldValue, { labs, removeAccount, labAction }) {
+function createService(db, FieldValue, { labs, removeAccount, labAction, makeCustomToken }) {
   const configRef = () => db.collection(admin.CONFIG_COLLECTION).doc(admin.CONFIG_DOC);
   const banRef = (uid) => db.collection(admin.BANS).doc(uid);
   const playerRef = (uid) => db.collection("players").doc(uid);
@@ -245,6 +245,32 @@ function createService(db, FieldValue, { labs, removeAccount, labAction }) {
     return { admin: on, nick: nickOf(snapshot), admins };
   }
 
+  /*
+   * A one-off ticket to sign in AS a player, to see the game exactly as they do. It is not their password (Firebase
+   * keeps only a one-way hash of that; nobody can read it): it is a Firebase custom token that the browser trades for a
+   * session. The console opens it in its own tab, where the session lives only in memory — closing the tab ends it, and
+   * the admin's own account in other tabs is untouched. The token carries a claim `imp` with the admin's UID, so a later
+   * look at the logs shows who went in. An admin is never impersonated this way (that would be a silent takeover of the
+   * console); for the admin's own account there is nothing to check.
+   */
+  async function impersonate(by, { uid }) {
+    if (uid === by) fail("failed-precondition", "Це твій власний акаунт.");
+    const conf = await config();
+    if (admin.isAdmin(conf, uid)) fail("failed-precondition", "В акаунт іншого адміністратора так не заходять.");
+    const snapshot = await playerRef(uid).get();
+    if (!snapshot.exists) fail("not-found", "Такого гравця немає.");
+    let token;
+    try {
+      token = await makeCustomToken(uid, { imp: by });
+    } catch (error) {
+      // createCustomToken needs the functions' service account to be able to sign (role "Service Account Token Creator").
+      console.error("custom token not made:", errorCode(error) || error);
+      fail("failed-precondition", "Сервер не зміг видати тимчасовий вхід. Перевір право підпису токенів у service account (docs/ADMIN.md).");
+    }
+    await note(by, { what: "impersonate", uid, nick: nickOf(snapshot) });
+    return { token, nick: nickOf(snapshot) };
+  }
+
   // The same deletion a player can do to themselves (index.js, deleteAccount), done by an admin. An admin is never
   // deleted this way: that is what revoke is for.
   async function remove(by, { uid }) {
@@ -360,6 +386,7 @@ function createService(db, FieldValue, { labs, removeAccount, labAction }) {
       case "unban": return { result: await ban(uid, request, false), players: await players() };
       case "grant": return { result: await role(uid, request, true), players: await players() };
       case "revoke": return { result: await role(uid, request, false), players: await players() };
+      case "impersonate": return { result: await impersonate(uid, request) };
       case "remove": return { result: await remove(uid, request), players: await players() };
       case "give": return { result: await give(uid, request), players: await players() };
       case "treasury": return { treasury: await treasuryView() };

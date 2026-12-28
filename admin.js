@@ -120,6 +120,8 @@
         // An admin is never banned and never deleted while they are an admin (the server refuses it too): first revoke.
         one.admin ? "" : `<button type="button" class="link-button" data-act="${one.banned ? "unban" : "ban"}" data-uid="${escape(one.uid)}">${one.banned ? "Розблокувати" : "Блокувати"}</button>`,
         one.uid === me ? "" : `<button type="button" class="link-button" data-act="${one.admin ? "revoke" : "grant"}" data-uid="${escape(one.uid)}">${one.admin ? "Зняти адміна" : "Зробити адміном"}</button>`,
+        // Signing in AS the player, to see the game as they do. Not for an admin (that would be a takeover) or for oneself.
+        one.admin || one.uid === me ? "" : `<button type="button" class="link-button" data-act="enter" data-uid="${escape(one.uid)}">Зайти як</button>`,
         one.admin ? "" : `<button type="button" class="link-button is-danger" data-act="remove" data-uid="${escape(one.uid)}">Видалити</button>`
       ].join(" ");
       return `<tr><td><strong>${escape(one.nick)}</strong>${marks}</td><td>${money(one.capital)}</td><td>${money(one.cash)}</td><td>${money(one.cryp)}</td><td>${money(one.blue)}</td><td>${money(one.bitc)}</td><td>${one.gpus}</td><td title="${escape(when(one.seenAt))}">${escape(ago(one.seenAt))}</td><td class="admin-row-actions">${buttons}</td></tr>`;
@@ -259,6 +261,20 @@
       $("askCurrency").addEventListener("change", show);
       $("askAll").addEventListener("click", () => { $("askAmount").value = have(); });
       show();
+    },
+    enter(one) {
+      ask(`Зайти в гру як ${one.nick}`, `<p class="hint">Відкриє гру в новій вкладці, де ти побачиш усе очима цього гравця. Це <strong>не його пароль</strong> — паролів не бачить ніхто, навіть сервер: це одноразовий тимчасовий вхід. Сесія живе лише в цій вкладці й зникає, щойно її закрити; твій власний акаунт у інших вкладках лишається як був.</p>
+        <p class="hint">У цьому режимі ти дієш від імені гравця — зокрема можеш витратити його кошти. Угорі буде помітна смужка, що це режим адміністратора.</p>`,
+      async () => {
+        const result = await send({ do: "impersonate", uid: one.uid });
+        if (!result) return;
+        const token = result.result && result.result.token;
+        if (!token) { say("Сервер не повернув тимчасовий вхід.", "error"); return; }
+        // The token rides in the URL fragment, which the browser never sends to a server; the game clears it at once.
+        const tab = window.open("index.html#imp=" + encodeURIComponent(token), "_blank", "noopener");
+        if (tab) say(`Відкрито гру як ${one.nick} у новій вкладці.`, "ok");
+        else say("Не вдалося відкрити вкладку — дозволь спливні вікна для цього сайту.", "error");
+      });
     },
     ban(one) {
       ask(`Заблокувати: ${one.nick}`, `<p class="hint">Акаунт більше не зможе грати, торгувати й переказувати гроші. Нічого не стирається — блокування можна зняти.</p>

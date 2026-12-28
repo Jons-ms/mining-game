@@ -71,7 +71,13 @@ const admins = () => adminService.serviceFor(getDb(), FieldValue, {
   removeAccount,
   // The third argument is the name the market maker signs a lot with. Only this wire passes it; the callable labAction
   // below calls labs().action with two arguments, so nothing from a browser can ever sign a lot with another name.
-  labAction: (uid, data, as) => labs().action(uid, data, as)
+  labAction: (uid, data, as) => labs().action(uid, data, as),
+  // A one-off custom token to sign in as a player (adminAction "impersonate"). The default app must exist first, as for
+  // deleteAccount's getAuth() below. The token carries the admin's UID in the `imp` claim.
+  makeCustomToken: (uid, claims) => {
+    if (!getApps().some((app) => app.name === "[DEFAULT]")) initializeApp();
+    return require("firebase-admin/auth").getAuth().createCustomToken(uid, claims);
+  }
 });
 // The Bitc rate for the browser ({ price, at }), or null if it cannot be read now. Never fails the caller's request.
 async function bitcRateForClient() {

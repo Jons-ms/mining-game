@@ -20,13 +20,24 @@
     return;
   }
 
-  try {
-    const app = window.firebase.apps.length
-      ? window.firebase.app()
-      : window.firebase.initializeApp(firebaseConfig);
+  // Admin impersonation: the console opens the game with "#imp=<custom token>" (adminAction "impersonate"). Such a tab
+  // runs on a SEPARATE Firebase app with in-memory persistence, so it never touches the admin's own account in the
+  // other tabs, and the player session ends the moment this tab is closed. Nothing of it is stored anywhere.
+  const impMatch = /[#&]imp=([^&]+)/.exec(window.location.hash);
+  const impToken = impMatch ? decodeURIComponent(impMatch[1]) : null;
+  if (impToken) {
+    // Drop the token from the address bar at once: it must not sit in history or be copied from the URL.
+    try { history.replaceState(null, "", window.location.pathname + window.location.search); } catch (error) { /* ignore */ }
+    window.crypImpersonating = true;
+  }
 
-    const auth = window.firebase.auth();
-    const db = window.firebase.firestore();
+  try {
+    const app = impToken
+      ? window.firebase.initializeApp(firebaseConfig, "imp")
+      : (window.firebase.apps.length ? window.firebase.app() : window.firebase.initializeApp(firebaseConfig));
+
+    const auth = window.firebase.auth(app);
+    const db = app.firestore();
     // Cloud Functions run the game logic; the region must match functions/index.js.
     const functions = window.firebase.functions ? app.functions("europe-west1") : null;
 
@@ -42,6 +53,14 @@
 
     window.crypFirebase = { ready: true, app, auth, db, functions };
     console.info("Firebase ініціалізовано для CRYP Mining Game.");
+
+    // In an impersonation tab, keep the session in memory only (this tab, until it is closed) and sign in with the
+    // one-off token. A failure leaves the ordinary sign-in screen, which is the safe default.
+    if (impToken) {
+      auth.setPersistence(window.firebase.auth.Auth.Persistence.NONE)
+        .then(() => auth.signInWithCustomToken(impToken))
+        .catch((error) => console.error("Тимчасовий вхід не вдався:", error));
+    }
   } catch (error) {
     console.error("Не вдалося ініціалізувати Firebase:", error);
     window.crypFirebase = { ready: false, error };
