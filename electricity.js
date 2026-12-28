@@ -149,7 +149,7 @@
 
   /*
    * Draws the electricity screen. view: summary() plus
-   *   visible (the player has the system), open (screen shown), powerKw, cards [{ label, count, kw, free }], cash,
+   *   visible (the player has the system; otherwise the buttons are dark), open (screen shown), powerKw, cards [{ label, count, kw, free }], cash,
    *   sheet { step: null|"topup"|"confirm"|"done", kind: "pay"|"topup", amount, last, input (number) }.
    * Returns a function (view) => void.
    */
@@ -161,7 +161,7 @@
       const shown = view.visible && view.open;
       const toPay = view.bills.filter((bill) => bill.status === "unpaid").length + (view.debt > 0 ? 1 : 0);
       ["electricitySwipeButton", "electricityOpenButton"].forEach((id) => {
-        $(id).hidden = !view.visible;
+        $(id).classList.toggle("is-idle", !view.visible); // dark: nothing uses electricity yet
         $(id).setAttribute("aria-expanded", String(shown));
       });
       ["electricitySwipeBadge", "electricityOpenBadge"].forEach((id) => {

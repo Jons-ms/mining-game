@@ -175,11 +175,16 @@
     return gross - Math.round(gross * exchangeFeeRate() * 100) / 100;
   }
 
+  // Until the player has something that uses electricity, the button in the bank is dark and only explains itself.
+  function electricityRelevant(view, power) {
+    return Boolean(state.hasExtraField || power > 0 || view.bills.length > 0 || view.owed > 0 || view.meterKwh > 0);
+  }
+
   function renderElectricity() {
     const view = electricityView();
     if (!view) return;
     const power = powerKw();
-    const relevant = state.hasExtraField || power > 0 || view.bills.length > 0 || view.owed > 0 || view.meterKwh > 0;
+    const relevant = electricityRelevant(view, power);
     if (!relevant) electricityOpen = false;
     if (!relevant || !electricityOpen) electricitySheet.step = null;
     document.body.classList.toggle("electricity-open", relevant && electricityOpen);
@@ -2075,6 +2080,11 @@
   });
   $("electricityAutoPay").addEventListener("change", () => setAutoPay($("electricityAutoPay").checked));
   function toggleElectricity(open) {
+    const view = electricityView();
+    if (open && view && !electricityRelevant(view, powerKw())) {
+      showToast("Рахунки за електроенергію з'являться, коли відкриєш поле Blue.");
+      return;
+    }
     electricityOpen = open;
     if (!open) electricitySheet.step = null;
     renderElectricity();
@@ -2132,32 +2142,6 @@
     $(name + "Close").addEventListener("click", closeBankInfo);
   });
   if (window.CrypTransfers && window.CrypTransfers.onHistory) window.CrypTransfers.onHistory((items) => { if (stats) stats.noteTransfers(items); if (bankInfoScreen === "stats") paintStats(); });
-
-  // The mandatory window for a player without the free UAH card: the game stays covered until the card is open.
-  const uahCardModal = $("uahCardModal");
-  $("uahCardOpen").addEventListener("click", async () => {
-    const functions = functionsClient();
-    const openButton = $("uahCardOpen");
-    const uid = currentUserUID;
-    if (!functions) return;
-    openButton.disabled = true;
-    $("uahCardMessage").textContent = "Відкриваємо картку…";
-    try {
-      await functions.httpsCallable("openBankAccount")({ currency: "uah" });
-      if (uid !== currentUserUID) return;
-      uahCardModal.hidden = true;
-      // The bank reads its accounts again, now with the new card.
-      if (window.CrypBank && window.crypFirebase.db) window.CrypBank.start(window.crypFirebase.db, uid, functions);
-      render();
-      showToast("₴-картку відкрито.");
-    } catch (error) {
-      console.error("Не вдалося відкрити ₴-картку:", error);
-      $("uahCardMessage").textContent = errorMessage(error);
-    } finally {
-      openButton.disabled = false;
-    }
-  });
-  $("uahCardSignOut").addEventListener("click", () => window.crypFirebase.auth.signOut());
 
   document.querySelectorAll(".nav-button[data-page]").forEach((button) => {
     button.addEventListener("click", () => showPage(button.dataset.page));
@@ -2496,8 +2480,6 @@
       labOpen = false;
       labShopAsk = null;
       stopHeartbeat();
-      uahCardModal.hidden = true;
-      $("uahCardMessage").textContent = "";
 
       if (!user) {
 
@@ -2550,7 +2532,6 @@
 
         authScreen.hidden = true;
         gameApp.hidden = false;
-        uahCardModal.hidden = !(init.data && init.data.needsUahCard);
         if (signOutButton) signOutButton.hidden = false;
         syncChartVisibility();
         els.saveStatus.textContent = "Прогрес зберігається на сервері";

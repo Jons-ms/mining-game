@@ -28,7 +28,7 @@ test('summary: overdue bills count as debt before the server answers; the cap st
 test('the page has every element the electricity screens use and loads the script before game.js', () => {
   const html = read('index.html');
   const source = read('electricity.js') + read('game.js');
-  const ids = new Set([...source.matchAll(/\$\("((?:electricity|uahCard|sellFee|farmPower)[A-Za-z]*)"\)/g)].map((match) => match[1]));
+  const ids = new Set([...source.matchAll(/\$\("((?:electricity|sellFee|farmPower)[A-Za-z]*)"\)/g)].map((match) => match[1]));
   assert.ok(ids.size >= 15, String(ids.size));
   for (const id of ids) assert.match(html, new RegExp('id="' + id + '"'), id);
   assert.match(html, /<script src="electricity\.js\?v=[^"]+" defer><\/script>[\s\S]*<script src="game\.js/);
@@ -70,4 +70,13 @@ test('summary counts today\'s kWh from today\'s bills and the running meter', ()
     { id: 'b', hour: hour - 30 * H, kwh: 100, amount: 1000, paid: 1000, dueAt: hour - 28 * H, status: 'paid' }
   ] }, now);
   assert.equal(view.todayKwh, 54);
+});
+
+test('the electricity button is always in the bank, and no window asks to open the UAH card', () => {
+  const html = read('index.html');
+  for (const id of ['electricitySwipeButton', 'electricityOpenButton']) {
+    const tag = html.match(new RegExp('<button[^>]*id="' + id + '"[^>]*>'))[0];
+    assert.doesNotMatch(tag, /\shidden/);
+  }
+  assert.doesNotMatch(html + read('game.js'), /uahCardModal/);
 });
