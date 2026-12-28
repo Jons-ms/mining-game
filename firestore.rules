@@ -10,8 +10,11 @@ service cloud.firestore {
     }
 
     // Hourly Podium snapshot written by the server (functions/index.js); players only read it.
+    // podium/current is also public (without signing in): the site about the game (jons-ms.github.io/podium/) shows the
+    // top 10 from it. It holds only ranks, nicknames and capital (engine.buildPodium drops the UIDs), the rates and the
+    // number of players.
     match /podium/{docId} {
-      allow read: if request.auth != null;
+      allow read: if request.auth != null || docId == "current";
       allow write: if false;
     }
 
