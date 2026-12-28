@@ -4,6 +4,7 @@ APK — це обгортка (Trusted Web Activity, зібрана Bubblewrap),
 
 - Package name: `com.jonslab.cryp`. Не змінювати: для телефона це буде інший застосунок.
 - Налаштування обгортки: `android/twa-manifest.json`. Збірка: `.github/workflows/android-apk.yml`.
+- `"enableSiteSettingsShortcut": true` у `android/twa-manifest.json` не вимикати: без нього APK встановлюється, але одразу закривається при запуску (бібліотека android-browser-helper 2.8 потребує ManageDataLauncherActivity у маніфесті). Workflow перевіряє це й не збере такий APK.
 
 ## 1. Ключ підпису (один раз)
 
