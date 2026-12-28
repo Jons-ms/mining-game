@@ -1,0 +1,6 @@
+{
+  "name": "cryp-android",
+  "private": true,
+  "description": "Pins Bubblewrap for .github/workflows/android-apk.yml. The game itself does not use this folder.",
+  "dependencies": { "@bubblewrap/cli": "1.28.1" }
+}

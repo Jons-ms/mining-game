@@ -1,0 +1,129 @@
+name: Android APK
+
+# Manual only. Builds the Android app (a Trusted Web Activity made by Bubblewrap: it only opens the published site),
+# signs it and publishes it as a GitHub Release. Instructions for the owner: docs/ANDROID.md.
+#
+# The repository and its logs are public. The signing key exists only in GitHub Secrets and only in the "sign" job,
+# which runs no code from npm or Gradle: the "build" job, which does, makes an unsigned APK and never sees the key.
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: android-apk
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+
+      - name: Generate the Android project
+        working-directory: android
+        env:
+          # Android installs an update only if its version code is higher. The run number only grows.
+          VERSION_CODE: ${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          npm ci --ignore-scripts --no-audit --no-fund
+          jq --argjson code "$VERSION_CODE" '.appVersionCode = $code | .appVersion = "1.0.\($code)"' \
+            twa-manifest.json > "$RUNNER_TEMP/twa-manifest.json"
+          jq -n --arg jdk "$JAVA_HOME_17_X64" --arg sdk "$ANDROID_HOME" \
+            '{jdkPath: $jdk, androidSdkPath: $sdk}' > "$RUNNER_TEMP/bubblewrap.json"
+          mkdir "$RUNNER_TEMP/project"
+          npx --no-install bubblewrap update --skipVersionUpgrade --config="$RUNNER_TEMP/bubblewrap.json" \
+            --manifest="$RUNNER_TEMP/twa-manifest.json" --directory="$RUNNER_TEMP/project" < /dev/null
+
+      - name: Build the unsigned APK
+        run: |
+          set -euo pipefail
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          cd "$RUNNER_TEMP/project"
+          # Bubblewrap's template still names JCenter, which is closed and only redirects to Maven Central.
+          sed -i 's/jcenter()/mavenCentral()/' build.gradle
+          bash ./gradlew --no-daemon assembleRelease
+          cp app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/unsigned.apk"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-apk
+          path: ${{ runner.temp }}/unsigned.apk
+          if-no-files-found: error
+          retention-days: 1
+
+  sign:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write # to create the release
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned-apk
+
+      - name: Sign
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ] || [ -z "$ANDROID_KEYSTORE_PASSWORD" ]; then
+            echo "::error::Немає секретів ANDROID_KEYSTORE_BASE64 і ANDROID_KEYSTORE_PASSWORD. Див. docs/ANDROID.md, розділ 1."
+            exit 1
+          fi
+          umask 077
+          KEYSTORE="$RUNNER_TEMP/cryp.jks"
+          trap 'rm -f "$KEYSTORE"' EXIT
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode --ignore-garbage > "$KEYSTORE"
+          TOOLS="$ANDROID_HOME/build-tools/36.1.0"
+          "$TOOLS/zipalign" -f -p 4 unsigned.apk aligned.apk
+          "$TOOLS/apksigner" sign --ks "$KEYSTORE" --ks-key-alias cryp --ks-pass env:ANDROID_KEYSTORE_PASSWORD \
+            --out cryp.apk aligned.apk
+
+      - name: Check the signature
+        run: |
+          set -euo pipefail
+          TOOLS="$ANDROID_HOME/build-tools/36.1.0"
+          cert() { "$TOOLS/apksigner" verify --print-certs "$1" | sed -n 's/^.*certificate SHA-256 digest: //p' | head -n 1; }
+          NEW="$(cert cryp.apk)"
+          [[ "$NEW" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::Не вдалося прочитати підпис APK."; exit 1; }
+          # The certificate is public (it is inside every APK); the private key is not printed anywhere.
+          echo "CERT_SHA256=$NEW" >> "$GITHUB_ENV"
+          # Phones refuse an update signed with another key, so refuse to publish one.
+          PREVIOUS="$(gh release list --limit 100 --json tagName --jq '[.[].tagName | select(startswith("android-v"))][0] // empty')"
+          if [ -n "$PREVIOUS" ]; then
+            gh release download "$PREVIOUS" --pattern cryp.apk --output previous.apk
+            OLD="$(cert previous.apk)"
+            if [ "$OLD" != "$NEW" ]; then
+              echo "::error::Ключ підпису не той, яким підписано $PREVIOUS. Телефони не приймуть таке оновлення. Поверніть у секрети старий ключ."
+              exit 1
+            fi
+          fi
+
+      - name: Publish the release
+        env:
+          VERSION: 1.0.${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          {
+            echo "CRYP для Android, версія $VERSION. Завантажте файл **cryp.apk** нижче й відкрийте його на телефоні (Android 7 або новіший)."
+            echo
+            echo "SHA-256 сертифіката підпису: \`$CERT_SHA256\`"
+          } > notes.md
+          gh release create "android-v$VERSION" cryp.apk --target "$GITHUB_SHA" --title "CRYP для Android $VERSION" --notes-file notes.md --latest
