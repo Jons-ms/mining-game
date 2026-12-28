@@ -171,6 +171,7 @@ const REQUESTS = {
   remove: ({ uid, confirm }) => (confirm === true ? { uid: uidOf(uid) } : fail("failed-precondition", "Потрібне підтвердження видалення.")),
   grant: ({ uid }) => ({ uid: uidOf(uid) }),
   revoke: ({ uid }) => ({ uid: uidOf(uid) }),
+  impersonate: ({ uid }) => ({ uid: uidOf(uid) }),
   give: (payload) => giftOf(payload),
   bot: ({ set }) => (set === undefined ? {} : { set: normalizeBot(set) }),
   treasury: () => ({}), // the treasury of the game (lib/treasury.js): read only, nothing to change

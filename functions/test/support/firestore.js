@@ -186,7 +186,11 @@ async function withAuth(work) {
   const deleted = [];
   const originalLoad = Module._load;
   Module._load = function patched(request, ...rest) {
-    if (request === "firebase-admin/auth") return { getAuth: () => ({ deleteUser: async (uid) => { deleted.push(uid); } }) };
+    if (request === "firebase-admin/auth") return { getAuth: () => ({
+      deleteUser: async (uid) => { deleted.push(uid); },
+      // A stand-in for createCustomToken (admin impersonation): a token that simply names the uid, and the claims.
+      createCustomToken: async (uid, claims) => `token:${uid}:${JSON.stringify(claims || {})}`
+    }) };
     return originalLoad.call(this, request, ...rest);
   };
   try {
