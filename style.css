@@ -618,7 +618,7 @@ body.skins-open .toast { z-index: 70; }
 .nav-badge { display: inline-grid; place-items: center; min-width: 18px; height: 18px; margin-left: 6px; padding: 0 5px; border-radius: 99px; background: #ff7a8a; color: #1a0a0e; font-size: 11px; font-weight: 800; vertical-align: 1px; }
 .nav-badge[hidden] { display: none; }
 .bank-action-icon { position: relative; }
-#electricityOpenButton.is-idle, #electricitySwipeButton.is-idle { opacity: .45; }
+#electricityOpenButton.is-idle, #electricitySwipeButton.is-idle, #depositSwipeButton.is-idle { opacity: .45; }
 .action-badge { position: absolute; top: -4px; right: -6px; margin: 0; }
 .transfer-desktop { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; }
 .transfer-desktop .transfer-choose { flex-basis: 100%; margin-top: 0; }

@@ -30,6 +30,7 @@
   let onState = null;
   let session = 0;
   let accounts = {};
+  let others = {}; // open cards of the currencies without deposits (Bitc): there the button is dark and only explains itself
   let offset = 0; // server clock - local clock
   let data = { items: [], history: [], activeCount: 0, limit: LIMIT };
   let form = null; // { currency, term } while the form is open
@@ -72,6 +73,15 @@
     return result;
   }
 
+  let toastTimer = null;
+  function toast(text) {
+    const node = $("toast");
+    node.textContent = text;
+    node.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => node.classList.remove("show"), 2600);
+  }
+
   // ---- what is shown ----
   function centredCurrency() {
     const list = $("bankCards");
@@ -88,7 +98,10 @@
   function show() {
     const opened = Object.keys(CURRENCIES).filter((currency) => accounts[currency]);
     const busyScreen = Boolean(form || draft || withdrawing || listing);
-    $("depositSwipeButton").hidden = !functions || !accounts[centredCurrency()] || busyScreen;
+    const centred = centredCurrency();
+    const idle = Boolean(others[centred]);
+    $("depositSwipeButton").hidden = !functions || !(accounts[centred] || idle) || busyScreen;
+    $("depositSwipeButton").classList.toggle("is-idle", idle);
     $("depositOpenButton").hidden = !functions || !opened.length || busyScreen;
     $("depositForm").hidden = !form || Boolean(draft);
     $("depositRules").hidden = !draft;
@@ -366,15 +379,20 @@
     show();
   }
 
-  // Deposits exist only in the currencies above (no Bitc deposits): a Bitc card never offers one.
+  // Deposits exist only in the currencies above (no Bitc deposits): on a Bitc card the button is dark.
   bank.subscribe((next) => {
     accounts = Object.fromEntries(Object.entries(next).filter(([currency]) => CURRENCIES[currency]));
+    others = Object.fromEntries(Object.entries(next).filter(([currency]) => !CURRENCIES[currency]));
     if (form && !accounts[form.currency]) form = null;
     renderForm();
     show();
   });
   $("bankCards").addEventListener("scroll", show, { passive: true });
-  $("depositSwipeButton").addEventListener("click", () => openForm(centredCurrency()));
+  $("depositSwipeButton").addEventListener("click", () => {
+    const centred = centredCurrency();
+    if (others[centred]) toast("Депозитів у Bitc немає. Вибери картку ₴, CRYP або Blue.");
+    else openForm(centred);
+  });
   $("depositOpenButton").addEventListener("click", () => openForm(Object.keys(CURRENCIES).find((currency) => accounts[currency])));
   $("depositShowList").addEventListener("click", openList);
   $("depositListClose").addEventListener("click", () => {
