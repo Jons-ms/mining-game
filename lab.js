@@ -147,7 +147,7 @@
   // ---- Small pieces of HTML. Every value in them is a number, a server id or a text of this file. ----
   const ICONS = { back: "M15 6l-6 6 6 6", next: "M9 6l6 6-6 6", close: "M6 6l12 12M18 6L6 18", yes: "M4 13l5 5L20 6",
     swap: "M4 8h15m-4-4l4 4-4 4M20 16H5m4-4l-4 4 4 4", copy: "M8 8h12v12H8zM4 16V4h12", plus: "M12 5v14M5 12h14", alert: "M12 4v10M12 19v1", search: "M4 4h10v10H4zM15 15l5 5",
-    into: "M12 4v12M7 11l5 5 5-5M5 20h14", out: "M12 17V5M7 10l5-5 5 5M5 20h14", light: "M13 3L6 13h5l-1 8 7-11h-5z",
+    into: "M12 4v12M7 11l5 5 5-5M5 20h14", out: "M12 17V5M7 10l5-5 5 5M5 20h14", turn: "M4 3h7v13H4zM13 20h8v-7h-7M15 3c3 0 5 2 5 5m-3-2l3 3 3-3", light: "M13 3L6 13h5l-1 8 7-11h-5z",
     chip: "M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4", bank: "M3 9l9-6 9 6zM5 12v6M10 12v6M14 12v6M19 12v6M3 21h18", vaultBank: "M3 3h18v16H3zM6 19v2M18 19v2M12 7v8M8 11h8"
   };
   const icon = (name) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[name]}"></path></svg>`;
@@ -329,14 +329,16 @@
   }
 
   // Over the building: the debt under the title, the cards that have stopped at the bottom (said once, on the entry).
-  function alerts({ lab, now, auction, exchange }, note) {
+  // `turn`: the advice to turn the phone on its side; it waits until the message about the cards is closed.
+  function alerts({ lab, now, auction, exchange }, note, turn = false) {
     const { debt } = live(lab, now);
     const worn = placed(lab).filter((item) => item.card.worn);
     const [title, more] = worn.length === 1 ? [`Карта ${CHIP_NAMES[worn[0].card.chip] || ""} зупинилась`, "Їй потрібен ремонт на мультистанку."] : ["Зупинились " + count(worn.length, "карта", "карти", "карт"), "Їм потрібен ремонт на мультистанку."];
     const news = debt > 0 ? null : (auction && auction.strip()) || (exchange && exchange.strip()); // the debt goes first: there is one place at the top
     return (debt > 0 ? `<button type="button" class="lab-strip" data-do="open" data-arg="meter"><span>Борг ${uah(debt)}</span><span>Сплатити →</span></button>` : "")
       + (news ? `<button type="button" class="lab-strip news" data-do="open" data-arg="${news[1]}"><span>${news[0]}</span><span>${isFair(news[1]) ? "Ринок монет" : "Аукціон"} →</span></button>` : "")
-      + (note && worn.length ? `<div class="lab-note" role="status"><div><b>${title}</b><p>${more}</p></div><button type="button" data-do="noted" aria-label="Закрити">${icon("close")}</button>${button(lab.multi ? "До мультистанка" : "Купити мультистанок · " + uah(PRICES.multi), "open", { arg: "multi", kind: "gold" })}</div>` : "");
+      + (note && worn.length ? `<div class="lab-note" role="status"><div><b>${title}</b><p>${more}</p></div><button type="button" data-do="noted" aria-label="Закрити">${icon("close")}</button>${button(lab.multi ? "До мультистанка" : "Купити мультистанок · " + uah(PRICES.multi), "open", { arg: "multi", kind: "gold" })}</div>`
+        : turn ? `<div class="lab-note turn" role="status"><i>${icon("turn")}</i><div><b>Поверни телефон</b><p>Горизонтально лабораторію видно краще. Якщо екран не повертається, увімкни автоповорот.</p></div><button type="button" data-do="turned" aria-label="Закрити">${icon("close")}</button></div>` : "");
   }
 
   const adminIcon = () => '<button type="button" class="lab-admin-icon" data-do="admin" aria-label="Адмін-консоль гри">\u2699</button>';
@@ -1210,6 +1212,7 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
     let wait = false; // a request is on the way
     let tries = null; // the last attempts this device kept before the server did
     let note = false; // the message about the cards that have stopped: once, on the entry
+    let turnAt = null, turn = false; // when to advise a turn of the phone (null: not in this visit); the advice is on the screen
     let book = null; // the open guide
     let made = null; // the card that has just been assembled, shown over everything
     let camera = { x: 0, cabin: null };
@@ -1273,6 +1276,33 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
       toastTimer = setTimeout(() => el && el.toast.replaceChildren(), 4000);
     }
 
+    // ---- The phone on its side ----
+    // Told once on a device, some seconds after the way in, and only to a player who holds the phone upright.
+    const TURN_AFTER_MS = 7000;
+    const turnKey = () => "crypLabTurn:" + host.uid;
+    const isPhone = () => typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches && Math.min(size().width, size().height) < FLAT;
+    function planTurn() {
+      let told = false;
+      try { told = localStorage.getItem(turnKey()) === "1"; } catch (error) { /* no storage: told on every visit */ }
+      turnAt = told || !isPhone() ? null : Date.now() + TURN_AFTER_MS;
+    }
+    function checkTurn() {
+      if (turn && flat()) turn = false; // turned: nothing more to say
+      if (turnAt === null || Date.now() < turnAt) return;
+      // It waits while something else is on the screen: a panel, the guide, a new card, the cat, the message about the cards.
+      if (!flat() && (ui.sel || ui.ride !== null || made || book || petBar() || (note && placed(lab).some((item) => item.card.worn)) || (studio && studio.arranging()) || el.made.firstChild)) return;
+      turnAt = null;
+      turn = !flat();
+      try { localStorage.setItem(turnKey(), "1"); } catch (error) { /* told again on the next visit */ }
+    }
+    // The installed game on Android is held upright by its manifest. Inside the laboratory it may turn; the Farm stays upright.
+    // A browser that does not allow it (a usual tab, iPhone) refuses, and nothing changes there.
+    function freeTurn(on) {
+      const way = typeof screen === "undefined" ? null : screen.orientation;
+      if (!way || !way.lock) return;
+      try { if (on) way.lock("any").catch(() => {}); else way.unlock(); } catch (error) { /* not allowed here */ }
+    }
+
     // ---- Drawing the screen ----
     function render(animated = null, opened = false) {
       if (!el) return;
@@ -1308,10 +1338,11 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
       // tells the game who is an administrator (initPlayer -> { admin: true }), and refuses the console to anybody else.
       patch(el.icon, (host.isAdmin && host.isAdmin() ? adminIcon() : "") + bookIcon(c));
       patch(el.made, made ? madeScreen(made) : (exchange && exchange.bigScreen()) || (auction ? auction.wonScreen() : ""));
+      checkTurn();
       const tools = studio && !ui.sel && ui.floor === 2 && ui.ride === null ? studio.low() : "";
       const pet = petBar();
       patch(el.low, pet || tools + (ui.sel || isWide() || flat() || (studio && studio.arranging()) ? "" : minimap(c))); // a wide screen shows the floor whole; a phone on its side has no room
-      patch(el.alerts, ui.sel ? "" : alerts(c, note && !pet));
+      patch(el.alerts, ui.sel ? "" : alerts(c, note && !pet, turn && !pet && !(studio && studio.arranging())));
       el.panel.hidden = !ui.sel;
       el.panel.classList.toggle("studio", Boolean(ui.sel) && isMenu(ui.sel));
       el.panel.classList.toggle("hall", Boolean(ui.sel) && (isHall(ui.sel) || isFair(ui.sel)));
@@ -1874,6 +1905,7 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
       remove,
       cards: needCards,
       noted: () => { note = false; render(); },
+      turned: () => { turn = false; render(); },
       buyMulti: () => act("buyMulti"),
       fix,
       repair: async (id) => { if (studio) await studio.flush(); if (await send("repair", { cardId: id })) shut(); else askCards(); },
@@ -2229,7 +2261,8 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
       session += 1;
       host = next;
       lab = cards = night = tries = made = book = bank = swipe = gaveUp = null;
-      looked = false;
+      looked = turn = false;
+      turnAt = null;
       wait = skipped = false;
       leaving = hurry = null;
       ui = freshUi();
@@ -2240,6 +2273,7 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
       el.root.classList.add("still"); // until stir()
       document.documentElement.classList.add("lab-open");
       cover(true);
+      freeTurn(true);
       if (!again || !(history.state && history.state.crypLab)) history.pushState({ crypLab: true }, ""); // one entry, also when it plays again
       window.addEventListener("popstate", out);
       document.addEventListener("visibilitychange", onShow);
@@ -2291,6 +2325,7 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
       document.removeEventListener("keydown", onKey);
       document.documentElement.classList.remove("lab-open");
       cover(false);
+      freeTurn(false);
       if (book) book.destroy();
       if (city) city.stop();
       if (studio) studio.destroy();
@@ -2454,7 +2489,7 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
       stir();
     }
     // The machines, the servers and the lights begin to move only when the camera has stopped: about a hundred layers less for the way in.
-    function stir() { el.root.classList.remove("still"); }
+    function stir() { el.root.classList.remove("still"); planTurn(); }
     function inside() {
       night = null;
       el.lab.classList.remove("away");

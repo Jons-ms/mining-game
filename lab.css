@@ -163,6 +163,9 @@
 .lab-note p { color: #C9C0EE; font-size: 18px; line-height: 19px; }
 .lab-note > button:not(.lab-btn) { display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; background: #1A1442; box-shadow: inset 0 0 0 2px #FBBF24; }
 .lab-note .lab-btn { grid-column: 1 / 3; }
+.lab-note.turn { grid-template-columns: 40px minmax(0, 1fr) 44px; align-items: center; border-color: #3FE0FF; box-shadow: 4px 4px 0 #1689B8; }
+.lab-note.turn > i svg { width: 40px; height: 40px; stroke: #3FE0FF; stroke-width: 1.8; }
+.lab-note.turn > button { box-shadow: inset 0 0 0 2px #3FE0FF; }
 
 /* ---- Panels ---- */
 .lab-panel { position: absolute; left: max(0px, calc(50% - 240px)); bottom: 0; display: flex; flex-direction: column; gap: 14px; width: min(100%, 480px); max-height: calc(100% - 84px - var(--safe-top)); padding: 16px 16px 0; background: #0C0822; border-top: 3px solid var(--c); box-shadow: 0 -10px 30px rgba(10, 7, 34, .8); }

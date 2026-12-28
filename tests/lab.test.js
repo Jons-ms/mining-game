@@ -486,6 +486,14 @@ test('the printed receipt: what has been paid, the Fund, what is left', () => {
   assert.match(printed({ kind: 'pay', amount: 500, owed: 0, before: 500 }), /За світло 500 ₴ У Фонд, 30 % оплати 150 ₴ Сплачено 500 ₴/, 'an answer without parts');
 });
 
+test('the advice to turn the phone waits for the note about the worn cards', () => {
+  const told = (cards, note, turn) => words(lab.alerts(context(publicLab(() => {}, cards), {}), note, turn));
+  assert.match(told([], true, true), /^Поверни телефон Горизонтально /);
+  assert.equal(told([], true, false), '');
+  assert.match(told([card('a', { worn: true })], true, true), /^Карта CRYP зупинилась(?!.*Поверни)/);
+  assert.match(told([card('a', { worn: true })], false, true), /^Поверни телефон/);
+});
+
 test('worn cards: the note on the entry, the card, the way to the multi-machine', () => {
   const worn = card('a', { worn: true });
   const value = publicLab((stored) => { stored.raw = { cu: 36, al: 0, pl: 75, si: 9 }; }, [worn, strong]);
