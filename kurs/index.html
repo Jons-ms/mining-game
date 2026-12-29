@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="uk">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#07090e">
+  <meta name="robots" content="noindex">
+  <title>CRYP Курс</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/png" sizes="32x32" href="../icons/favicon-32.png">
+  <link rel="stylesheet" href="kurs.css">
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js" defer></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js" defer></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js" defer></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-functions-compat.js" defer></script>
+  <script src="../firebase-config.js" defer></script>
+  <script src="../market-history.js" defer></script>
+  <script src="../bitc-chart.js" defer></script>
+  <script src="kurs.js" defer></script>
+</head>
+<body>
+  <form class="login" id="login" hidden>
+    <h1>Курси CRYP</h1>
+    <p>Увійди один раз своїм акаунтом гри. Телефон запам'ятає вхід.</p>
+    <label for="nick">Нікнейм</label>
+    <input id="nick" autocomplete="username" autocapitalize="off" spellcheck="false" required>
+    <label for="password">Пароль</label>
+    <input id="password" type="password" autocomplete="current-password" required>
+    <button type="submit" id="enter">Увійти</button>
+    <button type="button" id="google" class="plain">Увійти через Google</button>
+    <p id="loginMessage" role="alert"></p>
+  </form>
+
+  <main class="board" id="board" hidden>
+    <header>
+      <span id="status" role="status">Завантаження…</span>
+      <time id="clock"></time>
+    </header>
+    <section class="rates" id="rates"></section>
+    <section class="coins" id="coins" aria-label="Монети гравців" hidden></section>
+    <p class="warning" id="warning" hidden></p>
+  </main>
+
+  <nav class="tools" id="tools" hidden>
+    <button type="button" id="full">На весь екран</button>
+    <button type="button" id="install" hidden>Встановити</button>
+    <button type="button" id="leave" class="plain">Вийти з акаунта</button>
+  </nav>
+</body>
+</html>
