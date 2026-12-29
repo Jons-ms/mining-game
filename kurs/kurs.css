@@ -1,0 +1,50 @@
+/* The rate screen for an old phone on a stand (kurs/). Sizes follow the screen, so it reads from across the room. */
+* { box-sizing: border-box; margin: 0; }
+[hidden] { display: none !important; }
+html, body { height: 100%; }
+body { background: #07090e; color: #f1f4fb; font-family: system-ui, Roboto, sans-serif; overflow: hidden; -webkit-tap-highlight-color: transparent; }
+
+.board { position: fixed; inset: 0; display: flex; flex-direction: column; padding: 14px 20px; }
+header { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; color: #9aa6bd; font-size: clamp(13px, 3.6vmin, 24px); }
+header.offline #status { color: #ff8d9b; }
+#clock { font-variant-numeric: tabular-nums; }
+
+.rates { flex: 1; min-height: 0; display: grid; grid-template-rows: repeat(3, minmax(0, 1fr)); }
+.rate { min-height: 0; display: grid; align-content: center; align-items: center; gap: 4px 14px; grid-template: "name change" auto "price price" auto "line line" minmax(0, 9vh) / 1fr auto; }
+.rate + .rate { border-top: 1px solid #1b2232; }
+.name { grid-area: name; display: flex; align-items: center; gap: .4em; font-size: clamp(18px, 5.5vmin, 40px); font-weight: 650; }
+.sign { width: 1.15em; height: 1.15em; background: var(--color); -webkit-mask: var(--sign) center / contain no-repeat; mask: var(--sign) center / contain no-repeat; }
+.price { grid-area: price; color: var(--color); font-size: min(17vw, 12vh); line-height: 1.05; font-weight: 750; letter-spacing: -.03em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.change { grid-area: change; font-size: clamp(16px, 4.8vmin, 34px); font-weight: 600; color: #9aa6bd; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.up { color: #80f0bd; }
+.down { color: #ff8d9b; }
+.line { grid-area: line; width: 100%; height: 100%; overflow: visible; }
+.line path { fill: none; stroke: var(--color); stroke-width: 2; vector-effect: non-scaling-stroke; opacity: .75; }
+.cryp { --color: #80f0bd; --sign: url("../assets/coins/cryp.svg"); }
+.blue { --color: #4da3ff; --sign: url("../assets/coins/blue.svg"); }
+.bitc { --color: #f39a2c; --sign: url("../assets/coins/bitc.svg"); }
+
+.coins { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 24px; padding-top: 10px; border-top: 1px solid #1b2232; font-size: clamp(14px, 4.2vmin, 28px); }
+.coin { display: flex; justify-content: space-between; gap: 10px; }
+.coin span { color: #9aa6bd; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.coin b { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.warning { padding-top: 8px; color: #ffc56b; font-size: 14px; }
+
+@media (orientation: landscape) {
+  .rate { grid-template: "name line price" auto "change line price" auto / max(138px, 20vw) minmax(0, 1fr) auto; gap: 2px 24px; }
+  .price { font-size: min(11vw, 21vh); min-width: 4.6em; text-align: right; }
+  .line { height: 15vh; }
+  .coins { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+
+.tools { position: fixed; left: 0; right: 0; bottom: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; padding: 16px; background: #0d1018; border-top: 1px solid #2a3448; }
+button { min-height: 48px; padding: 0 20px; border: 0; border-radius: 10px; background: #80f0bd; color: #081a15; font: inherit; font-weight: 700; }
+button.plain { background: #1b2232; color: #f1f4fb; }
+button:disabled { opacity: .5; }
+
+.login { max-width: 360px; height: 100%; margin: 0 auto; padding: 24px 20px; display: flex; flex-direction: column; justify-content: safe center; gap: 10px; overflow: auto; }
+.login h1 { font-size: 26px; }
+.login p { color: #9aa6bd; line-height: 1.45; }
+.login label { margin-top: 6px; font-size: 14px; }
+.login input { min-height: 48px; padding: 0 14px; border: 1px solid #2a3448; border-radius: 10px; background: #101522; color: inherit; font: inherit; font-size: 16px; }
+.login #loginMessage { min-height: 1.45em; color: #ff8d9b; }
