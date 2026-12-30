@@ -76,14 +76,15 @@ function world() {
   };
   return { act, labs, board: () => board, seen: (uid) => ({ ...engine.publicLab(labs[uid]), coins: C.publicBoard(board, uid, NOW) }) };
 }
-function menu(seen, { room = 'rates', open = true, readNews = null } = {}) {
+function menu(seen, { room = 'rates', open = true, readNews = null, ...more } = {}) {
   const host = { open, kept: null, sent: [], now: NOW };
   const tag = (value, ...rest) => `<p>${[value, ...rest].join(' ')}</p>`, num = (value, digits = 0) => value.toLocaleString('uk-UA', { maximumFractionDigits: digits });
   const now = self.CrypLabExchange.create({
     kit: { uah: (value) => num(value, 2) + ' ₴', num, row: (name, value) => tag(name, value), text: (value) => tag(value), warn: (value) => tag(value), none: (value) => tag(value), digits: String, count: (n, one, few, many) => `${n} ${n === 1 ? one : n < 5 ? few : many}` },
     open: () => host.open, now: () => host.now, money: () => seen.vault.uah, debt: () => 0, busy: () => false, render() {}, design: () => ({ coins: [] }), nick: () => 'X', goto(id) { now.enter(id.slice(2)); }, toServer() {},
     lab: () => seen, cards: () => [], placed: () => [], mined: (id) => seen.mined[id] || 0, readNews: () => readNews, keepNews: (ids) => { host.kept = plain(ids); },
-    toast() {}, send: async (type, payload) => { host.sent.push({ do: type, ...plain(payload) }); return null; }
+    toast() {}, send: async (type, payload) => { host.sent.push({ do: type, ...plain(payload) }); return null; },
+    vault: () => seen.vault, rates: () => ({}), ...more
   });
   now.adopt(seen.coins, seen);
   now.enter(room);
@@ -98,7 +99,7 @@ test('the lists: own coins and bought ones, nothing typed by a player becomes a 
   assert.match(menu(w.seen('ann')).text(), /власна монета/);
   assert.match(menu(w.seen('bob')).text(), /від ANN 500 ₴/);
   assert.match(menu(w.seen('bob'), { room: 'purse' }).text(), /куплена монета 9 700 ₴/);
-  for (const uid of ['ann', 'bob']) for (const room of ['rates', 'purse', 'issue']) { const m = menu(w.seen(uid), { room }); assert.doesNotMatch(m.panel().body + m.world(), /<b>Сова|undefined|NaN/); }
+  for (const uid of ['ann', 'bob']) for (const room of ['rates', 'trade', 'purse', 'issue']) { const m = menu(w.seen(uid), { room }); assert.doesNotMatch(m.panel().body + m.world(), /<b>Сова|undefined|NaN/); }
 });
 
 test('the cards of the vault: every coin the player has a number for, also when none of them is left', () => {
@@ -208,6 +209,38 @@ test('Bitc from the exchange: first in the list, for the rate + 3 %, a part of a
   empty.act('view:bitc');
   assert.match(empty.text(), /розкуплено/);
   assert.doesNotMatch(empty.panel().body + empty.world(), /undefined|NaN/);
+});
+
+test('the exchange: the rates of everything, own coins too; CRYP, Blue and Bitc of the vault are sold', async () => {
+  const w = world(), vault = { cryp: 1000.5678, blue: 0, bitc: 30 }, bitcMarket = { rate: 1000, ask: 1030, stock: 0, most: 20, sell: 20 };
+  const history = async () => ({ cryp: [[NOW - C.DAY_MS / 2, 1.6], [NOW - 60000, 1.8]] });
+  w.act('ann', { do: 'issue', id: 'c1', n: 100, price: 500, share: 50 });
+  const open = (over = {}, seen = {}) => menu({ ...w.seen('ann'), bitcMarket, ...seen }, { room: 'trade', vault: () => vault, rates: () => ({ cryp: 2, blue: 10 }), history, ...over });
+  const m = open(), type = (value) => m.input({ dataset: { exchange: 'n' }, value, selectionStart: value.length });
+  m.panel(); await null; await null;
+  assert.match(m.text(), /CRYP є 1 000,56 2 ₴ \+25 % Blue є 0 10 ₴ Bitc є 30 1 000 ₴ Монети гравців .*Сова.* власна монета 1 000 ₴/);
+  m.act('view:x:cryp');
+  assert.match(m.text(), /Курс 2 ₴ За добу \+25 % .*Скільки CRYP 25 % 50 % Усі Отримаєш — Продати$/);
+  assert.match(m.panel().body, /<svg/);
+  type('1001');
+  assert.match(m.text(), /У Сховищі лише 1 000,56 CRYP/);
+  type('100,5');
+  m.act('step:exSure');
+  assert.match(m.text(), /Продати CRYP\? .*Отримаєш ≈ 201 ₴/);
+  m.act('stay:'); m.act('step:exSure');
+  m.act('sellMoney:cryp'); await null;
+  type('1000,56'); m.act('sellMoney:cryp'); await null;
+  assert.deepEqual(m.host.sent, [{ do: 'sellMoney', currency: 'cryp', n: 100.5, least: 180.9 }, { do: 'sellMoney', currency: 'cryp', all: true, least: 1801.02 }]);
+  m.host.sent.forEach((one) => assert.doesNotThrow(() => C.checkSaleRequest(one)));
+  m.act('back:'); m.back(); m.act('view:x:blue');
+  assert.match(m.text(), /У Сховищі немає Blue/);
+  m.act('view:x:bitc'); type('21');
+  assert.match(m.text(), /не більше 20 Bitc/);
+  const poor = open({ debt: () => 5 }); poor.act('view:x:cryp'); poor.input({ dataset: { exchange: 'n' }, value: '100', selectionStart: 3 });
+  assert.match(poor.text(), /−20 % 40 ₴ Отримаєш ≈ 160 ₴/);
+  const old = open({ history: undefined }, { bitcMarket: null }); old.act('view:x:cryp');
+  assert.match(old.text(), /щойно оновиться сервер/);
+  assert.doesNotMatch(old.panel().body + old.world() + old.panel().foot, /undefined|NaN|data-arg="step:exSure/);
 });
 
 // ---- The window ----

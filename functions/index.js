@@ -26,6 +26,7 @@ const requestService = require("./lib/request-service.js");
 const requestRules = require("./lib/requests.js");
 const cardNumberService = require("./lib/card-number-service.js");
 const market = require("./lib/market.js");
+const marketStore = require("./lib/market-store.js");
 const marketClock = require("./lib/market-clock.js");
 const bitcStore = require("./lib/bitc-store.js");
 const bitcMarket = require("./lib/bitc-market.js");
@@ -135,29 +136,10 @@ function storedDoc(state) {
   return { ...state, serverManaged: true, schema: 2, updatedAt: FieldValue.serverTimestamp() };
 }
 
-const combinedRatesRef = () => getDb().collection("market").doc(market.COMBINED_RATES_DOC_ID);
-const legacyRateRef = (currency) => getDb().collection("market").doc(market.RATES[currency].docId);
-
-// The stored rates ({ cryp, blue } raw data) from market/rates; until that document exists (the first market step after
-// this version is deployed creates it), from the old per-currency documents. `get` is transaction.get or ref.get().
-async function readStoredRates(get) {
-  const combined = await get(combinedRatesRef());
-  if (combined.exists) return { stored: market.storedFromCombined(combined.data()), combinedExists: true };
-  const snapshots = await Promise.all(market.CURRENCIES.map((currency) => get(legacyRateRef(currency))));
-  const stored = {};
-  market.CURRENCIES.forEach((currency, index) => {
-    if (snapshots[index].exists) stored[currency] = snapshots[index].data();
-  });
-  return { stored, combinedExists: false };
-}
-
-async function readRates(transaction) {
-  const { stored } = await readStoredRates((ref) => transaction.get(ref));
-  return {
-    cryp: stored.cryp ? Number(stored.cryp.price) : NaN,
-    blue: stored.blue ? Number(stored.blue.price) : NaN
-  };
-}
+const combinedRatesRef = () => marketStore.combinedRatesRef(getDb());
+const legacyRateRef = (currency) => marketStore.legacyRateRef(getDb(), currency);
+const readStoredRates = (get) => marketStore.readStoredRates(getDb(), get);
+const readRates = (transaction) => marketStore.readRates(getDb(), transaction);
 
 // The new game.js sends { client: 2 } with initPlayer and heartbeat; anything else is a tab running the old game.js.
 function isLegacyClient(request) {

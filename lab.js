@@ -1532,7 +1532,7 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
         const state = () => live(lab, host.serverNow());
         exchange = traded = window.CrypLabExchange.create({
           kit: { uah, num, row, text, warn, none, digits, count }, open: () => Boolean(ui && ui.sel && isFair(ui.sel)), readNews: () => readNews(coinNewsKey()), keepNews: (ids) => keepNews(ids, coinNewsKey()),
-          now: () => host.serverNow(), money: () => state().vault.uah, debt: () => state().debt, busy: () => wait, render: () => render(), toast: (message) => toast(message),
+          now: () => host.serverNow(), money: () => state().vault.uah, vault: () => state().vault, rates: () => (host.rates ? host.rates() : {}), history: host.rateHistory, debt: () => state().debt, busy: () => wait, render: () => render(), toast: (message) => toast(message),
           design: () => (studio ? studio.design() : {}), nick: () => host.player().playerName || "CRYP", goto: (id, more) => go(id, more), toServer, 
           send: async (type, payload) => {
             const had = lab.coinCards || {}, data = await send("coins", { ...payload, do: type });

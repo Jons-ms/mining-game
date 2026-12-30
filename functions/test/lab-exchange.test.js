@@ -269,6 +269,28 @@ test("Bitc sold on the exchange lie on the market of the laboratory; a player bu
   await rejects(call("bob", "coins", { do: "buyBitc", n: 1, most: 5000 }), "failed-precondition", /борг/);
 });
 
+test("the exchange of the laboratory: CRYP, Blue and Bitc of the vault for the common rate, the hryvnias into the vault", async () => {
+  const { db, call, stored, uah, change } = setup({ ann: { uah: 5 } });
+  change("ann", (value) => { value.vault.cryp = 1000.123456; value.vault.blue = 50; value.vault.bitc = 30; });
+  const sale = (payload, opId) => call("ann", "coins", { do: "sellMoney", least: 0, ...payload }, opId);
+  for (const bad of [{ currency: "uah", n: 1 }, { currency: "constructor", n: 1 }, { currency: "cryp", n: 0 }, { currency: "cryp", n: -5 }, { currency: "cryp", n: "5" }, { currency: "cryp" }, { currency: "bitc", n: 20.01 }, { currency: "cryp", n: 1, least: null }, { currency: "cryp", n: 0.001 }]) await rejects(sale(bad), "invalid-argument");
+  await rejects(sale({ currency: "blue", n: 50.01 }), "failed-precondition", /немає/);
+  await rejects(sale({ currency: "blue", n: 10, least: 101 }), "failed-precondition", /Курс/);
+  assert.deepEqual([uah("ann"), stored("ann").vault.blue], [5, 50]);
+  const first = await sale({ currency: "cryp", n: 100, least: 200 }, "sell-money-once");
+  await sale({ currency: "cryp", n: 100, least: 200 }, "sell-money-once");
+  assert.deepEqual([first.result, uah("ann"), stored("ann").vault.cryp, first.lab.bitcMarket], [{ n: 100, sum: 200, fee: 0 }, 205, 900.123456, undefined]);
+  await sale({ currency: "cryp", all: true });
+  assert.deepEqual([uah("ann"), stored("ann").vault.cryp], [2005.25, 0]);
+  const before = db.read("market/bitc"), gross = cents(bitcMarket.sell(bitcMarket.marketAt(before, clock, Buffer.from(db.read("bitcMarket/key").secret, "base64")), 20).gross);
+  const big = await sale({ currency: "bitc", all: true });
+  assert.deepEqual([big.result.n, big.result.sum, stored("ann").vault.bitc, big.lab.bitcMarket.stock, db.read("market/bitc").n], [20, gross, 10, 20, 20]);
+  assert.equal(big.bitcRate.price, big.lab.bitcMarket.rate);
+  change("ann", (value) => { value.electricity.debt = 100000; });
+  const money = uah("ann"), owed = await sale({ currency: "blue", n: 10 });
+  assert.deepEqual([owed.result, cents(uah("ann") - money), db.read("treasury/main").sources.debtFee.uah], [{ n: 10, sum: 80, fee: 20 }, 80, 20]);
+});
+
 test("how often Firestore is asked", async () => {
   const { act, call, db, fns, play } = setup({ ann: { fund: 100000, mined: { c1: 100 }, field: [card("a")] }, bob: { uah: 900000 }, kit: { field: [card("b", { chip: "bitc", chipQ: undefined })] } });
   await call("ann", "state"); await call("bob", "state"); // the access and the key of the noise are read once a minute
