@@ -43,6 +43,15 @@
       + `Гравець, який купить на 100 ₴, може здати монети назад: одразу за ${Math.round(back * (1 - FEE))} ₴, через 30 днів${on && grow ? ", якщо бот працюватиме," : " (без зростання резерву)"} — приблизно за <strong>${get} ₴</strong>.`;
   }
 
+  // «Що таке забезпечення?» in the window of a new batch, with the numbers that are typed there.
+  function why({ price, back, grow }, on) {
+    const row = (from, to, words) => `<li${back >= from && back <= to ? ' class="is-now"' : ""}><strong>${from}–${to} %</strong> ${words}</li>`;
+    return `<p>Це частина ціни, яку бот одразу кладе в резерв монети. За гроші з резерву гравець може будь-коли здати монету назад, навіть якщо її ніхто не купує.</p>
+      <p>Зараз за кожною монетою ціною ${money(price)} ₴ лежатиме <strong>${money(price * back / 100)} ₴</strong>. Якщо гравець здасть її одразу, отримає ${money(price * back / 100 * (1 - FEE))} ₴: 3 % — комісія.${on && grow ? ` Поки бот увімкнений, резерв щодня росте на ${money(grow)} %.` : ""}</p>
+      <ul>${row(10, 59, "Боту дешевше, але гравець ризикує більше.")}${row(60, 79, "Середина: підходить для більшості монет.")}${row(80, 95, "Гравцеві майже без ризику, але боту дорожче.")}</ul>
+      <p>Більше забезпечення — охочіше купують. Згодом його можна підсилити кнопкою «Додати в резерв», але забрати гроші, поки партія відкрита, не можна.</p>`;
+  }
+
   // ---- The state ----
 
   function planText({ settings, next, coins, others, now }) {
@@ -115,10 +124,15 @@
 
   // ---- The windows ----
 
-  const batchFields = ({ n, price, back }) => { const { limits } = view(); return `<div class="coinbot-numbers">${field("cn_n", "Скільки монет", "", n, limits.n)}${field("cn_price", "Ціна однієї, ₴", "", price, limits.price)}${field("cn_back", "Забезпечення, %", "", back, limits.back)}</div><p class="hint" id="cn_out"></p>`; };
+  const batchFields = ({ n, price, back }) => { const { limits } = view(); return `<div class="coinbot-numbers">${field("cn_n", "Скільки монет", "", n, limits.n)}${field("cn_price", "Ціна однієї, ₴", "", price, limits.price)}${field("cn_back", "Забезпечення, %", "", back, limits.back)}</div><p class="hint" id="cn_out"></p>
+    <details class="coinbot-why"><summary>Що таке забезпечення?</summary><div class="hint" id="cn_why"></div></details>`; };
   const batchNow = () => ({ n: Number($("cn_n").value), price: Number($("cn_price").value), back: Number($("cn_back").value) });
   function watchBatch() {
-    const { settings } = view(), show = () => { $("cn_out").innerHTML = forecast({ ...batchNow(), grow: settings.grow }, settings.on); };
+    const { settings } = view(), show = () => {
+      const batch = { ...batchNow(), grow: settings.grow };
+      $("cn_out").innerHTML = forecast(batch, settings.on);
+      $("cn_why").innerHTML = why(batch, settings.on);
+    };
     ["cn_n", "cn_price", "cn_back"].forEach((id) => $(id).addEventListener("input", show));
     show();
   }
