@@ -495,7 +495,7 @@
   // the old per-currency documents for the tab (functions/lib/market-clock.js, legacyMirror).
   const CLIENT_VERSION = 2;
   // The laboratory (lab.js, lab-night.js, lab-book.js, lab.css) is loaded only when the player goes in; this version is its cache key.
-  const LAB_VERSION = "20261230-1";
+  const LAB_VERSION = "20261230-2";
   const labNumbers = window.CrypLabNumbers || null;
   let actionBusy = false;
   let stateEpoch = 0;
@@ -589,6 +589,7 @@
       // An action finished while this request was in flight: its state is newer, keep it.
       if (epoch === stateEpoch && !actionBusy) {
         applyServerState(response.data);
+        noteLabPurse(response.data);
         if (window.CrypLab && response.data && response.data.lab) window.CrypLab.receive(response.data.lab);
       }
       else if (response.data && response.data.bitcRate) applyBitcRate(response.data.bitcRate);
@@ -1127,6 +1128,7 @@
     shopTab = tab;
     labShopAsk = null;
     renderShop();
+    loadLabPurse();
   }
 
   function shopTabs() {
@@ -1149,7 +1151,9 @@
     // The shop is drawn anew with every state from the server: a kilogram field that is being typed in keeps its focus.
     const typing = document.activeElement && document.activeElement.dataset && document.activeElement.dataset.kg;
     els.shop.replaceChildren();
-    $("shopCash").textContent = wholeMoney(state.cash);
+    const fromVault = shopTab === "lab" && Boolean(labNumbers) && state.hasLab, purse = labPurse();
+    $("shopCashLabel").textContent = fromVault ? "У Сховищі" : "На рахунку";
+    $("shopCash").textContent = !fromVault ? wholeMoney(state.cash) : purse === null ? "…" : wholeMoney(purse);
     const hasLabTab = Boolean(labNumbers); // every player sees the goods of the laboratory; buying waits for the laboratory itself
     if (!hasLabTab) shopTab = "farm";
     else els.shop.append(shopTabs());
@@ -1164,6 +1168,31 @@
   // ---- The laboratory: the banner under the menu (on every page), the section in the Shop and the way in. The rest is in lab.js. ----
   let labOpen = false; // the server lets this account see the laboratory (labConfig/access)
   let labLoading = null;
+  // The hryvnias in the vault of the laboratory: they pay for its raw material and chips in the Shop. null: not known yet.
+  let labPurseSeen = { uid: null, uah: null };
+  const labPurse = () => (labPurseSeen.uid === currentUserUID ? labPurseSeen.uah : null);
+  const labCanPay = (sum) => state.hasLab && labPurse() !== null && labPurse() >= sum;
+  function noteLabPurse(data) {
+    const vault = data && data.lab && data.lab.vault;
+    if (!vault || !Number.isFinite(vault.uah)) return;
+    const changed = labPurse() !== vault.uah;
+    labPurseSeen = { uid: currentUserUID, uah: vault.uah };
+    if (changed && currentPageName === "shop" && shopTab === "lab") renderShop();
+  }
+  // Asked for each time the goods of the laboratory are opened: money may have come into the vault meanwhile.
+  async function loadLabPurse() {
+    const functions = functionsClient(), uid = currentUserUID, epoch = stateEpoch;
+    if (shopTab !== "lab" || !labNumbers || !state.hasLab || !functions || !serverReady) return;
+    try {
+      const data = await callServer(functions.httpsCallable("labAction"), { type: "state", payload: {} });
+      // A purchase finished while this was in flight: its answer is newer.
+      if (uid === currentUserUID && (epoch === stateEpoch || labPurse() === null)) noteLabPurse(data);
+    } catch (error) {
+      console.warn("Сховище не прочитано:", error);
+      if (uid === currentUserUID && labPurse() === null) showToast(errorMessage(error));
+    }
+  }
+
   let labShopAsk = null; // the item whose purchase waits for a confirmation
   const labKilograms = { cu: 1, al: 1, pl: 1, si: 1 };
   let bankAccounts = {};
@@ -1253,6 +1282,7 @@
       const data = await callServer(functions.httpsCallable("labAction"), { type, payload, opId: makeOpId() });
       if (!looks) stateEpoch += 1; // a heartbeat still in flight is older than this answer
       applyServerState(data);
+      noteLabPurse(data);
       return data;
     } catch (error) {
       if (!looks) console.error("Дія лабораторії не виконана:", error);
@@ -1275,6 +1305,7 @@
       const answer = await callServer(functions.httpsCallable("bankTransfer"), { ...data, action, ...(action === "labCreate" ? { opId: makeOpId() } : {}) });
       if (!reads) stateEpoch += 1;
       if (answer.state) applyServerState(answer);
+      noteLabPurse(answer);
       return answer;
     } catch (error) {
       if (!reads) console.error("Операцію банку не виконано:", error);
@@ -1442,6 +1473,7 @@
       showToast(done);
     } catch (error) {
       showToast(error.message);
+      loadLabPurse(); // perhaps the vault has less than this page thinks
     }
     renderShop();
   }
@@ -1459,11 +1491,11 @@
     if (id === "cryp") icon.append(make("em", "lab-new", "Нове покоління"));
     item.append(icon, make("strong", "shop-tile-name", name), make("span", "shop-tile-rate", details));
     const total = price * (labKilograms[id] || 1);
-    if (labShopAsk === id && state.hasLab && state.cash >= total) {
+    if (labShopAsk === id && labCanPay(total)) {
       const ask = make("div", "lab-shop-ask");
       const yes = button("shop-buy", "Купити", () => { yes.disabled = true; buy(labKilograms[id] || 1); });
       ask.append(make("span", "", (id in labKilograms ? labKilograms[id] + " кг за " : "Спишеться ") + wholeMoney(total)),
-        make("span", "", "Залишиться " + wholeMoney(state.cash - total)), yes,
+        make("span", "", "У Сховищі залишиться " + wholeMoney(labPurse() - total)), yes,
         button("shop-back", "Назад", () => { labShopAsk = null; renderShop(); }));
       item.className += " asking";
       item.append(ask);
@@ -1479,7 +1511,7 @@
         input.value = String(labKilograms[id]);
         const sum = price * labKilograms[id];
         open.textContent = wholeMoney(sum);
-        open.disabled = !state.hasLab || state.cash < sum;
+        open.disabled = !labCanPay(sum);
       };
       const input = make("input", "");
       input.type = "text";
@@ -1494,7 +1526,7 @@
         labKilograms[id] = clamp(kg);
         const sum = price * labKilograms[id];
         open.textContent = wholeMoney(sum);
-        open.disabled = !state.hasLab || state.cash < sum;
+        open.disabled = !labCanPay(sum);
       });
       input.addEventListener("change", () => { labKilograms[id] = clamp(Math.floor(Number(input.value)) || 1); show(); });
       // A tap adds one kilogram; held down, the amount keeps growing faster and faster.
@@ -1536,7 +1568,7 @@
       side.append(kilograms);
     }
     open = button("shop-buy", wholeMoney(total), () => { labShopAsk = id; renderShop(); });
-    open.disabled = !state.hasLab || state.cash < total;
+    open.disabled = !labCanPay(total);
     side.append(open);
     item.append(side);
     return item;
@@ -1550,6 +1582,11 @@
       closed.append(shopNode("span", "", "Спершу відкрий лабораторію: тут сировина й чипи для її станків."));
       if (labOpen) closed.append(shopButton("shop-buy", "До лабораторії", openLab)); // the server lets this account in
       wrap.append(closed);
+    } else {
+      const payment = shopNode("div", "lab-shop-closed");
+      payment.append(shopNode("span", "", "Оплата — з ₴-картки Сховища. Поповнити її можна переказом зі звичайного Банку."),
+        shopButton("shop-buy", "До Банку", () => document.querySelector('.nav-button[data-page="bank"]').click()));
+      wrap.append(payment);
     }
     const { PRICES, CHIPS, RAW_NAMES, CHIP_NAMES } = labNumbers;
     const raw = shopShelf("shelf-lab", "", "Сировина", "З неї станки роблять деталі");
@@ -1886,7 +1923,7 @@
       button.classList.toggle("active", active);
       button.setAttribute("aria-current", active ? "page" : "false");
     });
-    if (pageName === "shop") renderShop();
+    if (pageName === "shop") { renderShop(); loadLabPurse(); }
     if (pageName === "farm") renderFarm();
     if (pageName === "info") { renderLabSettings(); renderFarmSettings(); renderHomeView(); }
     syncChartVisibility();

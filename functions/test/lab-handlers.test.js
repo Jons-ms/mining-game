@@ -105,13 +105,13 @@ test("buy: needs the third field and the money; a failure writes nothing", async
   }
 });
 
-test("the same purchase twice, and a player whose money comes from the farm", async () => {
-  const { act, stored, player } = setup({ player: { cash: 20000 } });
+test("the same purchase twice: paid once, from the vault, and the ordinary bank is not touched", async () => {
+  const { act, stored, player } = setup({ player: { cash: 900000 }, labData: { vault: { uah: 20000, cryp: 0, blue: 0, bitc: 0 } } });
   await act("buyRaw", { item: "al", kg: 1 }, "raw-operation-1");
   await act("buyRaw", { item: "al", kg: 1 }, "raw-operation-1");
-  assert.deepEqual([stored().raw.al, player().cash], [1000, 10000]);
-  await rejects(act("buyRaw", { item: "si", kg: 1 }), "failed-precondition", /Недостатньо/);
-  assert.equal(player().cash, 10000);
+  assert.deepEqual([stored().raw.al, stored().vault.uah, player().cash], [1000, 10000, 900000]);
+  await rejects(act("buyRaw", { item: "si", kg: 1 }), "failed-precondition", /У Сховищі недостатньо/);
+  assert.deepEqual([stored().vault.uah, player().cash], [10000, 900000]);
 });
 
 test("an action that moves no money leaves the save alone, except seenAt", async () => {
@@ -338,7 +338,7 @@ test("deleting the account removes the laboratory with every stored card and ret
 
 test("no answer of any handler carries a secret of the laboratory", async () => {
   const stock = { chips: { cryp: 1, blue: 0, bitc: 0 }, parts: { mem: { 0: 3 }, cool: { 0: 2 }, power: { 0: 1 }, board: { 0: 1 }, firm: { 0: 1 } }, multi: { level: 1, job: null },
-    raw: { cu: 9000, al: 9000, pl: 9000, si: 9000 }, vault: { uah: 1000, cryp: 50, blue: 0, bitc: 0 } };
+    raw: { cu: 9000, al: 9000, pl: 9000, si: 9000 }, vault: { uah: 50000000, cryp: 50, blue: 0, bitc: 0 } };
   const { db, fns, act } = setup({ cards: [card("a", { limitMs: 777777777 })], labData: stock });
   db.put("labs/u1/cards/w", card("w", { worn: true, limitMs: 777777777, workedMs: 777777777 }));
   const answers = [];
@@ -379,7 +379,9 @@ test("no answer of any handler carries a secret of the laboratory", async () => 
   const missing = lab.ACTION_TYPES.filter((type) => !known.has(type) && type !== "buy" && type !== "buyMulti");
   assert.deepEqual(missing, [], "every action was asked");
   const bought = setup({ hasLab: false });
-  answers.push(["buy", await bought.act("buy")], ["buyMulti", await bought.act("buyMulti")]);
+  answers.push(["buy", await bought.act("buy")]);
+  bought.db.put("labs/u1", { ...bought.stored(), vault: { ...bought.stored().vault, uah: 150000 } });
+  answers.push(["buyMulti", await bought.act("buyMulti")]);
   for (const [type, answer] of answers) {
     const text = JSON.stringify(answer);
     for (const key of ["secret", "limitMs", "workedMs", "dRate", "ops", "recentOps"]) assert.ok(!text.includes(`"${key}"`), `${type}: ${key}`);
@@ -392,14 +394,14 @@ test("no answer of any handler carries a secret of the laboratory", async () => 
 // ---- The design floor ----
 
 test("a template is bought once, for money, and belongs to the design", async () => {
-  const { act, db, player } = setup({ player: { cash: 150000 } });
+  const { act, db, stored, player } = setup({ player: { cash: 7 }, labData: { vault: { uah: 150000, cryp: 0, blue: 0, bitc: 0 } } });
   assert.deepEqual((await act("state")).lab.design.own, {});
   const answer = await act("designBuy", { group: "form", id: "holo" });
-  assert.deepEqual([answer.state.cash, player().cash, answer.lab.design.own], [50000, 50000, { "form:holo": true }]);
+  assert.deepEqual([answer.lab.vault.uah, player().cash, answer.lab.design.own], [50000, 7, { "form:holo": true }]);
   await rejects(act("designBuy", { group: "form", id: "holo" }), "failed-precondition", /уже куплено/);
   await rejects(act("designBuy", { group: "paint", id: "gold" }), "failed-precondition");
   await rejects(act("designBuy", { group: "paint", id: "violet" }), "invalid-argument");
-  assert.deepEqual([player().cash, db.read("labs/u1/design/main").own], [50000, { "form:holo": true }]);
+  assert.deepEqual([stored().vault.uah, db.read("labs/u1/design/main").own], [50000, { "form:holo": true }]);
   assert.equal((await act("cards")).lab.design, undefined, "only the actions that need the design read it");
 });
 
@@ -440,7 +442,7 @@ test("a card is painted only in the storage; its look goes with it and changes n
 });
 
 test("the account goes together with its design", async () => {
-  const { act, db, fns } = setup();
+  const { act, db, fns } = setup({ labData: { vault: { uah: 5000000, cryp: 0, blue: 0, bitc: 0 } } });
   await act("designBuy", { group: "paint", id: "gold" });
   assert.ok(db.read("labs/u1/design/main"));
   await withAuth(() => fns.deleteAccount(as("u1", { confirm: true })));

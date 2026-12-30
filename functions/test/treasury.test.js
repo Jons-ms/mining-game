@@ -230,9 +230,10 @@ test("лабораторія: закупівлі йдуть у казну пов
   const sink = treasury.newSink();
   const state = { ...engine.newState(NOW), cash: 100000, hasThirdField: true };
   const value = labEngine.newLab(NOW, () => 50);
-  // Чип купується за гривні гравця: вони виходять із гри.
+  value.vault.uah = 100000;
+  // Чип купується за гривні зі Сховища: вони виходять із гри.
   const done = labEngine.applyLabAction({ lab: value, state }, { type: "buyChip", payload: { chip: "cryp" }, opId: "treasury-lab-01" }, { nowMs: NOW, randomInt: () => 50, newId: () => "x", sink });
-  assert.equal(done.state.cash, 100000 - labRules.PRICES.chips.cryp);
+  assert.deepEqual([done.lab.vault.uah, done.state.cash], [100000 - labRules.PRICES.chips.cryp, 100000]);
   assert.equal(sink.items.labShop.uah, labRules.PRICES.chips.cryp);
   // Світло: Фонд лабораторії лишає собі 30 %, решта виходить із гри.
   const lit = treasury.newSink();
