@@ -133,6 +133,7 @@ function normalizeLab(saved) {
     },
     dRate: amountOf(lab.dRate),
     topUp: { day: String((lab.topUp && lab.topUp.day) || ""), uah: roundCash(amountOf(lab.topUp && lab.topUp.uah)) },
+    sentBitc: { day: String((lab.sentBitc && lab.sentBitc.day) || ""), bitc: roundCoin(amountOf(lab.sentBitc && lab.sentBitc.bitc)) }, // Bitc sent out of the vault that Kyiv day
     bookOpened: lab.bookOpened === true,
     news: Array.isArray(lab.news) ? lab.news.slice(-MAX_NEWS) : [],
     coinNews: Array.isArray(lab.coinNews) ? lab.coinNews.slice(-coins.MAX_NEWS) : [], // the same of the market of coins
@@ -679,7 +680,7 @@ function publicLab(lab) {
     field: Object.fromEntries(Object.entries(lab.field).map(([id, card]) => [id, publicCard(card)])),
     vault: lab.vault, numbers: lab.numbers, coinCards: lab.coinCards, days: lab.days, fund: lab.fund, fundDay: fundDayOf(lab),
     electricity: { meterHour, meterKwMs, autoPay, bills, debt, prepaid },
-    topUp: lab.topUp, bookOpened: lab.bookOpened, news: lab.news, coinNews: lab.coinNews
+    topUp: lab.topUp, sentBitc: lab.sentBitc, bookOpened: lab.bookOpened, news: lab.news, coinNews: lab.coinNews
   });
 }
 

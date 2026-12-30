@@ -240,15 +240,16 @@ function createService(db, FieldValue) {
     });
   }
 
-  // While the market is open the browser looks again and again, as at the auction: one read while nothing has changed since `rev`, two when
-  // something has, no writes.
+  // While the market is open the browser looks again and again, as at the auction: two reads while nothing has changed since `rev` (the
+  // coins and the Bitc on sale), three when something has, no writes.
   async function lookAtCoins(uid, payload) {
     await checkAccess(uid);
     const board = coinsOf(await coinsRef().get());
-    if (payload && payload.rev === board.rev) return { result: { same: true } };
+    const bitcMarket = await bitcOffer(); // moves by itself, so it comes with every look
+    if (payload && payload.rev === board.rev) return { lab: { bitcMarket }, result: { same: true } };
     const stored = await labRef(uid).get();
     if (!stored.exists) fail("failed-precondition", "Лабораторію ще не куплено.");
-    return { lab: { ...lab.publicLab(lab.normalizeLab(stored.data())), coins: coins.publicBoard(board, uid, Date.now()) } };
+    return { lab: { ...lab.publicLab(lab.normalizeLab(stored.data())), bitcMarket, coins: coins.publicBoard(board, uid, Date.now()) } };
   }
 
   // Issuing, buying, selling, closing a batch: the player's laboratory, the coins and the vaults of whoever gets money in one transaction.
@@ -278,6 +279,33 @@ function createService(db, FieldValue) {
       vault().add(transaction, sink, nowMs);
       transaction.set(playerRef(uid), { seenAt: nowMs }, { merge: true });
       return seen(done.lab, done.board);
+    });
+  }
+
+  // The Bitc on sale: { rate, ask, stock, most }.
+  async function bitcOffer() {
+    const secret = await bitc().key();
+    return bitcMarket.offerOf(await bitc().read((ref) => ref.get(), Date.now(), secret));
+  }
+
+  // Buying Bitc that players have sold on the exchange: the vault, the stock and the rate in one transaction.
+  async function buyBitc(uid, data) {
+    await checkAccess(uid);
+    const request = coins.checkBitcRequest(data.payload), opId = opOf(data), loaded = await ready();
+    if (loaded.error) fail("unavailable", "Лабораторія ще не завантажилась. Спробуй ще раз.");
+    return db.runTransaction(async (transaction) => {
+      const nowMs = Date.now(), sink = treasury.newSink();
+      const [{ settled }, market] = await Promise.all([readTrader(transaction, uid, nowMs, sink), bitc().read((ref) => transaction.get(ref), nowMs, loaded.secret)]);
+      const seen = (value, moved) => { const offer = bitcMarket.offerOf(moved); return { lab: { ...lab.publicLab(value), bitcMarket: offer }, bitcRate: { price: offer.rate, at: nowMs } }; };
+      if (settled.ops.includes(opId)) return seen(settled, market);
+      const done = coins.buyBitc(settled, market, request, sink);
+      done.lab.ops = done.lab.ops.concat(opId).slice(-lab.MAX_OPS);
+      const moved = await moveRate(transaction, uid, done.lab, nowMs, loaded, done.market);
+      store(transaction, uid, done.lab);
+      bitc().write(transaction, moved);
+      vault().add(transaction, sink, nowMs);
+      transaction.set(playerRef(uid), { seenAt: nowMs }, { merge: true });
+      return { ...seen(done.lab, moved), result: { n: request.n, sum: done.sum } };
     });
   }
 
@@ -366,11 +394,12 @@ function createService(db, FieldValue) {
     });
   }
 
-  // One request of the browser (labAction). On the way in the player sees the auction and the market of coins too: two reads more.
+  // One request of the browser (labAction). On the way in the player sees the auction and the market of coins too, with the Bitc on sale: three reads more.
   // `as` is never taken from the browser: index.js calls this with two arguments, and only lib/admin-service.js with three.
   async function action(uid, data, as = null) {
     if (data.type === "market") return trade(uid, data, as);
     if (data.type === "marketLook") return look(uid, data.payload);
+    if (data.type === "coins" && data.payload && data.payload.do === "buyBitc") return buyBitc(uid, data);
     if (data.type === "coins") return exchange(uid, data, as);
     if (data.type === "coinsLook") return lookAtCoins(uid, data.payload);
     if (data.type !== "state" && data.type !== "buy") return act(uid, data);
@@ -381,6 +410,7 @@ function createService(db, FieldValue) {
     const minted = coinsOf(await coinsRef().get());
     if (coins.withoutCard(minted, uid, answer.lab.coinCards).length) answer.lab.coinCards = await lateCards(uid);
     answer.lab.coins = coins.publicBoard(minted, uid, Date.now());
+    answer.lab.bitcMarket = await bitcOffer();
     return answer;
   }
 

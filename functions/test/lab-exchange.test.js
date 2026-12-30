@@ -244,6 +244,31 @@ test("1 500 random actions of 5 players through the server: every hryvnia and ev
   assert.ok(done > 400 && refused > 100, `${done} ${refused}`);
 });
 
+test("Bitc sold on the exchange lie on the market of the laboratory; a player buys them for the rate + 3 %, onto the Bitc card of the vault", async () => {
+  const { db, fns, call, stored, uah, change } = setup({ ann: {}, bob: { uah: 50000 }, kit: { uah: 100 } });
+  db.put("players/ann", { ...db.read("players/ann"), bitc: 30 });
+  const sell = (amount) => fns.gameAction({ auth: { uid: "ann" }, data: { type: "sellCurrency", payload: { currency: "bitc", amount }, opId: "sell-op-" + String(++ops).padStart(6, "0") } });
+  assert.equal((await call("bob", "state")).lab.bitcMarket.stock, 0);
+  await rejects(call("bob", "coins", { do: "buyBitc", n: 1, most: 5000 }), "failed-precondition", /вже немає/);
+  await sell(12.5);
+  clock += 3 * DAY; // the pressure on the rate is gone, the coins are not
+  await fns.heartbeat({ auth: { uid: "bob" }, data: {} });
+  const seen = (await call("bob", "coinsLook", { rev: 0 })), offer = seen.lab.bitcMarket;
+  assert.deepEqual([seen.result, offer.stock, offer.ask], [{ same: true }, 12.5, cents(offer.rate * 1.03)]);
+  const money = uah("bob"), bitcBefore = db.read("market/bitc");
+  await rejects(call("bob", "coins", { do: "buyBitc", n: 2, most: cents(offer.ask * 2) - 1 }), "failed-precondition", /Курс/);
+  await rejects(call("kit", "coins", { do: "buyBitc", n: 1, most: 5000 }), "failed-precondition", /недостатньо/);
+  await rejects(call("bob", "coins", { do: "buyBitc", n: 13, most: 50000 }), "failed-precondition", /вже немає/);
+  for (const n of [0, -1, 0.001, 1.234, 21, "2", null]) await rejects(call("bob", "coins", { do: "buyBitc", n, most: 50000 }), "invalid-argument");
+  assert.deepEqual(db.read("market/bitc"), bitcBefore, "a refusal changes nothing");
+  const bought = await call("bob", "coins", { do: "buyBitc", n: 2.5, most: cents(offer.ask * 2.5) }, "buy-bitc-once");
+  await call("bob", "coins", { do: "buyBitc", n: 2.5, most: 50000 }, "buy-bitc-once");
+  assert.deepEqual([stored("bob").vault.bitc, uah("bob"), bought.lab.vault.bitc, bought.lab.bitcMarket.stock, db.read("market/bitc").stock], [2.5, cents(money - cents(offer.ask * 2.5)), 2.5, 10, 10]);
+  assert.equal(db.read("treasury/main").sources.bitcMarket.uah, cents(offer.ask * 2.5));
+  change("bob", (value) => { value.electricity.debt = 100; });
+  await rejects(call("bob", "coins", { do: "buyBitc", n: 1, most: 5000 }), "failed-precondition", /борг/);
+});
+
 test("how often Firestore is asked", async () => {
   const { act, call, db, fns, play } = setup({ ann: { fund: 100000, mined: { c1: 100 }, field: [card("a")] }, bob: { uah: 900000 }, kit: { field: [card("b", { chip: "bitc", chipQ: undefined })] } });
   await call("ann", "state"); await call("bob", "state"); // the access and the key of the noise are read once a minute
@@ -262,7 +287,10 @@ test("how often Firestore is asked", async () => {
   await note("give back", () => act("bob", "giveBack", { id: "m1", n: 1 }));
   const { rev } = (await note("look", () => call("bob", "coinsLook"))).lab.coins;
   assert.deepEqual((await note("nothing new", () => call("bob", "coinsLook", { rev }))).result, { same: true });
-  assert.deepEqual(table, { bind: [4, 4], issue: [3, 3], buy: [5, 5], "buy again": [4, 4], "give back": [4, 4], look: [2, 0], "nothing new": [1, 0] }); // the first purchase gives the card: one number more
+  await note("buy Bitc", async () => { db.put("market/bitc", { ...db.read("market/bitc"), stock: 5 }); return call("bob", "coins", { do: "buyBitc", n: 1, most: 1500 }); });
+  assert.deepEqual(table["buy Bitc"], [3, 4]);
+  delete table["buy Bitc"];
+  assert.deepEqual(table, { bind: [4, 4], issue: [3, 3], buy: [5, 5], "buy again": [4, 4], "give back": [4, 4], look: [3, 0], "nothing new": [2, 0] }); // the first purchase gives the card: one number more
   // A coin on the market costs its creator one read and one write an hour of the game: the heartbeat after the hour, next to a player without a coin.
   for (const uid of ["ann", "kit"]) { clock = NOW; await call(uid, "state"); await play(uid, 59 * M); clock += 61000; await note(uid, () => fns.heartbeat({ auth: { uid }, data: {} })); }
   assert.deepEqual([table.ann[0] - table.kit[0], table.ann[1] - table.kit[1]], [1, 1]);

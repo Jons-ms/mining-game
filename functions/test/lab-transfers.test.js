@@ -122,9 +122,9 @@ test("vault -> another vault: 10 s, no limits and no fee, exactly once", async (
 
 test("vault -> the ordinary card of another player", async () => {
   const { call, fromVault, vault, player } = await setup();
-  const sent = await fromVault("u3", "bitc", 60); // three times the daily limit of the ordinary bank
+  const sent = await fromVault("u3", "blue", 3000); // three times the daily limit of the ordinary bank
   await call("u1", "complete", { id: sent.id });
-  assert.deepEqual([vault().bitc, player("u3").bitc], [40, 110]);
+  assert.deepEqual([vault().blue, player("u3").blue], [2000, 6000]);
 });
 
 test("a cancelled transfer returns to the vault; the limits of the ordinary bank stay as they were", async () => {
@@ -138,10 +138,28 @@ test("a cancelled transfer returns to the vault; the limits of the ordinary bank
 
 test("vault -> the own ordinary bank: at once, on the balance", async () => {
   const { fromVault, vault, player } = await setup();
-  const sent = await fromVault("u1", "bitc", 100);
-  assert.deepEqual([sent.status, sent.state.bitc, sent.lab.vault.bitc], ["done", 150, 0]);
-  assert.deepEqual([player().bitc, vault().bitc], [150, 0]);
-  await rejects(fromVault("u1", "bitc", 1), "failed-precondition", /Недостатньо/);
+  const sent = await fromVault("u1", "blue", 5000);
+  assert.deepEqual([sent.status, sent.state.blue, sent.lab.vault.blue], ["done", 8000, 0]);
+  assert.deepEqual([player().blue, vault().blue], [8000, 0]);
+  await rejects(fromVault("u1", "blue", 1), "failed-precondition", /Недостатньо/);
+});
+
+test("Bitc out of the vault: 20 a Kyiv day for all transfers together, apart from the 20 of the ordinary bank; a cancel gives them back", async () => {
+  const { db, call, fromBank, fromVault, vault } = await setup();
+  await rejects(fromVault("u2-lab", "bitc", 20.01), "failed-precondition", /Добовий ліміт Сховища 20 Bitc/);
+  await fromVault("u1", "bitc", 5); // the own bank counts too
+  const sent = await fromVault("u2-lab", "bitc", 12);
+  assert.deepEqual(sent.lab.sentBitc, { day: "2026-12-22", bitc: 17 });
+  const back = await call("u1", "cancel", { id: sent.id });
+  assert.deepEqual([back.lab.sentBitc, db.read("labs/u1").sentBitc, vault().bitc], [{ day: "2026-12-22", bitc: 5 }, { day: "2026-12-22", bitc: 5 }, 95]);
+  const all = await fromVault("u1", "bitc", 15, { all: true });
+  assert.deepEqual([all.amount, vault().bitc], [15, 80], "everything is what the limit still lets out");
+  await rejects(fromVault("u1", "bitc", 1), "failed-precondition", /ще можна переказати: 0/);
+  await rejects(fromVault("u1", "bitc", 1, { all: true }), "failed-precondition", /ліміт/);
+  assert.equal((await fromBank("u2", "bitc", 20)).status, "pending", "the ordinary bank counts its own 20");
+  clock = NOW + 11 * H;
+  await fromVault("u1", "bitc", 20);
+  assert.deepEqual(db.read("labs/u1").sentBitc, { day: "2026-12-23", bitc: 20 });
 });
 
 test("a laboratory debt: 25 % of every transfer out of the vault, to the own bank too", async () => {

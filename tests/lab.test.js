@@ -348,6 +348,13 @@ test('a transfer: no fee, 25 % during a debt; what cannot be sent', () => {
   assert.match(send('100', {}, { who: null }), /data-do="sendMoney"[^>]* disabled/, 'nobody found yet');
   assert.match(send('100', {}, { to: to.slice(0, 15) }), /data-do="sendMoney"[^>]* disabled/, 'the number has been changed since');
   assert.match(words(send('', {}, { all: true })), /Переказати 12\s350 ₴$/);
+  // Bitc: 20 a day out of the vault, the same count as the server's.
+  const bitc = (amount, sent, ui = {}) => { const value = publicLab((stored) => { stored.vault.bitc = 50; stored.sentBitc = sent; stored.numbers = { uah: '3001', cryp: '3002', blue: '3003', bitc: '3004000000000000' }; }); return words(lab.panel(context(value, { sel: 'vault', step: 'send', currency: 'bitc', to: '3004123412341234', who: { nickname: 'Kira', lab: true }, amount, ...ui }))); };
+  assert.match(bitc('8', { day: '2026-12-22', bitc: 12 }), /Без комісій .*сьогодні ще 8 Bitc .*Переказати 8 Bitc$/);
+  assert.match(bitc('9', { day: '2026-12-22', bitc: 12 }), /Більше за денний ліміт$/);
+  assert.match(bitc('9', { day: '2026-12-21', bitc: 20 }), /ще 20 Bitc .*Переказати 9 Bitc$/, 'a new day');
+  assert.match(bitc('', { day: '2026-12-22', bitc: 12 }, { all: true }), /Переказати 8 Bitc$/);
+  assert.match(bitc('1', { day: '2026-12-22', bitc: 20 }), /Денний ліміт вичерпано$/);
   assert.match(words(vaultOf({ step: 'send', currency: 'bitc' })), /Щоб переказати собі, відкрий картку Bitc у Банку\. Вона коштує 20 Bitc\./);
   const saved = { items: [], pending: null, contacts: [{ ...KIRA, currency: 'uah', cardNumber: to }, { nickname: 'Other', currency: 'cryp', cardNumber: '1' }] };
   assert.match(words(send('', { bank: saved })), /Мій Банк Kira_27 Kira_27 Сховище/);

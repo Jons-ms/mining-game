@@ -1029,6 +1029,8 @@ test('Bitc on the market: read from market/bitc and decays with the server tau u
   assert.equal(api.bitcMarketCount(now), 200);
   api.applyBitcMarketDoc({ n: 3.24, nAt: now });
   assert.match(elements.get('bitcMarketCount').textContent, /^3,2 Bitc$/);
+  api.applyBitcMarketDoc({ n: 3.24, nAt: now, stock: 57 });
+  assert.equal(api.bitcMarketCount(now + bitcMarket.CURVE.tauMs), 57, 'the coins on sale do not melt');
   api.applyBitcMarketDoc(null);
   assert.equal(elements.get('bitcMarketCount').textContent, '—');
 });

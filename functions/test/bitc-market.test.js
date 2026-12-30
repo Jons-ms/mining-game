@@ -186,3 +186,24 @@ test("chart history: one point per minute in the hour document, one per 5 minute
 test("the Podium counts Bitc at (600 + 1400) / 2", () => {
   assert.equal(M.PODIUM_RATE, 1000);
 });
+
+test("the stock: a sale adds to it, only a purchase takes from it; a market from before it starts with N", () => {
+  const key = Buffer.alloc(32, 1), now = Date.UTC(2026, 11, 30), old = { n: 7.5, nAt: now, s: 10, rate: 0, noise: { minute: M.minuteOf(now), slow: 0, fast: 0 }, historyAt: now };
+  assert.equal(M.marketAt(old, now, key).stock, 7.5);
+  const sold = M.storedMarket(M.sell(M.marketAt({ ...old, stock: 3 }, now, key), 10).market), later = M.marketAt(sold, now + 72 * H, key);
+  assert.ok(later.n < 0.01);
+  assert.equal(later.stock, 13);
+  assert.equal(M.historyWrites(sold, now + H, key).market.stock, 13, "the chart keeps it");
+  const { sum, market } = M.buy(later, 4);
+  assert.deepEqual([market.stock, market.n, market.s, sum], [9, 0, later.s + 4, Math.round(400 * M.offerOf(later).ask) / 100]);
+});
+
+test("buying to sell at once always loses, however much and in whatever market", () => {
+  for (const rate of [0, 60, 400]) for (const n of [0, 100, 400, 3000]) for (const s of [0, 200, 5000]) for (const slow of [-0.1, 0, 0.1]) for (const times of [1, 5, 40]) {
+    const noise = { minute: 1, slow, fast: 0 };
+    let market = { n, s, rate, stock: 1e6, noise }, paid = 0, got = 0;
+    for (let i = 0; i < times; i += 1) { const done = M.buy(market, M.MAX_BUY); paid += done.sum; market = done.market; }
+    for (let i = 0; i < times; i += 1) { const done = M.sell(market, M.MAX_SELL); got += done.gross; market = done.market; }
+    assert.ok(got < paid, `${[rate, n, s, slow, times]}: paid ${paid}, got ${got}`);
+  }
+});

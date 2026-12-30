@@ -375,7 +375,7 @@
   // (bitcRate: { price, at }). Bitc is shown only once the server has sent it, so this page works unchanged with a server
   // that has no Bitc yet (release order: Functions and Rules first, then this page).
   let bitcMarketState = { price: 0, at: 0 };
-  // market/bitc: { n, nAt } — sold Bitc still on the market. Only shown ("На ринку"); the server keeps the real value.
+  // market/bitc: { n, nAt, stock } — sold Bitc still on the market. Only shown ("На ринку"); the server keeps the real value.
   let bitcCounter = null;
   let bitcCounterUnsubscribe = null;
   let bitcMarketReady = false;
@@ -464,13 +464,15 @@
   function applyBitcMarketDoc(data) {
     const n = Number(data && data.n);
     const nAt = Number(data && data.nAt);
-    bitcCounter = Number.isFinite(n) && n >= 0 && Number.isFinite(nAt) && nAt > 0 ? { n, nAt } : null;
+    bitcCounter = Number.isFinite(n) && n >= 0 && Number.isFinite(nAt) && nAt > 0 ? { n, nAt, stock: data.stock } : null;
     renderBitcMarketCount();
   }
 
-  // Sold Bitc on the market now: N stored by the server, decayed to the current moment.
+  // Sold Bitc on the market now, as the players can buy them in the laboratory (`stock`). A server without the stock: N, decayed to
+  // the current moment.
   function bitcMarketCount(nowMs = serverNow()) {
     if (!bitcCounter) return null;
+    if (Number.isFinite(bitcCounter.stock)) return bitcCounter.stock;
     return bitcCounter.n * Math.exp(-Math.max(0, nowMs - bitcCounter.nAt) / BITC_MARKET_TAU_MS);
   }
 

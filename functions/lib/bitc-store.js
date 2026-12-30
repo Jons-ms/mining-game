@@ -1,8 +1,8 @@
 "use strict";
 /*
  * Bitc market: Firestore side (db and FieldValue are passed in; the rules are in lib/bitc-market.js).
- *  - market/bitc: { n, nAt, s, sAt, rate, noise, historyAt, updatedAt } — the shared state. Written only by: a Bitc sale
- *    (N and S), a change of the installed Bitc cards or an account deletion (D), the hourly count of S (recountHeld, with
+ *  - market/bitc: { n, nAt, s, sAt, rate, stock, noise, historyAt, updatedAt } — the shared state. Written only by: a Bitc sale
+ *    or a purchase in the laboratory (N, S and the stock), a change of the installed Bitc cards or an account deletion (D), the hourly count of S (recountHeld, with
  *    the Podium, never in the quiet hours) and the chart history (at most every 5 minutes, by the market clock).
  *    Never on a heartbeat: a heartbeat only reads it (and the rate is cached for CACHE_MS per server instance).
  *  - bitcMarket/key: { secret } — the noise key, created by the server on first use, closed to the browser.
