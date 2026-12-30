@@ -14,24 +14,29 @@
 
   // ---- The picture of a coin ----
 
-  function face(coin) {
+  // `turn`: 0 is the front, Math.PI the reverse.
+  function face(coin, turn) {
     const paint = window.CrypLabPaint;
     if (!paint) return "";
     try {
       const painter = new paint.Painter(() => ({ paints: {}, metals: {}, drawings: {}, ...(coin.look.made || {}) }), () => coin.nick || "CRYP"), node = document.createElement("canvas");
-      painter.coinSheet({ ...coin.look, name: coin.name, tick: coin.tick, fx: "none" }, 1, 0, false).show(node);
+      painter.coinSheet({ ...coin.look, name: coin.name, tick: coin.tick, fx: "none" }, 1, turn, false).show(node);
       return node.toDataURL();
     } catch (error) {
       console.warn("coin not drawn:", error);
       return "";
     }
   }
-  const faces = new Map();
-  function picture(coin) {
-    const key = JSON.stringify([coin.look, coin.tick, coin.nick]);
-    if (!faces.has(key)) faces.set(key, face(coin));
+  const faces = new Map(); // emptied when it gets long: every letter that is typed makes a picture
+  function picture(coin, turn = 0) {
+    const key = JSON.stringify([coin.look, coin.tick, coin.nick, turn]);
+    if (faces.size > 80) faces.clear();
+    if (!faces.has(key)) faces.set(key, face(coin, turn));
     return `<img class="coinbot-face" alt="" src="${faces.get(key)}">`;
   }
+
+  const both = (coin) => `<figure>${picture(coin)}<figcaption>Лицьовий бік</figcaption></figure><figure>${picture(coin, Math.PI)}<figcaption>Зворотний бік</figcaption></figure>`;
+  const BACKS = [["words", "Напис"], ["one", "Номінал"], ["sign", "Імʼя автора"], ["chip", "Чип"], ["gpu", "Відеокарта"]];
 
   // ---- What the numbers mean ----
 
@@ -71,7 +76,7 @@
       ? [["Ціна продажу", coin.unsold ? money(coin.price) + " ₴" : "—"], ["Ціна резерву", money(coin.worth) + " ₴"], ["У резерві", money(coin.reserve) + " ₴"], ["Виручка", money(coin.earned) + " ₴"]]
       : [["Була у продажу", date(coin.openedAt)], ["Остання ціна резерву", money(coin.worth) + " ₴"], ["Залишок резерву", money(coin.rest) + " ₴"]];
     return `<article class="coinbot-card">
-      ${picture(coin)}
+      <div class="coinbot-sides">${picture(coin)}${picture(coin, Math.PI)}</div>
       <div class="coinbot-body">
         <h3>${escape(coin.name)} <span>${escape(coin.tick)}</span>${status}</h3>
         <p class="small-note">Автор для гравців: ${escape(coin.nick)} · партія ${coin.batch}${coin.open ? ` · до ${date(coin.closesAt)}` : ""}</p>
@@ -145,14 +150,20 @@
         <label class="admin-field"><span><strong>Назва</strong></span><input id="cn_name" type="text" maxlength="14" autocomplete="off"></label>
         <label class="admin-field"><span><strong>Коротка назва</strong></span><input id="cn_tick" type="text" maxlength="5" autocomplete="off"></label>
       </div></div>
-      <button type="button" class="secondary-button" id="cn_luck">Інша ідея</button>${batchFields(view().settings)}`,
+      <button type="button" class="secondary-button" id="cn_luck">Інша ідея</button>
+      <div class="coinbot-back">
+        <label class="admin-field"><span><strong>Зворотний бік</strong></span><select id="cn_back_kind">${BACKS.map(([id, name]) => `<option value="${id}">${name}</option>`).join("")}</select></label>
+        <label class="admin-field"><span><strong>Напис на ньому</strong></span><input id="cn_motto" type="text" maxlength="16" autocomplete="off"></label>
+      </div>${batchFields(view().settings)}`,
     async () => {
-      const done = await send({ do: "coinCreate", name: $("cn_name").value, tick: $("cn_tick").value, look: idea.look, ...batchNow() });
+      const done = await send({ do: "coinCreate", name: $("cn_name").value, tick: $("cn_tick").value, look: lookNow(), ...batchNow() });
       if (done) say(`Монета ${done.result.tick} уже на Ринку.`, "ok");
     }, "Випустити");
-    const draw = () => { $("cn_face").innerHTML = picture({ ...idea, name: $("cn_name").value, tick: $("cn_tick").value.toUpperCase() || "?" }); };
-    const fill = () => { $("cn_name").value = idea.name; $("cn_tick").value = idea.tick; draw(); };
-    $("cn_tick").addEventListener("change", draw);
+    // Words that are not written yet are not drawn: the server would put the nominal there too.
+    const lookNow = () => { const motto = $("cn_motto").value.trim().toUpperCase(), back = $("cn_back_kind").value; return { ...idea.look, motto, back: back === "words" && !motto ? "one" : back }; };
+    const draw = () => { $("cn_motto").disabled = $("cn_back_kind").value !== "words"; $("cn_face").innerHTML = both({ ...idea, look: lookNow(), name: $("cn_name").value, tick: $("cn_tick").value.toUpperCase() || "?" }); };
+    const fill = () => { $("cn_name").value = idea.name; $("cn_tick").value = idea.tick; $("cn_back_kind").value = idea.look.back; $("cn_motto").value = idea.look.motto; draw(); };
+    ["cn_tick", "cn_motto", "cn_back_kind"].forEach((id) => $(id).addEventListener("input", draw));
     $("cn_luck").addEventListener("click", async () => { const next = await send({ do: "coinIdea" }); if (next && $("cn_name")) { idea = next.result.idea; fill(); } });
     fill();
     watchBatch();

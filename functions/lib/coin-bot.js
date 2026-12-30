@@ -78,13 +78,13 @@ const REQUESTS = {
 
 // ---- Names and looks ----
 
-// [name, short name, picture of lab-design.js, metal]
+// [name, short name, picture of lab-design.js, metal, the words on the reverse: at most 16 signs, words of 5 letters fit every shape]
 const IDEAS = [
-  ["Іскра", "ISKRA", "bolt", "gold"], ["Мурчик", "MURR", "cat", "violet"], ["Комета", "KOMET", "rocket", "sea"], ["Бурштин", "BURSH", "gem", "gold"],
-  ["Привид", "BUU", "ghost", "silver"], ["Троянда", "ROZA", "rose", "ruby"], ["Жарина", "ZHAR", "flame", "bronze"], ["Гетьман", "HETM", "crown", "gold"],
-  ["Драконіт", "DRAKO", "dragon", "green"], ["Орбіта", "ORBIT", "astro", "night"], ["Тарілка", "NLO", "ufo", "green"], ["Скарбничка", "SKARB", "chest", "bronze"],
-  ["Око Ночі", "OKO", "eye", "violet"], ["Катана", "KATAN", "katana", "silver"], ["Ведмедик", "VEDMI", "bear", "bronze"], ["Турбобик", "TURBO", "bull", "ruby"],
-  ["Зоряна", "ZORYA", "star", "sea"], ["Пірат", "PIRAT", "skull", "night"], ["Сердечко", "SERCE", "heart", "pink"], ["Інферно", "INFER", "inferno", "ruby"]
+  ["Іскра", "ISKRA", "bolt", "gold", "СЯЙ ЯСНО"], ["Мурчик", "MURR", "cat", "violet", "МУР"], ["Комета", "KOMET", "rocket", "sea", "ЛЕТИ ВГОРУ"], ["Бурштин", "BURSH", "gem", "gold", "ДАР МОРЯ"],
+  ["Привид", "BUU", "ghost", "silver", "БУ!"], ["Троянда", "ROZA", "rose", "ruby", "КРАСА САДУ"], ["Жарина", "ZHAR", "flame", "bronze", "НЕ ГАСНЕ"], ["Гетьман", "HETM", "crown", "gold", "ВОЛЯ І ЧЕСТЬ"],
+  ["Драконіт", "DRAKO", "dragon", "green", "СИЛА ВОГНЮ"], ["Орбіта", "ORBIT", "astro", "night", "ДАЛІ НЕБА"], ["Тарілка", "NLO", "ufo", "green", "МИ ВЖЕ ТУТ"], ["Скарбничка", "SKARB", "chest", "bronze", "ПОВНО ЗЛАТА"],
+  ["Око Ночі", "OKO", "eye", "violet", "БАЧУ ВСЕ"], ["Катана", "KATAN", "katana", "silver", "УДАР СТАЛІ"], ["Ведмедик", "VEDMI", "bear", "bronze", "СПИ І РОСТИ"], ["Турбобик", "TURBO", "bull", "ruby", "РОГИ ВГОРУ"],
+  ["Зоряна", "ZORYA", "star", "sea", "ТВОЯ ЗОРЯ"], ["Пірат", "PIRAT", "skull", "night", "СКАРБ МІЙ"], ["Сердечко", "SERCE", "heart", "pink", "ТИ В СЕРЦІ"], ["Інферно", "INFER", "inferno", "ruby", "ГОРИ ЯСНО"]
 ];
 const keyOf = (tick) => tick.trim().toUpperCase();
 const ticksOf = (board) => new Set(coins.TAKEN.concat(Object.values(board.coins).map((coin) => keyOf(coin.tick))));
@@ -96,10 +96,10 @@ function idea(board, randomInt) {
   for (let round = 1; !free.length; round += 1) {
     free = IDEAS.map(([name, tick, ...rest]) => (round === 1 ? [name, tick, ...rest] : [`${name} ${round}`, tick.slice(0, designs.LETTERS.tick - String(round).length) + round, ...rest])).filter(([, tick]) => !taken.has(tick));
   }
-  const [name, tick, icon, metal] = pick(free);
+  const [name, tick, icon, metal, motto] = pick(free);
   const look = {
     metal, edge: pick([metal, metal, "gold", "silver"]), icon, form: "metal", shape: any("shape"), rim: any("rim"), field: any("field"), finish: pick(["enamel", "enamel", "relief"]), size: "l", fx: any("fx"), halo: any("light"),
-    back: any("back"), scene: any("scene"), sky: any("sky"), frame: any("frame"), ink: any("ink"), gleam: any("gleam"), mix: [randomInt(0, 360), 52]
+    back: pick(["words", "words", "words", "one", "chip", "gpu"]), motto, scene: any("scene"), sky: any("sky"), frame: any("frame"), ink: any("ink"), gleam: any("gleam"), mix: [randomInt(0, 360), 52]
   };
   return { name, tick, look: designs.checkBotCoin(look) };
 }

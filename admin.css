@@ -146,3 +146,9 @@ body.is-busy .admin-table, body.is-busy .admin-form { opacity: .6; }
 .coinbot-why li { padding-left: 10px; border-left: 3px solid var(--border); }
 .coinbot-why li.is-now { border-color: var(--accent); color: var(--text); }
 .admin-modal-box { margin: auto; }
+.coinbot-sides { display: grid; gap: 8px; align-content: start; }
+.coinbot-new { grid-template-columns: 1fr; }
+.coinbot-new > div:first-child { display: flex; justify-content: center; gap: 28px; }
+.coinbot-new figure { margin: 0; display: grid; justify-items: center; gap: 4px; }
+.coinbot-new figcaption { color: var(--muted); font-size: 12px; }
+.coinbot-back { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; align-items: end; }

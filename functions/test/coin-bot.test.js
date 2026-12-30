@@ -205,6 +205,19 @@ test("the ideas are all different, fit the game and never run out", () => {
   }
 });
 
+test("the reverse of a coin of the bot is never left with the words nobody has written", async () => {
+  assert.ok(coinBot.IDEAS.every(([, , , , motto]) => motto && [...motto].length <= designs.LETTERS.motto && motto.split(" ").every((word) => [...word].length <= 5)));
+  const { ask, db, board } = setup();
+  await ask({ do: "coinCreate", ...NEW, look: { back: "words", motto: " " } });
+  assert.equal(only(board()).design.back, "one");
+  await ask({ do: "coinCreate", ...NEW, tick: "TWO", look: { back: "words", motto: "МУР МУР" } });
+  assert.deepEqual(Object.values(board().coins).map(({ design }) => [design.back, design.motto])[1], ["words", "МУР МУР"]);
+  // A coin that came out before this was looked after is mended when the board is read.
+  const stored = JSON.parse(db.read("labCoins/main").data);
+  Object.assign(Object.values(stored.coins)[0].design, { back: "words", motto: "" });
+  assert.equal(Object.values(coins.unpack({ rev: 1, data: JSON.stringify(stored) }).coins)[0].design.back, "one");
+});
+
 test("the settings are rebuilt field by field", () => {
   assert.deepEqual(coinBot.normalizeSettings({ on: "yes", keep: 99, every: -1, price: null, back: 100, grow: "x", other: 1 }), { ...coinBot.SETTINGS, keep: 5, every: 0, back: 95 });
 });
