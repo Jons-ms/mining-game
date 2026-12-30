@@ -8,7 +8,7 @@
 .admin-top-buttons a { text-decoration: none; display: inline-flex; align-items: center; }
 .admin-tag { color: var(--accent); font-size: 12px; border: 1px solid var(--accent-dark); background: var(--accent-dark); border-radius: 999px; padding: 3px 9px; vertical-align: middle; }
 
-.admin-message { border: 1px solid var(--border); background: var(--panel-soft); border-radius: 12px; padding: 12px 14px; margin: 0 0 16px; font-size: 14px; }
+.admin-message { position: sticky; top: 8px; z-index: 5; border: 1px solid var(--border); background: var(--panel-soft); border-radius: 12px; padding: 12px 14px; margin: 0 0 16px; font-size: 14px; }
 .admin-message.is-error { border-color: var(--danger); color: var(--danger); }
 .admin-message.is-ok { border-color: var(--accent); color: var(--accent); }
 
@@ -93,3 +93,49 @@ body.is-busy .admin-table, body.is-busy .admin-form { opacity: .6; }
 .admin-amount input { flex: 1; }
 .admin-amount button { color: var(--text); background: #101522; border: 1px solid var(--border); border-radius: 10px; padding: 0 14px; font-size: 13px; }
 .admin-amount button:hover { border-color: var(--accent); color: var(--accent); }
+
+/* «Бот монет»: the switch with the state in words, the coins of the bot, the settings of what it does by itself. */
+.coinbot-top { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 16px; align-items: center; }
+.coinbot-state h2 { margin: 0 0 4px; }
+.coinbot-state .hint { margin: 0; }
+.coinbot-switch { width: 60px; height: 34px; padding: 3px; border: 1px solid var(--border); border-radius: 999px; background: #101522; }
+.coinbot-switch i { display: block; width: 26px; height: 26px; border-radius: 50%; background: var(--muted); transition: transform .15s; }
+.coinbot-switch[aria-checked="true"] { background: var(--accent-dark); border-color: var(--accent); }
+.coinbot-switch[aria-checked="true"] i { background: var(--accent); transform: translateX(26px); }
+.coinbot-vault { display: grid; gap: 6px; justify-items: end; }
+.coinbot-vault strong { font-size: 19px; white-space: nowrap; }
+
+.coinbot-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); gap: 12px; }
+.coinbot-list > .hint { margin: 0; }
+.coinbot-card { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 14px; border: 1px solid var(--border); background: var(--panel-soft); border-radius: 14px; padding: 14px; }
+.coinbot-face { width: 72px; height: 72px; image-rendering: pixelated; }
+.coinbot-body { display: grid; gap: 10px; align-content: start; }
+.coinbot-body h3 { margin: 0; font-size: 16px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+.coinbot-body h3 > span:first-of-type { color: var(--muted); font-weight: 500; }
+.coinbot-body p { margin: 0; }
+.coinbot-sold { display: grid; gap: 5px; }
+.coinbot-sold small { color: var(--muted); font-size: 12px; }
+.coinbot-sold .track { display: block; height: 8px; border-radius: 999px; background: #101522; overflow: hidden; }
+.coinbot-sold .fill { display: block; height: 100%; background: var(--accent); }
+.coinbot-body dl { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 14px; margin: 0; }
+.coinbot-body dt { color: var(--muted); font-size: 11.5px; }
+.coinbot-body dd { margin: 0; font-size: 14px; font-weight: 600; }
+.coinbot-body .admin-actions button { padding: 8px 12px; font-size: 13px; }
+
+.coinbot-settings summary { cursor: pointer; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+.coinbot-settings summary h2 { display: inline; }
+.coinbot-settings[open] summary { margin-bottom: 14px; }
+.coinbot-new { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 16px; align-items: center; }
+.coinbot-new > div:last-child { display: grid; gap: 10px; }
+.coinbot-new .coinbot-face { width: 96px; height: 96px; }
+.coinbot-numbers { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; align-items: end; }
+.admin-modal { overflow-y: auto; }
+#adminModalBody { display: grid; gap: 12px; }
+#adminModalBody > button { justify-self: start; }
+
+@media (max-width: 640px) {
+  .coinbot-top { grid-template-columns: auto minmax(0, 1fr); }
+  .coinbot-vault { grid-column: 1 / -1; grid-template-columns: 1fr auto; justify-items: start; align-items: center; border-top: 1px solid var(--border); padding-top: 12px; }
+  .coinbot-vault .small-note { grid-column: 1 / -1; }
+}
+@media (prefers-reduced-motion: reduce) { .coinbot-switch i { transition: none; } }

@@ -150,6 +150,13 @@ function checkCoin(design, sent) {
   };
 }
 
+// The look of a coin of the market maker (coin-bot.js), rebuilt like that of a player, as packCoin() gives it. Every template may be used.
+const EVERYTHING = Object.fromEntries(Object.entries(PRICES).flatMap(([group, list]) => Object.keys(list).map((id) => [`${group}:${id}`, true])));
+function checkBotCoin(look) {
+  const design = { own: EVERYTHING, metals: {}, drawings: {} };
+  return packCoin(design, checkCoin(design, { ...COIN, ...(isObject(look) ? look : {}), name: COIN.name, tick: COIN.tick, id: "c1" }));
+}
+
 // The things the player has made: { own1: "#6554C5" }, { metal1: [5 colours] }, { my1: [rows of a drawing] }.
 function checkMade(source, most, name, good) {
   if (!isObject(source)) broken();
@@ -217,4 +224,4 @@ function priceOf(design, { group, id }) {
   return PRICES[group][id];
 }
 
-module.exports = { PRICES, MAX, LETTERS, ROOMS, COIN, normalizeDesign, saveDesign, checkLook, packLook, packCoin, hasMade, priceOf };
+module.exports = { PRICES, MAX, LETTERS, ROOMS, COIN, normalizeDesign, saveDesign, checkLook, packLook, packCoin, checkBotCoin, hasMade, priceOf };

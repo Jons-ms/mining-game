@@ -11,6 +11,7 @@ const engine = require("../lib/engine.js");
 const lab = require("../lib/lab-engine.js");
 const rules = require("../lib/lab-rules.js");
 const admin = require("../lib/admin.js");
+const coinBot = require("../lib/coin-bot.js");
 const coinRules = require("../lib/lab-coins.js");
 const bitcMarket = require("../lib/bitc-market.js");
 const { makeFirestore, loadFunctions, withAuth } = require("./support/firestore.js");
@@ -451,7 +452,7 @@ test("the configuration keeps only strings, and the lists have an end", () => {
   assert.deepEqual(config.admins, ["a1", "a2"]);
   assert.deepEqual(config.banned, []);
   assert.equal(config.bot.on, false);
-  assert.deepEqual(admin.normalizeConfig(undefined), { admins: [], banned: [], bot: admin.BOT });
+  assert.deepEqual(admin.normalizeConfig(undefined), { admins: [], banned: [], bot: admin.BOT, coinBot: coinBot.SETTINGS });
 });
 
 test("an unknown action and a broken player id are refused before anything is read", () => {

@@ -24,7 +24,7 @@
 
   let call = null; // the callable, once Firebase is ready
   let me = null; // the UID of the admin who is looking: an admin never revokes or deletes themselves
-  let data = { overview: null, players: [], log: [], treasury: null };
+  let data = { overview: null, players: [], log: [], treasury: null, coinBot: null };
   let busy = false;
 
   function say(message, kind = "info") {
@@ -46,6 +46,7 @@
       if (result.players) data.players = result.players;
       if (result.log) data.log = result.log;
       if (result.treasury) data.treasury = result.treasury;
+      if (result.coinBot) data.coinBot = result.coinBot;
       if (!quiet) say("");
       render();
       return result;
@@ -131,7 +132,8 @@
 
   function renderLog() {
     const head = `<thead><tr><th>Коли</th><th>Що</th><th>Кого</th><th>Деталі</th></tr></thead>`;
-    const names = { give: "нарахування", ban: "блокування", unban: "розблокування", grant: "надано адміна", revoke: "знято адміна", remove: "видалення", bot: "налаштування бота", tick: "крок бота", restock: "поповнення складу" };
+    const names = { give: "нарахування", ban: "блокування", unban: "розблокування", grant: "надано адміна", revoke: "знято адміна", remove: "видалення", bot: "налаштування бота", tick: "крок бота", restock: "поповнення складу", impersonate: "вхід як гравець",
+      coinBot: "налаштування бота монет", coinTick: "крок бота монет", coinCreate: "нова монета бота", coinAgain: "нова партія монети", coinPrice: "ціна монети", coinBoost: "внесок у резерв", coinClose: "закрито партію" };
     const rows = data.log.map((line) => {
       const details = Object.entries(line).filter(([key]) => !["id", "at", "by", "what", "uid", "nick"].includes(key)).map(([key, value]) => `${key}: ${typeof value === "object" ? JSON.stringify(value) : value}`).join(", ");
       return `<tr><td>${escape(when(line.at))}</td><td>${escape(names[line.what] || line.what)}</td><td>${escape(line.nick || "—")}</td><td>${escape(details)}</td></tr>`;
@@ -184,14 +186,16 @@
     renderLog();
     renderBot();
     renderTreasury();
+    if (window.CrypAdminCoins) window.CrypAdminCoins.render(); // the tab «Бот монет» (admin-coins.js)
   }
 
   // ---- Asking before something that cannot be undone ----
 
   let onOk = null;
-  function ask(title, body, ok) {
+  function ask(title, body, ok, yes = "Підтвердити") {
     $("adminModalTitle").textContent = title;
     $("adminModalBody").innerHTML = body;
+    $("adminModalOk").textContent = yes;
     onOk = ok;
     $("adminModal").hidden = false;
     const first = $("adminModalBody").querySelector("input");
@@ -303,6 +307,9 @@
     }
   };
 
+  // For the tab «Бот монет», which is a file of its own (admin-coins.js).
+  window.CrypAdmin = { send, say, ask, money, when, escape, view: () => data.coinBot };
+
   // ---- Start ----
 
   async function start() {
@@ -339,6 +346,7 @@
         document.querySelectorAll(".admin-tab").forEach((section) => { section.hidden = section.id !== "tab-" + button.dataset.tab; });
         // The treasury is one read more, so it is asked for only when somebody opens its tab.
         if (button.dataset.tab === "treasury" && !data.treasury) send({ do: "treasury" }, { quiet: true });
+        if (button.dataset.tab === "coins") send({ do: "coinBot" }, { quiet: true });
       });
     });
     $("playersFilter").addEventListener("input", renderPlayers);
@@ -346,6 +354,7 @@
       await send({ do: "overview" });
       await send({ do: "players" });
       if (data.treasury) await send({ do: "treasury" }, { quiet: true });
+      if (data.coinBot) await send({ do: "coinBot" }, { quiet: true });
     });
     $("playersTable").addEventListener("click", (event) => {
       const button = event.target.closest("[data-act]");
