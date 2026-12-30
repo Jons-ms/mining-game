@@ -22,6 +22,9 @@
  *  - Whoever has bought a coin gets its card in the vault, and may send the coins to another card of the same coin (transfer-service.js,
  *    createCoins). The creator only sells, so the creator has no such card. While the sender may still cancel, the coins are in `sent`.
  *
+ *  - A coin with `bot` was issued by the market maker of the administration (coin-bot.js, launch): nobody mined it, its reserve was paid from
+ *    the vault of the admin account, and `as` is the name it is signed with. For everybody who holds it the rules are the same.
+ *
  * The board is all coins of all players: { rev, ids, codes, names, coins, offers, hold, sent }. Players are known by their UID there, publicBoard() is all
  * the browser gets. A coin has two names: `id` on the board, and `drawn`, the one it has in the design of its creator ("c3"); the creator's
  * laboratory and browser know only the second one. `cash`, `fund`, `news` and `mined` are on the board only while an action runs (trade):
@@ -61,6 +64,7 @@ const nextCode = (board) => (board.codes < LAST_CODE ? String(board.codes += 1) 
 const handOf = (board, uid, id) => ((board.hold[uid] = board.hold[uid] || {})[id] = board.hold[uid][id] || { n: 0, cost: 0 });
 const pay = (board, uid, sum) => { board.cash[uid] = cents((board.cash[uid] || 0) + sum); };
 const nameOf = (board, uid) => board.names[uid] || uid;
+const creatorOf = (board, coin) => coin.as || nameOf(board, coin.uid);
 const publicId = (coin, uid) => (coin.uid === uid ? coin.drawn : coin.id);
 const tell = (board, uid, at, { coin, ...news }) => { (board.news[uid] = board.news[uid] || []).push({ id: "c" + (board.ids += 1), at, coin: publicId(coin, uid), tick: coin.tick, ...news }); };
 const coinOf = (board, id) => (typeof id === "string" && has(board.coins, id) ? board.coins[id] : fail("Такої монети немає.", "not-found"));
@@ -178,7 +182,7 @@ function sell(board, uid, id, price) {
   const hand = handOf(board, uid, id), old = board.offers.filter((one) => one.uid === uid && one.coin === id), n = old.reduce((sum, one) => sum + one.n, hand.n);
   board.offers = board.offers.filter((one) => !old.includes(one));
   hand.n = 0;
-  if (n) board.offers.push({ id: "f" + (board.ids += 1), uid, coin: id, n, price, cost: 0 });
+  if (n) board.offers.push({ id: "f" + (board.ids += 1), uid, coin: id, n, price, cost: 0, ...(board.coins[id].as ? { as: board.coins[id].as } : {}) });
 }
 function reprice(board, uid, { id, price }) {
   const coin = ownOf(board, uid, id);
@@ -458,8 +462,8 @@ function publicBoard(board, uid, nowMs) {
       const { code, name, tick, design, batch, openedAt, start, issued, left, reserve, last, hist } = coin, mine = coin.uid === uid;
       const { n = 0, cost = 0 } = (board.hold[uid] && board.hold[uid][coin.id]) || {}, end = mine && left > 0 ? closingOf(board, coin.id) : null;
       return {
-        id: publicId(coin, uid), nick: nameOf(board, coin.uid), mine, code, name, tick, design, batch, openedAt, start, issued, left, reserve, last, hist,
-        perDay: left > 0 ? cents(perDayOf(coin.flow, nowMs) * coin.share / 100) : 0, hold: { n, cost },
+        id: publicId(coin, uid), nick: creatorOf(board, coin), mine, code, name, tick, design, batch, openedAt, start, issued, left, reserve, last, hist,
+        perDay: left > 0 ? cents(perDayOf(coin.flow, nowMs) * coin.share / 100 + (coin.bot ? perDayOf(flowOf(coin.paid || {}, nowMs), nowMs) : 0)) : 0, hold: { n, cost },
         ...(mine ? { share: coin.share, rest: coin.rest, earned: coin.earned, closing: end && { sold: end.sold, mine: end.mine, out: end.out, rest: end.rest } } : {})
       };
     }),
@@ -470,5 +474,5 @@ function publicBoard(board, uid, nowMs) {
 module.exports = {
   FEE, REST_FEE, CLOSE_DAYS, DAY_MS, MAX_COINS, MAX_OFFERS, MIN_PRICE, MAX_NEWS, MARKS, TAKEN, cents, priceOf, newBoard, handOf, sharesOf, create, work, inflow, issue, reprice, promise, takeRest,
   offer, take, basket, buy, returnOf, giveBack, currencyOf, idOf, sendPrice, send, land, withoutCard, closesAt, closingOf, close, removePlayer, hasPlayer,
-  flowOf, perDayOf, divide, feed, isFeedDue, checkRequest, checkBitcRequest, buyBitc, trade, receive, pack, unpack, publicBoard
+  flowOf, perDayOf, divide, pour, feed, isFeedDue, checkRequest, checkBitcRequest, buyBitc, trade, receive, pack, unpack, publicBoard
 };

@@ -20,6 +20,7 @@ const market = require("./market.js");
 const transferRules = require("./transfers.js");
 const treasury = require("./treasury.js");
 const treasuryStore = require("./treasury-store.js");
+const coinBotService = require("./coin-bot-service.js");
 const { errorCode } = require("./errors.js");
 
 const { GameError } = engine;
@@ -374,10 +375,14 @@ function createService(db, FieldValue, { labs, removeAccount, labAction, makeCus
     return { on: true, ran, failed };
   }
 
+  // The coins the market maker issues itself (lib/coin-bot.js), with settings and a switch of their own.
+  const coinBot = coinBotService.createService(db, FieldValue, { labs, labAction, config, write, note, restock });
+
   // One request of the console.
   async function act(uid, data) {
     await checkAdmin(uid);
     const request = admin.checkRequest(data && data.payload);
+    if (coinBot.handles(request.do)) return coinBot.act(uid, request);
     switch (request.do) {
       case "overview": return { overview: await overview(uid), log: await logLines() };
       case "players": return { players: await players() };
@@ -397,7 +402,7 @@ function createService(db, FieldValue, { labs, removeAccount, labAction, makeCus
     }
   }
 
-  return { config, forget, banned, checkPlayer, checkAdmin, act, tick, players, overview, treasuryView };
+  return { config, forget, banned, checkPlayer, checkAdmin, act, tick, coinTick: coinBot.tick, players, overview, treasuryView };
 }
 
 function serviceFor(db, FieldValue, wires) {

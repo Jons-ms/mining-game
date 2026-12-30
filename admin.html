@@ -8,13 +8,15 @@
   <meta name="robots" content="noindex, nofollow">
   <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png?v=20261224-1">
   <link rel="stylesheet" href="style.css?v=20261228-6">
-  <link rel="stylesheet" href="admin.css?v=20261227-3">
+  <link rel="stylesheet" href="admin.css?v=20261230-1">
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-functions-compat.js" defer></script>
   <script src="firebase-config.js?v=20261228-1" defer></script>
-  <script src="admin.js?v=20261228-1" defer></script>
+  <script src="lab-paint.js?v=20261230-1" defer></script>
+  <script src="admin.js?v=20261230-1" defer></script>
+  <script src="admin-coins.js?v=20261230-1" defer></script>
 </head>
 <body class="admin-body">
   <div class="app">
@@ -37,6 +39,7 @@
         <button class="nav-button" type="button" data-tab="players">Гравці</button>
         <button class="nav-button" type="button" data-tab="treasury">Казна</button>
         <button class="nav-button" type="button" data-tab="market">Ринок і аукціон</button>
+        <button class="nav-button" type="button" data-tab="coins">Бот монет</button>
         <button class="nav-button" type="button" data-tab="log">Журнал</button>
       </nav>
 
@@ -82,6 +85,39 @@
           </div>
           <pre class="admin-out" id="botOut" hidden></pre>
         </div>
+      </section>
+
+      <section class="admin-tab" id="tab-coins" hidden>
+        <div class="panel coinbot-top">
+          <button class="coinbot-switch" id="coinSwitch" type="button" role="switch" aria-checked="false" aria-labelledby="coinState"><i></i></button>
+          <div class="coinbot-state">
+            <h2 id="coinState">Завантажую…</h2>
+            <p class="hint" id="coinPlan"></p>
+          </div>
+          <div class="coinbot-vault">
+            <span class="small-note" id="coinAccount"></span>
+            <strong id="coinVault"></strong>
+            <button class="secondary-button" id="coinRefill" type="button">Поповнити Сховище</button>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="section-heading">
+            <h2>Монети бота <span class="admin-count" id="coinCount"></span></h2>
+            <button class="primary-button" id="coinNew" type="button">+ Нова монета</button>
+          </div>
+          <div class="coinbot-list" id="coinList"></div>
+        </div>
+
+        <details class="panel coinbot-settings">
+          <summary><h2>Як бот працює сам</h2><span class="small-note" id="coinRules"></span></summary>
+          <form id="coinForm" class="admin-form"></form>
+          <p class="hint" id="coinForecast"></p>
+          <div class="admin-actions">
+            <button class="primary-button" id="coinSave" type="button">Зберегти</button>
+            <button class="secondary-button" id="coinTick" type="button">Зробити крок зараз</button>
+          </div>
+        </details>
       </section>
 
       <section class="admin-tab" id="tab-log" hidden>

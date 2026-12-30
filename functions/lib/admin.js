@@ -3,7 +3,7 @@
  * The administration of the game, as pure functions (no Firebase). Firestore side: lib/admin-service.js, the one callable
  * `adminAction` (index.js) and the scheduled `adminBot`.
  *
- *  - adminConfig/main = { admins: [uid], banned: [uid], bot: { ... } } is the whole configuration. The owner puts the first
+ *  - adminConfig/main = { admins: [uid], banned: [uid], bot: { ... }, coinBot: { ... } } is the whole configuration. The owner puts the first
  *    UIDs there with scripts/admin-roles.js (workflow steps `admin-grant` / `admin-revoke`); after that the admins may
  *    grant and revoke each other from the console, but an admin can never drop the last admin or themselves.
  *  - `banned` is a short list of UIDs that may not play. It is in the same document as the admins, so every handler
@@ -18,6 +18,7 @@
 const engine = require("./engine.js");
 const rules = require("./lab-rules.js");
 const transfers = require("./transfers.js");
+const coinBot = require("./coin-bot.js");
 
 const { GameError } = engine;
 const fail = (code, message) => { throw new GameError(code, message); };
@@ -111,7 +112,8 @@ function normalizeConfig(saved) {
   return {
     admins: unique(list(data.admins)).slice(0, MAX_ADMINS),
     banned: unique(list(data.banned)).slice(0, MAX_BANNED),
-    bot: normalizeBot(data.bot)
+    bot: normalizeBot(data.bot),
+    coinBot: coinBot.normalizeSettings(data.coinBot)
   };
 }
 
@@ -176,7 +178,8 @@ const REQUESTS = {
   bot: ({ set }) => (set === undefined ? {} : { set: normalizeBot(set) }),
   treasury: () => ({}), // the treasury of the game (lib/treasury.js): read only, nothing to change
   tick: () => ({}),
-  restock: () => ({})
+  restock: () => ({}),
+  ...coinBot.REQUESTS // the coins of the bot itself: coinBot, coinIdea, coinCreate ... (lib/coin-bot.js)
 };
 
 function checkRequest(payload) {
@@ -291,7 +294,7 @@ function botPlan({ board, coins, lab, cards = [], uid, bot, nowMs, taken = new S
   // 3. The coins of the other players: buy some of a fresh batch, so issuing a coin is worth something even when nobody
   //    else is online, and put what the bot holds back on the market, so a coin can always be bought.
   Object.entries(coins.coins || {}).forEach(([id, coin]) => {
-    if (coin.uid === uid || !(coin.left > 0)) return;
+    if (coin.uid === uid || coin.bot || !(coin.left > 0)) return; // `bot`: the other half of the market maker sells it already (coin-bot.js)
     const reserve = coin.reserve / coin.left; // what the reserve itself gives for one coin
     const ours = (coins.offers || []).filter((offer) => offer.coin === id && offer.uid === uid);
     const hand = { n: 0, cost: 0, ...(((coins.hold || {})[uid] || {})[id] || {}) };

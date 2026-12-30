@@ -642,7 +642,17 @@ exports.adminAction = onCall(async (request) => {
 exports.adminBot = onSchedule({ schedule: "*/30 * * * *", timeZone: "Europe/Kyiv", retryCount: 0, timeoutSeconds: 120 }, async () => {
   try {
     const config = await admins().config();
-    if (!config.bot.on || !config.admins.length) return;
+    if (!config.admins.length) return;
+    // The coins of the bot itself (lib/coin-bot.js) have their own switch, and a failure there never stops the rest.
+    if (config.coinBot.on) {
+      try {
+        const report = await admins().coinTick();
+        console.log(`coin bot: ${report.ran.length} done, ${report.failed.length} refused`);
+      } catch (error) {
+        console.error("coin bot not run:", errorCode(error) || error);
+      }
+    }
+    if (!config.bot.on) return;
     const report = await admins().tick(config.admins[0]);
     // The log is public: how many steps, never what they were for whom.
     console.log(`admin bot: ${report.ran.length} done, ${report.failed.length} refused`);
