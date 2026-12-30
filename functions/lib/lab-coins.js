@@ -58,6 +58,8 @@ const priceOf = (coin) => (coin.left > 0 ? coin.reserve / coin.left : coin.last 
 function newBoard({ rev = 0, ids = 0, codes = FIRST_CODE - 1, names = {}, coins = {}, offers = [], hold = {}, sent = [] } = {}) {
   const board = { rev, ids, codes, names, coins, offers, hold, sent, cash: {}, fund: {}, news: {} };
   Object.values(coins).forEach((coin) => { if (!coin.code) coin.code = nextCode(board); });
+  // The first coins of the bot could come out with words on the reverse that nobody had written.
+  Object.values(coins).forEach(({ bot, design }) => { if (bot && design.back === "words" && !(design.motto || "").trim()) design.back = "one"; });
   return board;
 }
 const nextCode = (board) => (board.codes < LAST_CODE ? String(board.codes += 1) : fail("Нових монет уже не випускають.", "resource-exhausted"));

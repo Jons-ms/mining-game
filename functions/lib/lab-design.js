@@ -154,7 +154,10 @@ function checkCoin(design, sent) {
 const EVERYTHING = Object.fromEntries(Object.entries(PRICES).flatMap(([group, list]) => Object.keys(list).map((id) => [`${group}:${id}`, true])));
 function checkBotCoin(look) {
   const design = { own: EVERYTHING, metals: {}, drawings: {} };
-  return packCoin(design, checkCoin(design, { ...COIN, ...(isObject(look) ? look : {}), name: COIN.name, tick: COIN.tick, id: "c1" }));
+  const coin = checkCoin(design, { ...COIN, ...(isObject(look) ? look : {}), name: COIN.name, tick: COIN.tick, id: "c1" });
+  // Words that nobody has written would be drawn as «ТВІЙ ТЕКСТ» (lab-paint.js, coinSides).
+  if (coin.back === "words" && !coin.motto.trim()) coin.back = "one";
+  return packCoin(design, coin);
 }
 
 // The things the player has made: { own1: "#6554C5" }, { metal1: [5 colours] }, { my1: [rows of a drawing] }.
