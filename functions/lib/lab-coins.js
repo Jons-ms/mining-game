@@ -420,6 +420,34 @@ function buyBitc(before, market, { n, most }, sink = null) {
 }
 
 /*
+ * The exchange on the same floor (the owner's rule of 30.12.2026): CRYP, Blue and Bitc of the vault for the common rate, as on the exchange
+ * of the farm, the hryvnias into the vault. During a debt of the laboratory the exchange withholds 20 %, as the other one does.
+ * `rates`: { cryp, blue }; `market`: the Bitc market moved to now, for Bitc alone. `least`: what the player agrees to get.
+ */
+const SOLD = { cryp: "CRYP", blue: "Blue", bitc: "Bitc" };
+const SALE_DEBT_FEE = 0.2;
+function checkSaleRequest({ currency, n, all, least }) {
+  if (!Object.hasOwn(SOLD, String(currency))) fail("Невідома валюта.", "invalid-argument");
+  if (all !== true && !(typeof n === "number" && Number.isFinite(n) && n > 0)) fail("Введи кількість для продажу.", "invalid-argument");
+  if (all !== true && currency === "bitc" && n > bitcMarket.MAX_SELL) fail(`За один продаж — не більше ${bitcMarket.MAX_SELL} Bitc.`, "invalid-argument");
+  if (typeof least !== "number" || !(least >= 0)) fail("Невідома ціна.", "invalid-argument");
+  return { currency, n: all === true ? null : roundCoin(n), least };
+}
+function sellMoney(before, { rates, market }, { currency, n: asked, least }, sink = null) {
+  const lab = clone(before), have = lab.vault[currency], n = asked === null ? Math.min(have, currency === "bitc" ? bitcMarket.MAX_SELL : Infinity) : asked;
+  if (!(n > 0) || n > have + 1e-9) fail(`У Сховищі стільки ${SOLD[currency]} немає.`);
+  const sale = currency === "bitc" ? bitcMarket.sell(market, n) : { gross: n * rates[currency], market: null };
+  if (!Number.isFinite(sale.gross)) fail("Спільний курс ще не завантажився.", "unavailable");
+  const gross = cents(sale.gross), fee = lab.electricity.debt > 0 ? cents(gross * SALE_DEBT_FEE) : 0, sum = cents(gross - fee);
+  if (!(sum >= 0.01)) fail("Занадто мала кількість для продажу.", "invalid-argument");
+  if (sum < least - 0.005) fail("Курс уже змінився. Подивись на нову ціну.");
+  lab.vault[currency] = roundCoin(Math.max(0, have - n));
+  lab.vault.uah = cents(lab.vault.uah + sum);
+  treasury.uah(sink, "debtFee", fee);
+  return { lab, market: sale.market, n, sum, fee };
+}
+
+/*
  * `lab` is the player's laboratory, already settled to `at`. Returns { board, lab, gifts } and leaves the input untouched. The money goes
  * through the vault; the Fund and the mined coins are lent to the board while the action runs.
  */
@@ -474,5 +502,5 @@ function publicBoard(board, uid, nowMs) {
 module.exports = {
   FEE, REST_FEE, CLOSE_DAYS, DAY_MS, MAX_COINS, MAX_OFFERS, MIN_PRICE, MAX_NEWS, MARKS, TAKEN, cents, priceOf, newBoard, handOf, sharesOf, create, work, inflow, issue, reprice, promise, takeRest,
   offer, take, basket, buy, returnOf, giveBack, currencyOf, idOf, sendPrice, send, land, withoutCard, closesAt, closingOf, close, removePlayer, hasPlayer,
-  flowOf, perDayOf, divide, pour, feed, isFeedDue, checkRequest, checkBitcRequest, buyBitc, trade, receive, pack, unpack, publicBoard
+  flowOf, perDayOf, divide, pour, feed, isFeedDue, checkRequest, checkBitcRequest, buyBitc, checkSaleRequest, sellMoney, trade, receive, pack, unpack, publicBoard
 };

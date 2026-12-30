@@ -495,7 +495,7 @@
   // the old per-currency documents for the tab (functions/lib/market-clock.js, legacyMirror).
   const CLIENT_VERSION = 2;
   // The laboratory (lab.js, lab-night.js, lab-book.js, lab.css) is loaded only when the player goes in; this version is its cache key.
-  const LAB_VERSION = "20261230-2";
+  const LAB_VERSION = "20261230-3";
   const labNumbers = window.CrypLabNumbers || null;
   let actionBusy = false;
   let stateEpoch = 0;
@@ -1442,6 +1442,21 @@
   $("labIntroSwitch").addEventListener("change", (event) => { setLabPref("intro", event.target.checked ? "on" : "off"); renderLabSettings(); });
   $("labMotionSwitch").addEventListener("change", (event) => { setLabPref("calm", event.target.checked ? "off" : "on"); renderLabSettings(); });
 
+  // The rates of the last 24 hours for the exchange of the laboratory: { cryp: [[at, price]], blue, bitc }. Four documents, no subscription.
+  async function rateHistory() {
+    const db = getMarketDb(), now = serverNow(), today = Math.floor(now / 86400000), found = { cryp: [], blue: [], bitc: [] };
+    if (!db) throw new Error("no database");
+    const read = async (id) => { const snapshot = await db.collection("marketHistory").doc(id).get(); return snapshot.exists ? snapshot.data() : null; };
+    const keep = (id, points) => points.forEach(({ t, v }) => { if (t >= now - 86400000 && t <= now) found[id].push([t, v]); });
+    await Promise.all([today - 1, today].map(async (day) => {
+      const [pair, bitc] = await Promise.all([read("d2-" + day), read("db-" + day)]);
+      if (pair) ["cryp", "blue"].forEach((id) => keep(id, window.CrypMarketHistory.parseCombinedDocument("coarse", pair, id)));
+      if (bitc) keep("bitc", window.CrypBitcChart.parseDocument("coarse", bitc));
+    }));
+    Object.values(found).forEach((points) => points.sort((a, b) => a[0] - b[0]));
+    return found;
+  }
+
   async function openLab() {
     const banner = $("labBanner");
     if (banner.disabled) return;
@@ -1452,6 +1467,7 @@
       if (uid !== currentUserUID) return;
       window.CrypLab.open({
         uid, player: () => state, accounts: () => bankAccounts, serverNow, request: labRequest, transfer: bankCall, isAdmin: () => isAdmin,
+        rates: () => ({ cryp: marketReady ? marketState.price : 0, blue: blueMarketReady ? blueMarketState.price : 0, bitc: bitcMarketReady ? bitcMarketState.price : 0 }), rateHistory,
         // Before the third field is bought the laboratory sends the player for that field, afterwards for its own goods.
         toShop: () => { openShopTab(state.hasThirdField ? "lab" : "farm"); showPage("shop"); },
         toBank: () => document.querySelector('.nav-button[data-page="bank"]').click() // like a press on the menu: the history is asked for anew
