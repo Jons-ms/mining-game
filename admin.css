@@ -152,3 +152,9 @@ body.is-busy .admin-table, body.is-busy .admin-form { opacity: .6; }
 .coinbot-new figure { margin: 0; display: grid; justify-items: center; gap: 4px; }
 .coinbot-new figcaption { color: var(--muted); font-size: 12px; }
 .coinbot-back { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; align-items: end; }
+.secondary-button.is-danger { color: var(--danger); }
+.primary-button.is-danger { background: var(--danger); border-color: var(--danger); }
+.admin-actions button:disabled { opacity: .45; cursor: not-allowed; }
+.coinbot-warn { border: 1px solid var(--danger); border-radius: 12px; padding: 12px 14px; font-size: 13.5px; line-height: 1.5; }
+.coinbot-warn strong { color: var(--danger); }
+.coinbot-warn ul { margin: 8px 0 0; padding-left: 18px; display: grid; gap: 7px; }

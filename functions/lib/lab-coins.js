@@ -503,6 +503,6 @@ function publicBoard(board, uid, nowMs) {
 
 module.exports = {
   FEE, REST_FEE, CLOSE_DAYS, DAY_MS, MAX_COINS, MAX_OFFERS, MIN_PRICE, MAX_NEWS, MARKS, TAKEN, cents, priceOf, newBoard, handOf, sharesOf, create, work, inflow, issue, reprice, promise, takeRest,
-  offer, take, basket, buy, returnOf, giveBack, currencyOf, idOf, sendPrice, send, land, withoutCard, closesAt, closingOf, close, removePlayer, hasPlayer,
+  offer, take, basket, buy, returnOf, giveBack, currencyOf, idOf, sendPrice, send, land, withoutCard, closesAt, closingOf, close, payOut, giftsOf, removePlayer, hasPlayer,
   flowOf, perDayOf, divide, pour, feed, isFeedDue, checkRequest, checkBitcRequest, buyBitc, checkSaleRequest, sellMoney, trade, receive, pack, unpack, publicBoard
 };

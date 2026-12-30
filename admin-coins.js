@@ -70,7 +70,7 @@
 
   function card(coin) {
     const part = coin.issued ? Math.round(100 * coin.sold / coin.issued) : 0, act = (name, label, kind = "secondary-button", off = "") => `<button type="button" class="${kind}" data-coin="${escape(coin.id)}" data-do="${name}"${off ? ` disabled title="${escape(off)}"` : ""}>${label}</button>`;
-    const early = coin.closesAt > view().now; // the clock of the server
+    const early = coin.closesAt > view().now, remove = act("remove", "Видалити", "secondary-button is-danger"); // the clock of the server
     const status = !coin.open ? '<span class="admin-chip">партію закрито</span>' : coin.unsold ? '<span class="admin-chip is-admin">у продажу</span>' : '<span class="admin-chip is-admin">усе розкупили</span>';
     const facts = coin.open
       ? [["Ціна продажу", coin.unsold ? money(coin.price) + " ₴" : "—"], ["Ціна резерву", money(coin.worth) + " ₴"], ["У резерві", money(coin.reserve) + " ₴"], ["Виручка", money(coin.earned) + " ₴"]]
@@ -83,8 +83,8 @@
         ${coin.open ? `<div class="coinbot-sold"><span class="track"><span class="fill" style="width:${part}%"></span></span><small>Продано ${money(coin.sold)} з ${money(coin.issued)}</small></div>` : ""}
         <dl>${facts.map(([name, value]) => `<div><dt>${name}</dt><dd>${value}</dd></div>`).join("")}</dl>
         <div class="admin-actions">${coin.open
-    ? act("price", "Змінити ціну", "secondary-button", coin.unsold ? "" : "Усі монети вже продано") + act("boost", "Додати в резерв") + act("close", "Закрити партію", "secondary-button", early ? `Закрити можна з ${when(coin.closesAt)}: 30 днів після випуску` : "")
-    : act("again", "Випустити знову", "primary-button")}</div>
+    ? act("price", "Змінити ціну", "secondary-button", coin.unsold ? "" : "Усі монети вже продано") + act("boost", "Додати в резерв") + (early ? act("force", "Закрити достроково", "secondary-button is-danger") : act("close", "Закрити партію")) + remove
+    : act("again", "Випустити знову", "primary-button") + remove}</div>
       </div>
     </article>`;
   }
@@ -169,6 +169,27 @@
     watchBatch();
   }
 
+  // What closing an open batch does to the players and to the coins that are not sold.
+  function endOf({ end, unsold, worth }) {
+    const { holders, held, out } = end;
+    return [
+      held ? `${holders} ${plural(holders, "гравець втратить", "гравці втратять", "гравців втратять")} свої монети (разом ${money(held)}). Резерв виплатить за них ${money(out)} ₴, по ${money(worth)} ₴ за монету. Хто купив дорожче, матиме збиток.`
+        : "Монет у гравців немає, тож виплачувати нікому.",
+      ...(held ? ["Монети, які гравці виставили на продаж або переказують одне одному, теж буде викуплено, а пропозиції та перекази зникнуть."] : []),
+      unsold ? `Непродані монети бота (${money(unsold)}) згорять.` : "Непроданих монет немає."
+    ];
+  }
+  // A window with all that will happen. The button works only after the box is ticked and, with `word`, that word is typed.
+  function warn(title, lines, yes, run, word = "") {
+    ask(title, `<div class="coinbot-warn"><strong>Цього не можна скасувати. Що станеться:</strong><ul>${lines.map((line) => `<li>${escape(line)}</li>`).join("")}</ul></div>
+      <label class="admin-field is-check"><input type="checkbox" id="cn_sure"><span><strong>Я розумію наслідки</strong></span></label>
+      ${word ? `<label class="admin-field"><span><strong>Впиши ${escape(word)}, щоб підтвердити</strong></span><input id="cn_word" type="text" autocomplete="off"></label>` : ""}`, run, yes);
+    const ok = $("adminModalOk"), check = () => { ok.disabled = !$("cn_sure").checked || Boolean(word) && $("cn_word").value.trim().toUpperCase() !== word.toUpperCase(); };
+    ok.classList.add("is-danger");
+    $("adminModalBody").querySelectorAll("input").forEach((input) => input.addEventListener("input", check));
+    check();
+  }
+
   const ACTS = {
     price(coin) {
       ask(`Ціна монети ${coin.tick}`, `<p class="hint">Зміниться ціна всіх непроданих (${coinsWord(coin.unsold)}). Найменша зараз — ${money(coin.least)} ₴: резерв уже дає ${money(coin.worth)} ₴ за монету, і дешевші монети здавали б назад із прибутком.</p>
@@ -186,6 +207,24 @@
     close(coin) {
       ask(`Закрити партію ${coin.tick}`, "<p class=\"hint\">Резерв викупить монети в усіх гравців за повною ціною, непродані згорять. Монету можна буде випустити знову.</p>",
         async () => { if (await send({ do: "coinClose", id: coin.id })) say(`Партію ${coin.tick} закрито, гравці отримали гроші.`, "ok"); });
+    },
+    force(coin) {
+      const { holders, rest } = coin.end;
+      warn(`Закрити достроково: ${coin.name} (${coin.tick})`, [
+        ...endOf(coin),
+        `У резерві лишиться ${money(rest)} ₴ — вони чекатимуть нової партії цієї монети.`,
+        `Обіцяні 30 днів (до ${date(coin.closesAt)}) не минули${holders ? ", тож гравці не дочекаються зростання резерву" : ""}.`,
+        view().settings.on ? "Бот увімкнений, тож згодом може сам випустити цю монету знову. Щоб цього не сталося, видали її або вимкни бота." : "Монету можна буде випустити знову кнопкою на її картці."
+      ], "Закрити достроково", async () => { if (await send({ do: "coinForceClose", id: coin.id, confirm: true })) say(`Партію ${coin.tick} закрито достроково.${holders ? " Гравці отримали гроші." : ""}`, "ok"); });
+    },
+    remove(coin) {
+      const { rest, back } = coin.end;
+      warn(`Видалити назавжди: ${coin.name} (${coin.tick})`, [
+        ...(coin.open ? endOf(coin).concat(coin.closesAt > view().now ? `Обіцяні 30 днів (до ${date(coin.closesAt)}) не минули.` : []) : ["Партію вже закрито, тож монет у гравців немає."]),
+        rest > 0 ? `Залишок резерву ${money(rest)} ₴ повернеться у Сховище бота мінус 15 % комісії: прийде ${money(back)} ₴.` : "Залишку в резерві немає, у Сховище нічого не повернеться.",
+        "Монета зникне з Ринку разом із виглядом, графіком та історією партій, а її картка — зі Сховищ гравців.",
+        ...(view().settings.on ? ["Бот увімкнений, тож замість неї може незабаром випустити іншу монету."] : [])
+      ], "Видалити назавжди", async () => { if (await send({ do: "coinDelete", id: coin.id, confirm: true })) say(`Монету ${coin.tick} видалено.`, "ok"); }, coin.tick);
     },
     again(coin) {
       ask(`Нова партія ${coin.tick}`, `${coin.rest ? `<p class="hint">Від минулої партії в резерві лишилось ${money(coin.rest)} ₴, вони підуть у нову.</p>` : ""}${batchFields(view().settings)}`,

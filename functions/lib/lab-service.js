@@ -563,7 +563,7 @@ function createService(db, FieldValue) {
 
   // boardRef/boardOf and coinsRef/coinsOf are also read by lib/admin-service.js: the console shows both boards, and the
   // market maker of the administration plans from them (it then trades through the ordinary player path, action()).
-  return { access, checkAccess, isOpenFor, ready, enter, peek, action, remove, labRef, cardsRef, boardRef, boardOf, coinsRef, coinsOf, storeCoins };
+  return { access, checkAccess, isOpenFor, ready, enter, peek, action, remove, labRef, cardsRef, boardRef, boardOf, coinsRef, coinsOf, storeCoins, readShares, writeShares };
 }
 
 function serviceFor(db, FieldValue) {

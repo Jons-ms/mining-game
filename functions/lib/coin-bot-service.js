@@ -6,7 +6,8 @@
  *  - One account trades, whoever of the administrators presses the button (`trader`): otherwise two consoles would keep two sets of coins.
  *  - Every change is one transaction over two documents, the coins (labCoins/main) and the laboratory of the trader, whose vault
  *    pays. Of the laboratory only the hryvnias change and it is not settled, as when an admin gives money (admin-service.js, give).
- *  - Closing a batch pays its holders, so it goes the ordinary way, labAction.
+ *  - Closing a batch in time goes the ordinary way, labAction. Before its time, and with a deletion, it is done here, and the holders
+ *    are paid in the same transaction.
  */
 const crypto = require("node:crypto");
 const engine = require("./engine.js");
@@ -14,6 +15,8 @@ const admin = require("./admin.js");
 const lab = require("./lab-engine.js");
 const coins = require("./lab-coins.js");
 const coinBot = require("./coin-bot.js");
+const treasury = require("./treasury.js");
+const treasuryStore = require("./treasury-store.js");
 const { dayKey } = require("./transfers.js");
 const { errorCode } = require("./errors.js");
 
@@ -41,15 +44,19 @@ function createService(db, FieldValue, { labs, labAction, config, write, note, r
     return (key) => admin.traderFor(key, taken);
   }
 
-  // `change(board, { purse, at })` in one transaction. Nothing is written when it says there is nothing to write.
+  // `change(board, { purse, at, sink })` in one transaction, with what it brings to other players (coins.giftsOf). Nothing is written when it says there is nothing to write.
   async function change(uid, work, isIdle = () => false) {
     return db.runTransaction(async (transaction) => {
       const [stored, drawn] = await Promise.all([labs().labRef(uid), labs().coinsRef()].map((ref) => transaction.get(ref)));
       if (!stored.exists) fail("failed-precondition", "В адміністратора ще немає лабораторії.");
       const board = labs().coinsOf(drawn), before = lab.normalizeLab(stored.data()).vault.uah, purse = { uah: before };
-      const result = work(board, { purse, at: Date.now() });
+      const at = Date.now(), sink = treasury.newSink(); // inside the transaction: Firestore may run it again
+      const result = work(board, { purse, at, sink });
       if (isIdle(result)) return result;
+      const shares = await labs().readShares(transaction, coins.giftsOf(board, uid));
       labs().storeCoins(transaction, board);
+      labs().writeShares(transaction, shares);
+      treasuryStore.storeFor(db, FieldValue).add(transaction, sink, at);
       if (purse.uah !== before) transaction.set(labs().labRef(uid), { vault: { uah: purse.uah }, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
       return result;
     });
@@ -131,6 +138,16 @@ function createService(db, FieldValue, { labs, labAction, config, write, note, r
       await closeOne(uid, coin);
       await note(by, { what: "coinClose", tick: coin.tick });
       return { tick: coin.tick };
+    },
+    async coinForceClose(by, { id }) {
+      const made = await change(await needTrader(await boardNow()), (board, context) => coinBot.forceClose(board, id, context));
+      await note(by, { what: "coinForceClose", tick: made.tick });
+      return { tick: made.tick };
+    },
+    async coinDelete(by, { id }) {
+      const made = await change(await needTrader(await boardNow()), (board, context) => coinBot.remove(board, id, context));
+      await note(by, { what: "coinDelete", tick: made.tick });
+      return { tick: made.tick };
     }
   };
 
