@@ -18,7 +18,7 @@
  *  - ordinary bank -> another player: the daily limits; above 50 000 UAH a fee of 5 %, or 10 % into a vault;
  *  - ordinary bank -> own vault: at once; UAH have a limit of their own (100 000 a day, then 5 %, labs/{uid}.topUp), coins
  *    share the daily limit of the transfers to other players. The farm's debt does not touch it (docs/lab/RULES.md, section 9);
- *  - vault -> anywhere: no limits, no fee (25 % while the laboratory has a debt); to the own bank at once.
+ *  - vault -> anywhere: no limits (only Bitc: 20 a day, the own bank included, counted in labs/{uid}.sentBitc), no fee (25 % while the laboratory has a debt); to the own bank at once.
  * Everything else waits 10 s, when the sender may cancel.
  *
  * The coins of the players (currency "coin:m3") go only from vault to vault, whole ones, and only by whoever has bought them: the creator
@@ -109,9 +109,12 @@ function createService(db, FieldValue) {
     let priced;
     if (side === LAB) {
       // "Усе": the coins go on being mined, so the server says how much there is.
-      const all = input.all === true ? labEngine.wholeOf(input.currency, lab.vault[input.currency]) : null;
+      // Of Bitc never more than the daily limit still lets out.
+      const left = rules.vaultLeft(input.currency, lab.sentBitc, day);
+      const have = input.all === true ? labEngine.wholeOf(input.currency, lab.vault[input.currency]) : null;
+      const all = have === null || left < rules.MIN_AMOUNT ? have : Math.min(have, left);
       if (all !== null && all < rules.MIN_AMOUNT) fail("failed-precondition", "Недостатньо коштів.");
-      priced = rules.vaultPrice(input.currency, all === null ? input.amount : all, lab.electricity.debt > 0);
+      priced = rules.vaultPrice(input.currency, all === null ? input.amount : all, lab.electricity.debt > 0, left);
     }
     else if (own && input.currency === "uah") {
       const amount = rules.checkAmount("uah", input.amount);
@@ -253,6 +256,7 @@ function createService(db, FieldValue) {
       const charged = feeFromCard ? withFee : found.amount;
       const receive = feeFromCard ? found.amount : found.receive;
       purse[key] = rules.addBalance(input.currency, purse[key], -charged);
+      if (side === LAB && rules.RULES[input.currency].vaultLimit) lab.sentBitc = { day: found.day, bitc: rules.addBalance("bitc", rules.usedToday(lab.sentBitc, "bitc", found.day), found.amount) };
       const status = found.own ? "done" : "pending";
       const executeAt = found.own ? nowMs : nowMs + rules.HOLD_MS;
       if (found.own) {
@@ -323,6 +327,7 @@ function createService(db, FieldValue) {
         if (lab) {
           const back = inVault(senderLab, item.charged);
           lab.vault[item.currency] = back.vault[item.currency];
+          if (rules.RULES[item.currency].vaultLimit && lab.sentBitc.day === item.day) back.sentBitc = lab.sentBitc = { day: item.day, bitc: Math.max(0, rules.addBalance("bitc", lab.sentBitc.bitc, -item.amount)) };
           transaction.set(labs.labRef(item.from), back, { merge: true });
         }
       } else if (senderState) {

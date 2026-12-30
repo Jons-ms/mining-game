@@ -4,10 +4,11 @@ const engine = require("./engine.js");
 
 const RULES = {
   // hard: the daily limit cannot be exceeded. Otherwise the part above the limit pays the fee, which leaves the game.
+  // vaultLimit: the same out of the vault, counted on its own (labs/{uid}.sentBitc); no other currency has one there.
   uah: { balanceKey: "cash", digits: 2, dailyLimit: 50000, hard: false, label: "₴" },
   cryp: { balanceKey: "cryp", digits: 6, dailyLimit: 10000, hard: true, label: "CRYP" },
   blue: { balanceKey: "blue", digits: 6, dailyLimit: 1000, hard: true, label: "Blue" },
-  bitc: { balanceKey: "bitc", digits: 6, dailyLimit: 20, hard: true, label: "Bitc" }
+  bitc: { balanceKey: "bitc", digits: 6, dailyLimit: 20, vaultLimit: 20, hard: true, label: "Bitc" }
 };
 const FEE_RATE = 0.05;
 // The same part above the limit, when the money goes to the vault (the bank of the laboratory) of another player.
@@ -67,14 +68,22 @@ function price(currency, value, used, inDebt = false, feeRate = FEE_RATE) {
   return { amount, fee, receive: engine.round(amount - fee, rule.digits), debtFee: inDebt && fee > 0 };
 }
 
-// A transfer out of the vault: no limits and no fee, except 25 % while the laboratory has a debt for its light.
-function vaultPrice(currency, value, inDebt) {
-  const { digits } = ruleOf(currency);
+// How much may still leave the vault today; Infinity for a currency without a limit there. `sent`: { day, bitc }.
+function vaultLeft(currency, sent, day) {
+  const { vaultLimit, digits } = ruleOf(currency);
+  return vaultLimit ? Math.max(0, engine.round(vaultLimit - usedToday(sent, currency, day), digits)) : Infinity;
+}
+
+// A transfer out of the vault: no fee, except 25 % while the laboratory has a debt for its light. Only Bitc have a daily limit
+// (`left`, vaultLeft), to the own bank too: the owner's rule of 30.12.2026.
+function vaultPrice(currency, value, inDebt, left = Infinity) {
+  const { digits, vaultLimit, label } = ruleOf(currency);
   const amount = checkAmount(currency, value);
+  if (amount > left + 1e-9) fail("failed-precondition", `Добовий ліміт Сховища ${vaultLimit} ${label}. Сьогодні ще можна переказати: ${left}.`);
   const fee = inDebt ? engine.round(amount * DEBT_FEE_RATE, digits) : 0;
   return { amount, fee, receive: engine.round(amount - fee, digits), debtFee: fee > 0 };
 }
 
 const addBalance = (currency, balance, delta) => engine.round((Number(balance) || 0) + delta, RULES[currency].digits);
 
-module.exports = { RULES, FEE_RATE, OTHER_BANK_FEE_RATE, DEBT_FEE_RATE, MIN_AMOUNT, HOLD_MS, GRACE_MS, LOOKUPS_PER_MINUTE, MAX_CONTACTS_PER_CARD, COMMENT_MAX, dayKey, ruleOf, usedToday, cleanComment, checkAmount, price, vaultPrice, addBalance };
+module.exports = { RULES, FEE_RATE, OTHER_BANK_FEE_RATE, DEBT_FEE_RATE, MIN_AMOUNT, HOLD_MS, GRACE_MS, LOOKUPS_PER_MINUTE, MAX_CONTACTS_PER_CARD, COMMENT_MAX, dayKey, ruleOf, usedToday, cleanComment, checkAmount, price, vaultLeft, vaultPrice, addBalance };

@@ -27,7 +27,8 @@
  * laboratory and browser know only the second one. `cash`, `fund`, `news` and `mined` are on the board only while an action runs (trade):
  * they belong to the laboratories.
  */
-const { GameError } = require("./engine.js");
+const { GameError, roundCoin } = require("./engine.js");
+const bitcMarket = require("./bitc-market.js");
 const { dayKey } = require("./transfers.js");
 const treasury = require("./treasury.js");
 
@@ -391,6 +392,30 @@ function receive(lab, { uah, news }) {
 }
 
 /*
+ * Bitc on the same floor (the owner's rule of 30.12.2026): what the players have sold on the exchange (lib/bitc-market.js, stock), for the
+ * rate + 3 %. The money leaves the game, as the seller was paid by the exchange; the coins come to the Bitc card of the vault.
+ * `market`: moved to now. Returns { lab, market, sum } and leaves the input untouched.
+ */
+function checkBitcRequest({ n, most }) {
+  if (typeof n !== "number" || !(n >= bitcMarket.MIN_BUY) || Math.abs(Math.round(n * 100) / 100 - n) > 1e-9) fail("Вкажи кількість від 0,01, не більше двох знаків після коми.", "invalid-argument");
+  if (n > bitcMarket.MAX_BUY) fail(`За один раз можна купити не більше ${bitcMarket.MAX_BUY} Bitc.`, "invalid-argument");
+  if (typeof most !== "number" || !(most > 0)) fail("Невідома ціна.", "invalid-argument");
+  return { n, most };
+}
+function buyBitc(before, market, { n, most }, sink = null) {
+  const lab = clone(before);
+  if (lab.electricity.debt > 0) fail("Поки є борг за світло, купувати не можна.");
+  if (n > market.stock + 1e-9) fail("Стільки Bitc на Ринку вже немає.");
+  const bought = bitcMarket.buy(market, n);
+  if (!(bought.sum <= most + 0.005)) fail("Курс уже змінився. Подивись на нову ціну.");
+  if (bought.sum > lab.vault.uah) fail("У Сховищі недостатньо гривень. Перекажи їх зі звичайного Банку на картку Сховища.");
+  lab.vault.uah = cents(lab.vault.uah - bought.sum);
+  lab.vault.bitc = roundCoin(lab.vault.bitc + n);
+  treasury.uah(sink, "bitcMarket", bought.sum);
+  return { lab, ...bought };
+}
+
+/*
  * `lab` is the player's laboratory, already settled to `at`. Returns { board, lab, gifts } and leaves the input untouched. The money goes
  * through the vault; the Fund and the mined coins are lent to the board while the action runs.
  */
@@ -445,5 +470,5 @@ function publicBoard(board, uid, nowMs) {
 module.exports = {
   FEE, REST_FEE, CLOSE_DAYS, DAY_MS, MAX_COINS, MAX_OFFERS, MIN_PRICE, MAX_NEWS, MARKS, TAKEN, cents, priceOf, newBoard, handOf, sharesOf, create, work, inflow, issue, reprice, promise, takeRest,
   offer, take, basket, buy, returnOf, giveBack, currencyOf, idOf, sendPrice, send, land, withoutCard, closesAt, closingOf, close, removePlayer, hasPlayer,
-  flowOf, perDayOf, divide, feed, isFeedDue, checkRequest, trade, receive, pack, unpack, publicBoard
+  flowOf, perDayOf, divide, feed, isFeedDue, checkRequest, checkBitcRequest, buyBitc, trade, receive, pack, unpack, publicBoard
 };

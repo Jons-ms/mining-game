@@ -293,5 +293,5 @@ test("how often Firestore is asked: looking again costs one read and no write", 
   // accounts every handler checks, lib/admin-service.js) is read once more there: 7 instead of 6.
   // "buy" and "hammer" write one document more than the others: the fee of the auction leaves the game, and the
   // treasury (treasury/main, lib/treasury-store.js) is a write with no read of its own. Nothing else here takes a fee.
-  assert.deepEqual(table, { enter: [5, 1], sell: [4, 4], buy: [4, 6], "sell again": [4, 4], "first bid": [3, 3], "higher bid": [4, 4], look: [2, 0], "nothing new": [1, 0], hammer: [7, 5] });
+  assert.deepEqual(table, { enter: [6, 1], sell: [4, 4], buy: [4, 6], "sell again": [4, 4], "first bid": [3, 3], "higher bid": [4, 4], look: [2, 0], "nothing new": [1, 0], hammer: [7, 5] });
 });

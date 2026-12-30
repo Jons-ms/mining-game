@@ -24,6 +24,7 @@ const SOURCES = {
   auctionFee: { label: "Комісія Аукціону", group: "fee" },
   coinRestFee: { label: "Комісія за залишок резерву монети", group: "fee" },
   debtFee: { label: "Штраф за борг за світло", group: "penalty" },
+  bitcMarket: { label: "Купівля Bitc на Ринку монет", group: "shop" },
   shop: { label: "Магазин ферми", group: "shop" },
   labShop: { label: "Закупівлі лабораторії", group: "shop" },
   cardNumber: { label: "Власний номер картки", group: "shop" },

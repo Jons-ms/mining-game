@@ -19,6 +19,11 @@
  * any reader can bring the noise up to date without storing it, and nobody without the key (kept only on the server)
  * can predict it.
  * The rate shown and paid is kept within 600-1400 UAH.
+ *
+ * `stock` (the owner's rule of 30.12.2026): every Bitc sold on the exchange really lies on the market of the laboratory until a
+ * player buys it there for the rate + 3 %. It never melts by itself: N is only the pressure on the rate, `stock` is the coins.
+ * A purchase is a sale backwards: N falls and S grows by q. The price of one purchase is the rate before it, so a purchase is at
+ * most MAX_BUY: that many move the rate by less than 3 %, and buying to sell at once always loses.
  */
 const crypto = require("node:crypto");
 
@@ -31,6 +36,9 @@ const CURVE = {
 const DISPLAY_MIN = 600;
 const DISPLAY_MAX = 1400;
 const MAX_SELL = 20; // Bitc per sale
+const MAX_BUY = 20; // Bitc per purchase out of the stock
+const MIN_BUY = 0.01;
+const MARKUP = 0.03; // what a buyer pays above the rate
 const PODIUM_RATE = (DISPLAY_MIN + DISPLAY_MAX) / 2; // the Podium counts Bitc at this fixed rate
 const NOISE = {
   slow: { sigma: 0.025, halfLifeMin: 360 },
@@ -49,6 +57,8 @@ const finite = (value) => {
   const number = Number(value);
   return Number.isFinite(number) ? number : 0;
 };
+const coin = (value) => Math.round((value + Number.EPSILON) * 1e6) / 1e6;
+const cents = (value) => Math.round((value + Number.EPSILON) * 100) / 100;
 const minuteOf = (ms) => Math.floor(ms / MINUTE_MS);
 
 // ---- Curve ----
@@ -141,9 +151,9 @@ function noiseLog(noise) {
 }
 
 // ---- Market state (market/bitc) ----
-// { n, nAt, s, sAt, rate, noise: { minute, slow, fast }, historyAt }. sAt: when S was last counted (hourly).
+// { n, nAt, s, sAt, rate, stock, noise: { minute, slow, fast }, historyAt }. sAt: when S was last counted (hourly).
 function newMarket(nowMs) {
-  return { n: 0, nAt: nowMs, s: 0, sAt: 0, rate: 0, noise: normalizeNoise(null, nowMs), historyAt: 0 };
+  return { n: 0, nAt: nowMs, s: 0, sAt: 0, rate: 0, stock: 0, noise: normalizeNoise(null, nowMs), historyAt: 0 };
 }
 
 function normalizeMarket(data, nowMs) {
@@ -155,6 +165,8 @@ function normalizeMarket(data, nowMs) {
     s: finiteNonNegative(data.s),
     sAt: finiteNonNegative(data.sAt),
     rate: finiteNonNegative(data.rate),
+    // A market from before the stock: what was still on the counter becomes the first coins on sale.
+    stock: coin(finiteNonNegative(data.stock === undefined ? data.n : data.stock)),
     noise: normalizeNoise(data.noise, nowMs),
     historyAt: finiteNonNegative(data.historyAt)
   };
@@ -179,7 +191,7 @@ function priceOf(market) {
 // What is stored in market/bitc.
 function storedMarket(market) {
   return {
-    n: market.n, nAt: market.nAt, s: market.s, sAt: market.sAt || 0, rate: market.rate,
+    n: market.n, nAt: market.nAt, s: market.s, sAt: market.sAt || 0, rate: market.rate, stock: market.stock || 0,
     noise: { minute: market.noise.minute, slow: market.noise.slow, fast: market.noise.fast },
     historyAt: market.historyAt || 0
   };
@@ -200,7 +212,18 @@ function sell(market, q) {
     for (let index = 1; index < SELL_STEPS; index += 1) sum += (index % 2 ? 4 : 2) * priceAfter(index * h);
     gross = sum * h / 3;
   }
-  return { gross, market: { ...market, n: market.n + amount, s: Math.max(0, market.s - amount) } };
+  return { gross, market: { ...market, n: market.n + amount, s: Math.max(0, market.s - amount), stock: coin((market.stock || 0) + amount) } };
+}
+
+// What a buyer sees: { rate, ask (UAH for one), stock, most (in one purchase) }. The market is already moved to now.
+function offerOf(market) {
+  const rate = cents(priceOf(market));
+  return { rate, ask: cents(rate * (1 + MARKUP)), stock: market.stock, most: MAX_BUY };
+}
+
+// Takes q Bitc out of the stock. The caller has checked that they are there. Returns { sum (UAH), market }.
+function buy(market, q) {
+  return { sum: cents(q * offerOf(market).ask), market: { ...market, n: Math.max(0, market.n - q), s: market.s + q, stock: coin(Math.max(0, market.stock - q)) } };
 }
 
 // ---- Chart history (marketHistory/hb-<hour>, db-<day>; written by lib/bitc-store.js) ----
@@ -255,8 +278,8 @@ function historyWrites(data, nowMs, key) {
 const historyDue = (data, nowMs, intervalMs = HISTORY_INTERVAL_MS) => !(nowMs - finiteNonNegative(data && data.historyAt) < intervalMs);
 
 module.exports = {
-  HOUR_MS, MINUTE_MS, CURVE, DISPLAY_MIN, DISPLAY_MAX, MAX_SELL, PODIUM_RATE, NOISE, HISTORY, HISTORY_RETENTION_MS,
+  HOUR_MS, MINUTE_MS, CURVE, DISPLAY_MIN, DISPLAY_MAX, MAX_SELL, MAX_BUY, MIN_BUY, MARKUP, PODIUM_RATE, NOISE, HISTORY, HISTORY_RETENTION_MS,
   HISTORY_INTERVAL_MS,
   demand, curveLevel, curvePrice, clampDisplay, decayN, minuteOf, minuteUnits, stepMinute, advanceNoise, noiseLog,
-  newMarket, normalizeMarket, marketAt, priceOf, storedMarket, sell, historyWrites, historyDue
+  newMarket, normalizeMarket, marketAt, priceOf, storedMarket, sell, offerOf, buy, historyWrites, historyDue
 };

@@ -83,7 +83,7 @@ function menu(seen, { room = 'rates', open = true, readNews = null } = {}) {
     kit: { uah: (value) => num(value, 2) + ' ₴', num, row: (name, value) => tag(name, value), text: (value) => tag(value), warn: (value) => tag(value), none: (value) => tag(value), digits: String, count: (n, one, few, many) => `${n} ${n === 1 ? one : n < 5 ? few : many}` },
     open: () => host.open, now: () => host.now, money: () => seen.vault.uah, debt: () => 0, busy: () => false, render() {}, design: () => ({ coins: [] }), nick: () => 'X', goto(id) { now.enter(id.slice(2)); }, toServer() {},
     lab: () => seen, cards: () => [], placed: () => [], mined: (id) => seen.mined[id] || 0, readNews: () => readNews, keepNews: (ids) => { host.kept = plain(ids); },
-    send: async (type, payload) => { host.sent.push({ do: type, ...plain(payload) }); return null; }
+    toast() {}, send: async (type, payload) => { host.sent.push({ do: type, ...plain(payload) }); return null; }
   });
   now.adopt(seen.coins, seen);
   now.enter(room);
@@ -185,6 +185,29 @@ test('the sales of one coin are told together and only once; when the market is 
   assert.equal(m.every(), 120000, 'something is on sale');
   w.act('ann', { do: 'close', id: 'c1' }, NOW + 30 * C.DAY_MS);
   assert.match(menu(w.seen('bob')).text(), /Партію закрито\. За твої 10 OWL у Сховище прийшло 10 000 ₴/);
+});
+
+test('Bitc from the exchange: first in the list, for the rate + 3 %, a part of a coin too; an older server shows nothing', async () => {
+  const w = world(), seen = (over = {}) => ({ ...w.seen('bob'), bitcMarket: { rate: 1000, ask: 1030, stock: 12.5, most: 20, ...over } });
+  assert.doesNotMatch(menu(w.seen('bob')).text(), /Bitc/);
+  const m = menu(seen()), type = (value) => m.input({ dataset: { exchange: 'n' }, value, selectionStart: value.length });
+  assert.match(m.text(), /Bitc з Біржі 1 030 ₴ є 12,5 Bitc/);
+  m.act('view:bitc');
+  assert.match(m.text(), /Ціна 1 030 ₴ Bitc на Ринку 12,5 .*курс Біржі \(1 000 ₴\) плюс 3 %.*Макс\./);
+  type('13');
+  assert.match(m.text(), /На Ринку лише 12,5 Bitc/);
+  assert.match(m.panel().foot, /disabled/);
+  type('2,5');
+  assert.match(m.text(), /Купити за 2 575 ₴$/);
+  m.act('step:bitcSure');
+  assert.match(m.text(), /Купити Bitc\? .*Заплатиш 2 575 ₴/);
+  m.act('buyBitc:2.5'); await null;
+  assert.deepEqual(m.host.sent, [{ do: 'buyBitc', n: 2.5, most: 2600.75 }]);
+  assert.doesNotThrow(() => C.checkBitcRequest(m.host.sent[0]));
+  const empty = menu(seen({ stock: 0 }));
+  empty.act('view:bitc');
+  assert.match(empty.text(), /розкуплено/);
+  assert.doesNotMatch(empty.panel().body + empty.world(), /undefined|NaN/);
 });
 
 // ---- The window ----

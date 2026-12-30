@@ -200,7 +200,8 @@
   // The chip machine works when there is a market of coins; before that it stands switched off.
   const hasCoins = (lab) => Boolean(lab && lab.coins);
   // The market of coins comes only with some of the answers; between them the last one stays.
-  const withCoins = (next, before) => (next.coins || !hasCoins(before) ? next : { ...next, coins: before.coins });
+  // The Bitc on sale come only with some answers too.
+  const withCoins = (next, before) => ({ ...(before && before.bitcMarket ? { bitcMarket: before.bitcMarket } : {}), ...(hasCoins(before) ? { coins: before.coins } : {}), ...next });
   const craftOf = (lab) => (hasCoins(lab) && lab.parts.chip ? CRAFT : MACHINES);
   // A chip on the table and in the storage: "bitc"; "own:c2:320" is bound to the coin c2 and has 80 %; "new:320" belongs to no coin yet.
   const chipOf = (value) => { const [kind, coin, q] = String(value).split(":"); return kind === "own" ? { id: `own:${coin}`, q: Number(q) } : { id: String(value), q: 0 }; };
@@ -765,31 +766,34 @@
   }
 
   // The typed sum and what the vault takes for it: { amount, good, fee, receive }.
-  function sendingOf({ ui }, state) {
-    const { currency } = ui, have = mostOf(currency, state.vault[currency]);
-    const amount = ui.all ? have : typed(ui.amount);
-    const whole = isBought(currency), typedWell = amount >= (whole ? 1 : N.MIN_TRANSFER) && amount <= have && Math.abs(N.round(amount, digitsIn(currency)) - amount) < 1e-9;
+  // `left`: what the daily limit still lets out (only Bitc have one, transfers.js, vaultLeft).
+  function sendingOf({ ui, lab, now }, state) {
+    const { currency } = ui, have = mostOf(currency, state.vault[currency]), sent = lab.sentBitc;
+    const left = currency === "bitc" && sent ? Math.max(0, N.round(N.VAULT_BITC_DAY - (sent.day === kyivDay.format(new Date(now)) ? sent.bitc : 0), 6)) : Infinity;
+    const amount = ui.all ? Math.min(have, left) : typed(ui.amount);
+    const whole = isBought(currency), typedWell = amount >= (whole ? 1 : N.MIN_TRANSFER) && amount <= have && amount <= left && Math.abs(N.round(amount, digitsIn(currency)) - amount) < 1e-9;
     // Of coins the fee is whole too, rounded up (lab-coins.js, sendPrice): one coin cannot be sent during a debt.
     const fee = typedWell && state.debt > 0 ? (whole ? Math.ceil(amount * N.DEBT_FEE_RATE - 1e-9) : N.round(amount * N.DEBT_FEE_RATE, digitsIn(currency))) : 0, good = typedWell && fee < amount;
-    return { amount, have, good, fee, receive: good ? N.round(amount - fee, digitsIn(currency)) : 0 };
+    return { amount, have, left, good, fee, receive: good ? N.round(amount - fee, digitsIn(currency)) : 0 };
   }
 
   function vaultSend(c, state) {
     const { lab, ui, accounts, wait } = c, { currency } = ui, [name] = WALLETS[currency], numbers = numbersOf(lab);
-    const { amount, have, good, fee, receive } = sendingOf(c, state);
+    const { amount, have, left, good, fee, receive } = sendingOf(c, state), limited = left < Infinity;
     const own = accounts[currency] && accounts[currency].cardNumber;
     const pick = (number, label) => `<button type="button" data-do="pickTo" data-arg="${number}" aria-pressed="${ui.to === number}">${label}</button>`;
     const saved = (own ? pick(own, "Мій Банк") : "") + contactsOf(c).filter((item) => !item.own).map((item) => pick(item.cardNumber, plain(item.nickname))).join("");
     const known = Boolean(ui.who && !ui.who.error) && !hintOf(ui.to, currency, numbers, lab.coins);
-    return { title: "Переказ", sub: state.debt > 0 ? `Борг за світло: комісія ${num(N.DEBT_FEE_RATE * 100)} %` : "Без лімітів і комісій", back: true, body: main(
+    return { title: "Переказ", sub: state.debt > 0 ? `Борг за світло: комісія ${num(N.DEBT_FEE_RATE * 100)} %` : limited ? "Без комісій" : "Без лімітів і комісій", back: true, body: main(
       `<div class="lab-from"><i style="${cardThumb(currency, 80)}"></i><span><small>З картки ${name} · •• ${numbers[currency] ? numbers[currency].slice(-4) : "••••"}</small><b>${walletMoney(currency, state.vault[currency])}</b></span></div>`,
       `<div class="lab-amount one"><span>Номер картки отримувача</span><input type="text" inputmode="numeric" autocomplete="off" data-number="1" maxlength="19" placeholder="0000 0000 0000 0000" aria-label="Номер картки отримувача" value="${groups(ui.to)}">${saved ? `<div class="lab-picks" role="group" aria-label="Збережені картки">${saved}</div>` : ""}</div>`,
       `<div aria-live="polite">${whoBox(c)}</div>`,
       isBought(currency) ? text(state.debt > 0 ? "Під час боргу можна переказати щонайменше 2 монети: чверть, округлена вгору, згорає." : `Картку ${name} має кожен, хто хоч раз купив цю монету.`) : own ? "" : text(`Щоб переказати собі, відкрий картку ${name} у Банку.${CARD_PRICES[currency] ? ` Вона коштує ${num(CARD_PRICES[currency])} ${name}.` : ""}`),
-      amountField((isBought(currency) ? "Скільки " : "Сума, ") + name, ui.all ? num(have, digitsIn(currency)) : ui.amount),
+      amountField((isBought(currency) ? "Скільки " : "Сума, ") + name, ui.all ? num(amount, digitsIn(currency)) : ui.amount),
+      limited ? row(`Ліміт ${num(N.VAULT_BITC_DAY)} Bitc на день, сьогодні ще`, moneyOf(currency, left), left > 0 ? "" : "bad") : "",
       `<div class="lab-amount one words"><span>Коментар (необов’язково)</span><input type="text" autocomplete="off" data-comment="1" maxlength="${N.COMMENT_MAX}" placeholder="Його побачить отримувач" aria-label="Коментар до переказу" value="${plain(ui.comment || "")}"></div>`,
       row("Комісія", state.debt > 0 ? `${num(N.DEBT_FEE_RATE * 100)} %${good ? " · " + moneyOf(currency, fee) : ""}` : "немає", state.debt > 0 ? "bad" : ""), row("Отримає", moneyOf(currency, receive), "get"),
-      button(amount > have ? "На картці стільки немає" : good ? "Переказати " + moneyOf(currency, amount) : "Переказати", "sendMoney", { off: !known || !good, wait })) };
+      button(amount > have ? "На картці стільки немає" : amount > left || left < N.MIN_TRANSFER ? left < N.MIN_TRANSFER ? "Денний ліміт вичерпано" : "Більше за денний ліміт" : good ? "Переказати " + moneyOf(currency, amount) : "Переказати", "sendMoney", { off: !known || !good, wait })) };
   }
 
   const whoLine = ({ nickname, lab }) => `<p>Отримувач: <b>${plain(nickname)}</b><br>${BANK_NAMES[lab ? "lab" : "bank"][0]}</p>`;
@@ -1525,7 +1529,7 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
         const state = () => live(lab, host.serverNow());
         exchange = traded = window.CrypLabExchange.create({
           kit: { uah, num, row, text, warn, none, digits, count }, open: () => Boolean(ui && ui.sel && isFair(ui.sel)), readNews: () => readNews(coinNewsKey()), keepNews: (ids) => keepNews(ids, coinNewsKey()),
-          now: () => host.serverNow(), money: () => state().vault.uah, debt: () => state().debt, busy: () => wait, render: () => render(),
+          now: () => host.serverNow(), money: () => state().vault.uah, debt: () => state().debt, busy: () => wait, render: () => render(), toast: (message) => toast(message),
           design: () => (studio ? studio.design() : {}), nick: () => host.player().playerName || "CRYP", goto: (id, more) => go(id, more), toServer, 
           send: async (type, payload) => {
             const had = lab.coinCards || {}, data = await send("coins", { ...payload, do: type });

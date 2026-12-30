@@ -12,6 +12,8 @@
    * reserve, last, perDay, hist: [[at, price]], hold: { n, cost }, and for the creator: share, rest, earned, closing: { sold, mine, out, rest } }.
    * An offer: { id, coin, nick, mine, n, price }. A coin of the player has the id it has in lab.design ("c3"), a coin of another player one of
    * its own. A drawn coin without a chip (lab.design) is here too, as a draft: its page shows the way to go.
+   * The Bitc the players have sold on the exchange stand first in the list: lab.bitcMarket = { rate, ask, stock, most } (functions/lib/bitc-market.js,
+   * offerOf); without it (an older server) they are not shown. Their page is the view "bitc".
    * All the money goes through the vault. What is only shown here is decided by the server.
    */
   const N = root.CrypLabNumbers;
@@ -19,6 +21,7 @@
   const FLOOR = 0, LEFT = 32, TOP = 33, DAY = 24 * N.HOUR_MS;
   const PEACH = "#FFC59A", SKY = "#9BD8FF", LILAC = "#C9A8FF", MINT = "#7BEFA6";
   const FEE = 0.03, REST_FEE = 0.15, CLOSE_DAYS = 30, SLOTS = 5; // SLOTS: coins of one player on the market at a time
+  const BITC = "bitc", SLIP = 0.01; // SLIP: how much the rate may rise between the look and the purchase
   // The places of the hall: [name, colour, what the camera looks at, from, to (native pixels), icon]
   const ROOMS = {
     rates: ["Ринок", PEACH, 640, 600, 736, "M12 3a9 9 0 100 18 9 9 0 000-18M12 8v8M9 10h4"],
@@ -70,11 +73,11 @@
     s = fresh();
     const now = () => host.now() + (market.skew || 0);
 
-    function adopt(next, { fund, fundDay = 0, coinNews = [] }) {
-      market = { ...next, fund, fundDay, news: coinNews };
+    function adopt(next, { fund, fundDay = 0, coinNews = [], bitcMarket = null }) {
+      market = { ...next, fund, fundDay, news: coinNews, bitc: bitcMarket };
       if (!known) markRead(coinNews.filter((one) => one.at < host.now() - OLD_MS).map((one) => one.id));
       known = true;
-      if (s.view && !coinNow()) s = { ...s, view: null, step: null };
+      if (s.view && !(s.view === BITC ? market.bitc : coinNow())) s = { ...s, view: null, step: null };
     }
     function markRead(ids) { ids.forEach((id) => read.add(id)); host.keepNews(market.news.map((one) => one.id).filter((id) => read.has(id))); }
     // When the market should be looked at again, in ms since the last look; null: there is no need.
@@ -250,6 +253,20 @@
       return { ...view, body, foot: why + (coin.hold.n ? `<div class="lab-pair even">${go("Продати", "step", "sell", { kind: "sec" })}${buy}</div>` : buy) };
     }
 
+    // ---- Bitc from the exchange ----
+    const bitcFace = `<i class="lab-bitc" aria-hidden="true"></i>`;
+    const bitcs = (value) => num(value, 2) + " Bitc";
+    const bitcRow = () => { const { ask, stock } = market.bitc; return `<button type="button" class="lab-lot lab-coin" ${act("view", BITC)} style="--c:#FFAD3D">${bitcFace}<span><b>Bitc</b><small>з Біржі</small></span><strong>${money(ask)}<small>${down(stock) > 0 ? "є " + bitcs(down(stock)) : "розкуплено"}</small></strong></button>`; };
+    function bitcView() {
+      const { rate, ask, stock, most } = market.bitc, there = Math.min(down(stock), most), n = typed(s.n) || 0, sum = N.round(n * ask, 2), good = n >= 0.01 && n <= there && sum <= host.money() && !debt(), view = { title: "Bitc", sub: `У Сховищі ${uah(host.money())}`, back: true };
+      if (s.step === "bitcSure" && good) return { ...view, title: "Купити Bitc?", ...bitcAsk(sum, n) };
+      const all = Math.max(0, Math.min(there, down(host.money() / ask))), picks = [1, 5, 10].filter((value) => value < all).map((value) => [num(value), num(value)]);
+      const why = debt() ? "Поки є борг за світло, купувати не можна." : !there ? "Зараз усі Bitc розкуплено. Нові з’являться, коли хтось продасть їх на Біржі." : n > most ? `За один раз можна купити не більше ${num(most)} Bitc.` : n > there ? `На Ринку лише ${bitcs(there)}.` : n && sum > host.money() ? `У Сховищі бракує ${uah(N.round(sum - host.money(), 2))}.` : "";
+      const body = `<div class="lab-main">${two([["Ціна", money(ask)], ["Bitc на Ринку", num(down(stock), 2)]])}${hint(`Це монети, які гравці продали на Біржі. Ціна — курс Біржі (${money(rate)}) плюс 3 %.`)}${there ? field("Скільки Bitc", "n", all >= 0.01 ? picksOf([...picks, [num(all, 2), "Макс."]], "n") : "") + row("Заплатиш", n ? uah(sum) : "—", "money") : ""}</div>`;
+      return { ...view, body, foot: (why ? text(why, "hot") : "") + go(good ? `Купити за ${uah(sum)}` : "Купити", "step", "bitcSure", { off: !good }) };
+    }
+    const bitcAsk = (sum, n) => ask(row("Bitc", num(n, 2)) + row("Заплатиш", uah(sum), "money") + row("Залишиться у Сховищі", uah(N.round(host.money() - sum, 2))), "Монети одразу прийдуть на картку Bitc у Сховищі. Курс рухається щохвилини, тож сума може змінитися, але не більше ніж на 1 %.", "Купити", "buyBitc", n);
+
     function buyForm(coin) {
       const most = onSale(coin), n = Math.min(wholeOf(s.n), 1e9), found = basket(coin, n), good = n > 0 && found.n === n && found.sum <= host.money(), later = n ? n * net(soon(coin, 30)) : 0;
       if (s.step === "buySure" && good) return { title: "Купити?", ...ask(row(plain(coin.name), coins(n)) + row("Заплатиш", uah(found.sum), "money") + row("Залишиться у Сховищі", uah(N.round(host.money() - found.sum, 2))), "Монети одразу будуть твої.", "Купити", "buy", n) };
@@ -360,7 +377,7 @@
     const fundRow = () => row("Усього у Фонді", uah(Math.round(market.fund)), "money");
 
     const HOME = {
-      rates: () => ({ body: hint("Монети інших гравців. Поки монету майнять, вона дорожчає: купи зараз, продай пізніше.") + (open().length ? `<div class="lab-lots" data-key="rates">${best().map(coinRow).join("")}</div>` : none("Монет ще немає. Створи першу.")) }),
+      rates: () => ({ body: hint("Монети інших гравців. Поки монету майнять, вона дорожчає: купи зараз, продай пізніше.") + (open().length || market.bitc ? `<div class="lab-lots" data-key="rates">${market.bitc ? bitcRow() : ""}${best().map(coinRow).join("")}</div>` : "") + (open().length ? "" : none("Монет гравців ще немає. Створи першу.")) }),
       purse: () => {
         const list = held(), offers = market.offers.filter((one) => one.mine && !byId(one.coin).mine), total = N.round(list.reduce((sum, coin) => sum + worthOf(coin), 0), 2), gain = Math.round(total - list.reduce((sum, coin) => sum + coin.hold.cost, 0));
         if (!list.length && !offers.length) return { body: none("Тут будуть монети, які ти купиш."), foot: go("На Ринок", "room", "rates", { kind: "sec" }) };
@@ -373,9 +390,9 @@
     };
 
     function panel() {
-      const coin = coinNow();
-      const view = !coin ? { title: "Ринок монет", sub: `У Сховищі ${uah(host.money())}`, top: tabs(), ...HOME[s.room]() } : s.room !== "issue" ? coinView(coin) : coin.left ? manage(coin) : ready(coin) ? issueForm(coin) : way(coin);
-      return { ...view, key: `m-${s.room}-${s.view || ""}-${s.step || ""}-`, body: (coin ? "" : paper()) + view.body };
+      const coin = coinNow(), bitc = s.view === BITC && market.bitc;
+      const view = bitc ? bitcView() : !coin ? { title: "Ринок монет", sub: `У Сховищі ${uah(host.money())}`, top: tabs(), ...HOME[s.room]() } : s.room !== "issue" ? coinView(coin) : coin.left ? manage(coin) : ready(coin) ? issueForm(coin) : way(coin);
+      return { ...view, key: `m-${s.room}-${s.view || ""}-${s.step || ""}-`, body: (coin || bitc ? "" : paper()) + view.body };
     }
 
     // The batch is out: the coin in front of the moon.
@@ -401,6 +418,10 @@
       step: (step) => set({ step, more: false, ...(step.endsWith("Sure") ? {} : { how: "now", n: "", price: "" }) }),
       fill: (arg) => { const [name, value] = arg.split("|"); set(name === "share" ? { share: Number(value) } : { [name]: value, ...(name === "price" ? { share: null } : {}) }); },
       buy: async (n) => { const coin = coinNow(); if (await host.send("buy", { id: coin.id, n: Number(n), most: basket(coin, Number(n)).sum })) { hits += 1; set(clear); } else set({ step: "buy" }); },
+      buyBitc: async (n) => {
+        const { ask: price } = market.bitc, data = await host.send("buyBitc", { n: Number(n), most: N.round(Number(n) * price * (1 + SLIP), 2) });
+        if (data) { hits += 1; host.toast(`${bitcs(Number(n))} куплено за ${uah(data.result ? data.result.sum : Number(n) * price)}. Вони на картці Bitc у Сховищі.`); set(clear); } else set({ step: null });
+      },
       offer: () => send("offer", { id: s.view, n: wholeOf(s.n), price: typed(s.price) }, clear),
       back: (n) => send("giveBack", { id: s.view, n: Number(n) }, clear),
       take: (offer) => send("take", { offer }, {}),
@@ -437,7 +458,7 @@
         const name = node.dataset.exchange;
         if (name === "share") { const value = Math.max(Number(node.dataset.min), Math.min(Number(node.dataset.max), Number(node.value))); node.value = value; return set({ share: value }); }
         // The spaces between thousands are put in while the caret is at the end.
-        const clean = node.value.replace(/[^\d.,]/g, "").replace(".", ","), [big, ...tail] = clean.split(","), value = (big ? num(Number(big.slice(0, 9))) : tail.length ? "0" : "") + (!["n", "batch"].includes(name) && tail.length ? "," + tail.join("").slice(0, 2) : "");
+        const clean = node.value.replace(/[^\d.,]/g, "").replace(".", ","), [big, ...tail] = clean.split(","), value = (big ? num(Number(big.slice(0, 9))) : tail.length ? "0" : "") + ((s.view === BITC || !["n", "batch"].includes(name)) && tail.length ? "," + tail.join("").slice(0, 2) : "");
         if (node.selectionStart === node.value.length) node.value = value;
         return set({ [name]: value, ...(["price", "batch"].includes(name) ? { share: null } : {}) }); // another price or batch: the Fund suggests anew
       },
