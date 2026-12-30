@@ -408,7 +408,7 @@
         key: room + (room === "show" ? "-" + kind : room === "print" ? "-" + s.sheet : room === "neon" ? "-" + s.light : "") + (fixed ? "-fixed" : "") + (tools ? "-" + part : "") + (s.shelf ? "-shelf" : "") + (s.draw ? "-draw" : ""),
         top: tabs + (sketch ? sketch.top : (scene ? `<div class="lab-stage ${kind}">${scene}</div>` : "") + row + pieces),
         body: sketch ? sketch.body : parts.join("") + (hint ? note(hint) : ""),
-        foot: s.ask ? `<div class="lab-trial"><p><b>Випустити ${plain(now.tick)}?</b>Назву, вигляд і картку потім не змінити</p>${button("Ні", "ask", "", "lab-btn sec")}${button("Випустити", "issue", "", "lab-btn gold")}</div>` : item && !s.draw ? `<div class="lab-trial"><p><b>${item[0]}</b>${poor ? "Бракує ₴" : "Приміряєш. Купується раз і назавжди"}</p>${button(money(item[1]), "buy", "", "lab-btn gold", poor || host.busy())}</div>` : ""
+        foot: s.ask ? `<div class="lab-trial"><p><b>Випустити ${plain(now.tick)}?</b>Назву, вигляд і картку потім не змінити</p>${button("Ні", "ask", "", "lab-btn sec")}${button("Випустити", "issue", "", "lab-btn gold")}</div>` : item && !s.draw ? `<div class="lab-trial"><p><b>${item[0]}</b>${poor ? "Бракує ₴ у Сховищі" : "Приміряєш. Купується раз і назавжди"}</p>${button(money(item[1]), "buy", "", "lab-btn gold", poor || host.busy())}</div>` : ""
       };
     }
 

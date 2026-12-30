@@ -396,15 +396,18 @@
   const list = (key, items) => `<div class="lab-list" data-key="${key}">${items.join("")}</div>`;
 
   // ---- Money ----
-  // The button of a purchase; when the bank has too little, it is off and says how much is missing.
+  // Everything bought in the laboratory is paid from the UAH card of the vault.
+  const purse = (c) => live(c.lab, c.now).vault.uah;
+  const tooLittle = (missing) => text(`Бракує ${uah(missing)}. Перекажи ₴ зі звичайного Банку на картку Сховища.`, "hot") + button("Відкрити Банк", "bank", { kind: "sec" });
+  // The button of a purchase; when the vault has too little, it is off and says how much is missing.
   function offer(c, label, price, step, kind = "") {
-    const { cash } = c.player;
-    return (cash < price ? text(`На рахунку ${uah(cash)}, бракує ${uah(price - cash)}.`) : "") + button(`${label} · ${uah(price)}`, "step", { arg: step, kind, off: cash < price });
+    const have = purse(c);
+    return (have < price ? text(`У Сховищі ${uah(have)}.`) + tooLittle(N.round(price - have, 2)) : "") + button(`${label} · ${uah(price)}`, "step", { arg: step, kind, off: have < price });
   }
   const amountField = (label, value) => `<div class="lab-amount"><span>${label}</span><input type="text" inputmode="decimal" autocomplete="off" data-amount="1" aria-label="${label}" value="${value.replace(/[^\d.,\s]/g, "")}"><button type="button" data-do="all">Усе</button></div>`;
   // Every purchase asks once more, with what is left after it.
-  const confirm = (c, title, price, label, act, arg = "") => main(`<h3>${title}</h3>`, row("Спишеться з твого банку", uah(price), "money"), row("Залишиться", uah(c.player.cash - price)),
-    pair(button("Назад", "back", { kind: "sec", wait: c.wait }), button(label, act, { arg, wait: c.wait, off: c.player.cash < price })));
+  const confirm = (c, title, price, label, act, arg = "") => main(`<h3>${title}</h3>`, row("Спишеться зі Сховища", uah(price), "money"), row("Залишиться у Сховищі", uah(purse(c) - price)),
+    pair(button("Назад", "back", { kind: "sec", wait: c.wait }), button(label, act, { arg, wait: c.wait, off: purse(c) < price })));
 
   // ---- Work of a machine (the five machines and the multi-machine) ----
   const levelCells = (level, times) => `<div class="lab-levels">${times.map((time, i) => `<div class="${i + 1 === level ? "on" : ""}"><b>${i + 1}</b><span>${time} хв</span></div>`).join("")}</div>`;
@@ -973,12 +976,12 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
     },
 
     multi(c) {
-      const { lab, ui, player } = c;
+      const { lab, ui } = c;
       const machine = lab.multi;
       if (!machine) {
         if (ui.step === "multi") return { sub: "Ще не куплено", body: confirm(c, "Купити мультистанок?", PRICES.multi, "Купити", "buyMulti") };
         return { sub: "Ще не куплено", body: main(text(`Ремонтує карти, які зупинилися, і переплавляє непотрібні деталі й карти: повертає ${num(N.MELT_RETURN * 100)} % матеріалів.${hasCoins(lab) ? " Прив’язує чип до твоєї монети." : ""}`), row("Одночасно", "одна робота"), row("Ремонт карти", N.REPAIR_MINUTES[0] + " хв"),
-          player.cash < PRICES.multi ? text(`На рахунку ${uah(player.cash)}, бракує ${uah(PRICES.multi - player.cash)}.`) : "", button("Купити · " + uah(PRICES.multi), "step", { arg: "multi", kind: "gold", off: player.cash < PRICES.multi })) };
+          offer(c, "Купити", PRICES.multi, "multi", "gold")) };
       }
       const view = { sub: machineSub(machine, jobOf(machine, c.now)) };
       const time = { repair: N.REPAIR_MINUTES[machine.level - 1] + " хв", melt: N.MELT_MINUTES[machine.level - 1] + " хв" };
@@ -1047,7 +1050,7 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
       const state = live(lab, now), { owed, prepaid } = state, have = state.vault.uah, running = state.meterKwh * N.LIGHT_PRICE;
       const missing = N.round(owed - have, 2);
       if (ui.paid) return { sub: "Оплата пройшла", body: paidReceipt(ui.paid) };
-      const short = missing > 0 ? text(`Бракує ${uah(missing)}. Перекажи ₴ зі звичайного Банку на картку Сховища.`, "hot") + button("Відкрити Банк", "bank", { kind: "sec" }) : "";
+      const short = missing > 0 ? tooLittle(missing) : "";
       if (ui.step === "pay" && owed > 0) {
         // Until the player types a sum, everything that can be paid is offered.
         const most = Math.min(owed, have), amount = ui.typed ? typed(ui.amount) : most;
@@ -1464,7 +1467,7 @@ return `<button type="button" class="card ${placing ? "dim" : card.worn ? "worn"
           const best = (a, b) => b.rating - a.rating || b.madeAt - a.madeAt, repair = inRepair(lab);
           return (cards || []).filter((card) => !lab.field[card.id]).sort(best).map((card) => ({ ...card, server: null, repair: card.id === repair })).concat(placed(lab).map(({ card, server }) => ({ ...card, server })).sort(best));
         },
-        loaded: () => Boolean(cards), chipName: (id) => CHIP_NAMES[id], money: () => host.player().cash, busy: () => wait, nick: () => host.player().playerName || "CRYP", get trial() { return Boolean(host.preview) && !hasCoins(lab); }, coins: () => hasCoins(lab), way: (id) => { go("m_issue"); exchange.show(id); render(); }, toast, render: () => render(), goto: (id) => go(id), shut: () => shut(),
+        loaded: () => Boolean(cards), chipName: (id) => CHIP_NAMES[id], money: () => live(lab, host.serverNow()).vault.uah, busy: () => wait, nick: () => host.player().playerName || "CRYP", get trial() { return Boolean(host.preview) && !hasCoins(lab); }, coins: () => hasCoins(lab), way: (id) => { go("m_issue"); exchange.show(id); render(); }, toast, render: () => render(), goto: (id) => go(id), shut: () => shut(),
         buy: async (group, id) => { const data = await send("designBuy", { group, id }); return data && data.lab.design && data.lab.design.own; },
         // Goes in the background: the player keeps on painting. Returns whether the server has taken it.
         save: async (type, payload) => {

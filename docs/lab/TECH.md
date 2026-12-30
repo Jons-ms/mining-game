@@ -219,7 +219,7 @@ Card = { id, chip, parts: [q mem, cool, power, board, firm], limitMs, workedMs, 
 | `pay` | `{ amount }` або `{ all: true }` | ₴ зі Сховища, не більше за борг і рахунки. `result` — для надрукованого чека: `{ amount, parts: [{ hour, amount, debt }], owed, prepaid }` |
 | `prepay` | `{ amount }` | ₴ зі Сховища, мінімум 0,01, до 2 знаків. Спершу борг, потім рахунки, решта в `prepaid`. `result` — як у `pay` |
 | `autoPay` | `{ on }` | |
-| `designBuy` | `{ group, id }` | шаблон платний і ще не куплений, вистачає ₴ у звичайному банку |
+| `designBuy` | `{ group, id }` | шаблон платний і ще не куплений, вистачає ₴ у Сховищі |
 | `designSave` | `{ design }` | усе, крім покупок і виглядів карт. Кожне поле збирається наново; невідоме, некуплене чи поза межами — помилка. Монети з `issued` лишаються такими, як на сервері |
 | `designCard` | `{ cardId, look }` | карта лежить на складі (не на сервері й не в ремонті); `look: null` знімає фарбу. `result: { card }` |
 | `market` | `{ do: "bid", id, amount }`, `"buy"`, `"drop"`, `"undo"` з `{ id }`, `"sell"` з `{ mode, price, hours?, cardId }` або `{ mode, price, hours?, part, q }`, `"order"` з `{ want, price }`, `"give"` з `{ id, cardId }` або `{ id, part, q }` | Аукціон (RULES.md, розділ 13). `result: { saved: [карти, що прийшли на склад], dropped: [id карт, що пішли], item? }` |

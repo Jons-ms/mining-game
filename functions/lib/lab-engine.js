@@ -300,10 +300,13 @@ function bitcRatePerHour(lab) {
 
 // ---- Actions ----
 
-// Everything the laboratory buys is paid from the player's own UAH card and leaves the game: `sink` is the treasury.
-function spend(state, price, message = "Недостатньо гривень на балансі.", sink = null) {
-  if (state.cash < price) fail("failed-precondition", message);
-  state.cash = roundCash(state.cash - price);
+const POOR = "У Сховищі недостатньо гривень. Перекажи їх зі звичайного Банку на картку Сховища.";
+
+// Everything bought for the laboratory is paid from the UAH card of the vault (the owner's rule of 30.12.2026) and leaves
+// the game: `sink` is the treasury. Only the building itself is paid from the ordinary bank: before it there is no vault.
+function spendVault(lab, price, sink = null) {
+  if (lab.vault.uah < price) fail("failed-precondition", POOR);
+  lab.vault.uah = roundCash(lab.vault.uah - price);
   treasury.uah(sink, "labShop", price);
 }
 
@@ -377,12 +380,12 @@ const ACTIONS = {
   buyRaw(lab, state, { item, kg }, ctx) {
     if (!own(PRICES.raw, item)) fail("invalid-argument", "Невідома сировина.");
     if (!Number.isInteger(kg) || kg < 1 || kg > rules.MAX_RAW_KG) fail("invalid-argument", `Сировину продають цілими кілограмами, від 1 до ${rules.MAX_RAW_KG}.`);
-    spend(state, PRICES.raw[item] * kg, undefined, ctx.sink);
+    spendVault(lab, PRICES.raw[item] * kg, ctx.sink);
     lab.raw[item] += kg * 1000;
   },
   buyChip(lab, state, { chip }, ctx) {
     if (!own(PRICES.chips, chip)) fail("invalid-argument", "Невідомий чип.");
-    spend(state, PRICES.chips[chip], undefined, ctx.sink);
+    spendVault(lab, PRICES.chips[chip], ctx.sink);
     lab.chips[chip] += 1;
   },
   make(lab, state, { machine: id }, { nowMs, randomInt }) {
@@ -427,12 +430,12 @@ const ACTIONS = {
   upgrade(lab, state, { machine: id }, ctx) {
     const machine = anyMachineOf(lab, id);
     if (machine.level >= rules.MAX_LEVEL) fail("failed-precondition", "Це найвищий рівень.");
-    spend(state, PRICES.levels[machine.level], undefined, ctx.sink);
+    spendVault(lab, PRICES.levels[machine.level], ctx.sink);
     machine.level += 1;
   },
   buyMulti(lab, state, payload, ctx) {
     if (lab.multi) fail("failed-precondition", "Мультистанок уже куплено.");
-    spend(state, PRICES.multi, undefined, ctx.sink);
+    spendVault(lab, PRICES.multi, ctx.sink);
     lab.multi = { level: 1, job: null };
   },
   assemble(lab, state, { chip, parts }, ctx) {
@@ -473,13 +476,13 @@ const ACTIONS = {
   buyServer(lab, state, { server }, ctx) {
     if (!Number.isInteger(server) || server < 0 || server >= rules.SERVER_COUNT) fail("invalid-argument", "Невідомий сервер.");
     if (lab.servers[server]) fail("failed-precondition", "Цей сервер уже куплено.");
-    spend(state, PRICES.servers[server], undefined, ctx.sink);
+    spendVault(lab, PRICES.servers[server], ctx.sink);
     lab.servers[server] = { columns: 1, slots: Array(rules.SLOTS_PER_SERVER).fill(null) };
   },
   buyColumn(lab, state, { server: serverIndex }, ctx) {
     const server = serverOf(lab, serverIndex);
     if (server.columns > 1) fail("failed-precondition", "Другий стовпчик уже куплено.");
-    spend(state, PRICES.columns[serverIndex], undefined, ctx.sink);
+    spendVault(lab, PRICES.columns[serverIndex], ctx.sink);
     server.columns = 2;
   },
   repair(lab, state, payload, ctx) {
@@ -525,7 +528,7 @@ const ACTIONS = {
     if (owed <= 0) fail("failed-precondition", "Немає неоплачених рахунків за світло.");
     const amount = payload.all === true ? roundCash(Math.min(owed, lab.vault.uah)) : moneyAmount(payload.amount, 2, rules.MIN_AMOUNT);
     if (amount > owed + 1e-9) fail("invalid-argument", "Сума більша, ніж треба сплатити.");
-    if (amount < rules.MIN_AMOUNT || amount > lab.vault.uah + 1e-9) fail("failed-precondition", "У Сховищі недостатньо гривень. Перекажи їх зі звичайного Банку на картку Сховища.");
+    if (amount < rules.MIN_AMOUNT || amount > lab.vault.uah + 1e-9) fail("failed-precondition", POOR);
     lab.vault.uah = roundCash(lab.vault.uah - amount);
     addToDay(lab, nowMs, "light", amount);
     const { parts } = payOwed(lab, amount, nowMs, sink);
@@ -535,7 +538,7 @@ const ACTIONS = {
   // goes back to the vault. The Fund gets its share when a bill is paid, not when the money comes in.
   prepay(lab, state, payload, { nowMs, sink }) {
     const amount = moneyAmount(payload.amount, 2, rules.MIN_AMOUNT);
-    if (amount > lab.vault.uah + 1e-9) fail("failed-precondition", "У Сховищі недостатньо гривень. Перекажи їх зі звичайного Банку на картку Сховища.");
+    if (amount > lab.vault.uah + 1e-9) fail("failed-precondition", POOR);
     lab.vault.uah = roundCash(lab.vault.uah - amount);
     addToDay(lab, nowMs, "light", amount);
     const { parts, left } = payOwed(lab, amount, nowMs, sink);
@@ -552,7 +555,7 @@ const ACTIONS = {
   },
   // The design floor. A template is paid for once; a look changes only the picture of a card, and only in the storage.
   designBuy(lab, state, payload, { design, sink }) {
-    spend(state, designs.priceOf(design, payload), undefined, sink);
+    spendVault(lab, designs.priceOf(design, payload), sink);
     design.own[`${payload.group}:${payload.id}`] = true;
   },
   designSave(lab, state, { design: sent }, { design }) {
@@ -593,9 +596,8 @@ function topUpPrice(amount, used) {
 
 const ACTION_TYPES = READ_ACTIONS.concat("buy", Object.keys(ACTIONS));
 const isRead = (type) => READ_ACTIONS.includes(type);
-// Actions that change the player's own balances (everything else stays inside the laboratory).
-const MONEY_ACTIONS = ["buy", "buyRaw", "buyChip", "upgrade", "buyMulti", "buyServer", "buyColumn", "designBuy"];
-const isMoney = (type) => MONEY_ACTIONS.includes(type);
+// The only action that changes the player's own balances: the building. Everything else stays inside the laboratory.
+const isMoney = (type) => type === "buy";
 // Actions that need the design floor; the entrance ("state" and "buy") shows it.
 const DESIGN_ACTIONS = ["designBuy", "designSave", "designCard", "bind"];
 const needsDesign = (type) => DESIGN_ACTIONS.includes(type) || type === "state" || type === "buy";
@@ -627,7 +629,9 @@ function applyLabAction({ lab, state, design = null }, action, ctx) {
   if (type === "buy") {
     if (lab || state.hasLab) fail("failed-precondition", "Лабораторію вже куплено.");
     if (!state.hasThirdField) fail("failed-precondition", "Спершу купи поле Bitc у Магазині.");
-    spend(player, PRICES.lab, "Недостатньо гривень для лабораторії.", ctx.sink);
+    if (player.cash < PRICES.lab) fail("failed-precondition", "Недостатньо гривень для лабораторії.");
+    player.cash = roundCash(player.cash - PRICES.lab);
+    treasury.uah(ctx.sink, "labShop", PRICES.lab);
     player.hasLab = true;
     return done({ ...newLab(ctx.nowMs, ctx.randomInt), ops: [action.opId] }, player);
   }
