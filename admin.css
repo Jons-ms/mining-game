@@ -139,3 +139,10 @@ body.is-busy .admin-table, body.is-busy .admin-form { opacity: .6; }
   .coinbot-vault .small-note { grid-column: 1 / -1; }
 }
 @media (prefers-reduced-motion: reduce) { .coinbot-switch i { transition: none; } }
+.coinbot-why { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; font-size: 13px; }
+.coinbot-why summary { cursor: pointer; color: var(--accent); font-weight: 600; }
+.coinbot-why p, .coinbot-why ul { margin: 10px 0 0; }
+.coinbot-why ul { padding: 0; list-style: none; display: grid; gap: 6px; }
+.coinbot-why li { padding-left: 10px; border-left: 3px solid var(--border); }
+.coinbot-why li.is-now { border-color: var(--accent); color: var(--text); }
+.admin-modal-box { margin: auto; }
