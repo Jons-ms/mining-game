@@ -133,7 +133,7 @@
   function renderLog() {
     const head = `<thead><tr><th>Коли</th><th>Що</th><th>Кого</th><th>Деталі</th></tr></thead>`;
     const names = { give: "нарахування", ban: "блокування", unban: "розблокування", grant: "надано адміна", revoke: "знято адміна", remove: "видалення", bot: "налаштування бота", tick: "крок бота", restock: "поповнення складу", impersonate: "вхід як гравець",
-      coinBot: "налаштування бота монет", coinTick: "крок бота монет", coinCreate: "нова монета бота", coinAgain: "нова партія монети", coinPrice: "ціна монети", coinBoost: "внесок у резерв", coinClose: "закрито партію" };
+      coinBot: "налаштування бота монет", coinTick: "крок бота монет", coinCreate: "нова монета бота", coinAgain: "нова партія монети", coinPrice: "ціна монети", coinBoost: "внесок у резерв", coinClose: "закрито партію", coinForceClose: "партію закрито достроково", coinDelete: "монету видалено" };
     const rows = data.log.map((line) => {
       const details = Object.entries(line).filter(([key]) => !["id", "at", "by", "what", "uid", "nick"].includes(key)).map(([key, value]) => `${key}: ${typeof value === "object" ? JSON.stringify(value) : value}`).join(", ");
       return `<tr><td>${escape(when(line.at))}</td><td>${escape(names[line.what] || line.what)}</td><td>${escape(line.nick || "—")}</td><td>${escape(details)}</td></tr>`;
@@ -196,6 +196,8 @@
     $("adminModalTitle").textContent = title;
     $("adminModalBody").innerHTML = body;
     $("adminModalOk").textContent = yes;
+    $("adminModalOk").disabled = false; // a window that asks for more than a click switches it off itself (admin-coins.js)
+    $("adminModalOk").classList.remove("is-danger");
     onOk = ok;
     $("adminModal").hidden = false;
     const first = $("adminModalBody").querySelector("input");

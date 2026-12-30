@@ -51,6 +51,7 @@ function normalizeSettings(saved) {
 // ---- What the console sends ----
 
 const idOf = (value) => (typeof value === "string" && /^m\d{1,9}$/.test(value) ? value : fail("invalid-argument", "Такої монети немає."));
+const sureOf = (confirm) => confirm === true || fail("failed-precondition", "Потрібне підтвердження.");
 const LABELS = { n: "Кількість монет", price: "Ціна", back: "Забезпечення" };
 function numberOf(key, value) {
   const [, least, most, whole] = LIMITS[key];
@@ -73,7 +74,9 @@ const REQUESTS = {
   coinAgain: ({ id, ...batch }) => ({ id: idOf(id), ...batchOf(batch) }),
   coinPrice: ({ id, price }) => ({ id: idOf(id), price: numberOf("price", price) }),
   coinBoost: ({ id, sum }) => ({ id: idOf(id), sum: typeof sum === "number" && sum >= 1 && sum <= 100000000 && cents(sum) === sum ? sum : fail("invalid-argument", "Сума: від 1 до 100 000 000 ₴.") }),
-  coinClose: ({ id }) => ({ id: idOf(id) })
+  coinClose: ({ id }) => ({ id: idOf(id) }),
+  coinForceClose: ({ id, confirm }) => ({ id: sureOf(confirm) && idOf(id) }),
+  coinDelete: ({ id, confirm }) => ({ id: sureOf(confirm) && idOf(id) })
 };
 
 // ---- Names and looks ----
@@ -182,6 +185,27 @@ function grow(board, coin, settings, { purse, at, dayKey }) {
   return sum;
 }
 
+/*
+ * A batch closed before its 30 days: only an admin, only a coin of the bot (the owner's decision of 30.12.2026). Everything else is as
+ * at an ordinary closing: the reserve pays every holder the full price of the reserve, the unsold coins burn, the rest waits.
+ */
+function forceClose(board, id, { at }) {
+  const coin = botCoin(board, id);
+  if (!(coin.left > 0)) fail("failed-precondition", "Партію вже закрито.");
+  coins.payOut(board, coin, at);
+  return coin;
+}
+
+// The coin leaves the game for good. An open batch is closed first, so nobody loses a coin without being paid; the rest of the
+// reserve goes back to the vault for the usual fee (lab-coins.js, takeRest), which leaves the game: `sink`.
+function remove(board, id, { purse, at, sink }) {
+  const coin = botCoin(board, id);
+  if (coin.left > 0) forceClose(board, id, { at });
+  if (coin.rest > 0) purse.uah = cents(purse.uah + coins.takeRest(board, coin.uid, { id, to: "vault" }, at, null, sink));
+  delete board.coins[id];
+  return coin;
+}
+
 // The batches the bot may close now (coin-bot-service.js does it by the ordinary way: their holders are paid).
 const toClose = (board, uid, at) => mineOf(board, uid).filter((coin) => coin.left > 0 && at >= coins.closesAt(coin));
 
@@ -220,13 +244,16 @@ function step(board, uid, settings, { purse, at, randomInt, dayKey, traderFor })
 // ---- What the console sees ----
 
 function publicCoin(board, coin) {
-  const unsold = unsoldOf(board, coin), open = coin.left > 0;
+  const unsold = unsoldOf(board, coin), open = coin.left > 0, end = open ? coins.closingOf(board, coin.id) : null;
+  const rest = cents(coin.rest + (end ? end.rest : 0));
   return {
     id: coin.id, name: coin.name, tick: coin.tick, look: coin.design, nick: coin.as, batch: coin.batch, open, issued: coin.issued, unsold: open ? unsold : 0, sold: open ? coin.issued - unsold : 0,
     price: open ? askOf(board, coin) : 0, least: open ? leastPrice(coin) : 0, worth: cents(priceOf(coin)), reserve: open ? coin.reserve : 0, rest: coin.rest, earned: open ? coin.earned : 0, put: coin.put || 0,
-    openedAt: coin.openedAt, closesAt: open ? coins.closesAt(coin) : 0
+    openedAt: coin.openedAt, closesAt: open ? coins.closesAt(coin) : 0,
+    // What closing it now would do: how many players hold how many coins, what they get, what is left, and what of that a deletion brings to the vault.
+    end: { holders: end ? Object.keys(end.owned).length : 0, held: end ? end.sold : 0, out: end ? end.out : 0, rest, back: cents(rest - cents(rest * coins.REST_FEE)) }
   };
 }
 const publicCoins = (board, uid) => mineOf(board, uid).map((coin) => publicCoin(board, coin)).sort((a, b) => Number(b.open) - Number(a.open) || b.openedAt - a.openedAt);
 
-module.exports = { SETTINGS, LIMITS, IDEAS, REQUESTS, normalizeSettings, idea, costOf, launch, boost, price, toClose, nextLaunch, step, mineOf, publicCoins };
+module.exports = { SETTINGS, LIMITS, IDEAS, REQUESTS, normalizeSettings, idea, costOf, launch, boost, price, forceClose, remove, toClose, nextLaunch, step, mineOf, publicCoins };

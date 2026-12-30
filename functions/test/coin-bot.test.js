@@ -188,6 +188,55 @@ test("both consoles command the same coins, and an admin without a laboratory is
   assert.equal(uah("a2"), 7000000);
 });
 
+test("an admin closes a batch before its time: every holder is paid, whatever they did with the coins", async () => {
+  const { ask, board, play, uah } = setup({ who: { a1: { nick: "Admin", uah: 5000000 }, u1: { nick: "Bob", uah: 100000 }, u2: { nick: "Ann", uah: 100000 } } });
+  await ask({ do: "coinCreate", ...NEW });
+  const { id } = only(board());
+  await play({ do: "buy", id, n: 10, most: 500 });
+  await play({ do: "offer", id, n: 4, price: 90 });
+  await play({ do: "buy", id, n: 5, most: 250 }, "u2");
+  const { coinBot: seen } = await ask({ do: "coinBot" });
+  assert.deepEqual(seen.coins[0].end, { holders: 2, held: 15, out: 525, rest: 2975, back: 2528.75 });
+
+  await rejects(ask({ do: "coinForceClose", id }), "failed-precondition", /підтвердження/);
+  await rejects(ask({ do: "coinForceClose", id, confirm: true }, "u1"), "permission-denied", /адміністратор/i);
+  const { coinBot: after } = await ask({ do: "coinForceClose", id, confirm: true });
+  assert.deepEqual([uah("u1"), uah("u2")], [100000 - 500 + 350, 100000 - 250 + 175]);
+  assert.deepEqual([after.coins[0].open, after.coins[0].rest, board().offers.length], [false, 2975, 0]);
+  await rejects(ask({ do: "coinForceClose", id, confirm: true }), "failed-precondition", /вже закрито/);
+});
+
+test("a deleted coin is gone, its holders are paid and the rest comes back without the fee", async () => {
+  const { ask, db, board, play, uah } = setup();
+  await ask({ do: "coinCreate", ...NEW });
+  const { id } = only(board());
+  await play({ do: "buy", id, n: 10, most: 500 });
+  const before = uah("a1");
+  await rejects(ask({ do: "coinDelete", id }), "failed-precondition", /підтвердження/);
+  const { coinBot: view } = await ask({ do: "coinDelete", id, confirm: true });
+  assert.deepEqual([view.coins, board().coins, board().offers], [[], {}, []]);
+  assert.equal(uah("u1"), 100000 - 500 + 350);
+  assert.equal(uah("a1"), before + 3150 * 0.85);
+  assert.match(JSON.stringify(db.read("treasury/main")), /472\.5/, "the fee is counted in the treasury");
+  assert.equal(db.read("labs/u1").coinNews.at(-1).kind, "closed");
+  // The player's laboratory still opens, and the short name is free again.
+  assert.equal((await play({ do: "buy", id, n: 1, most: 100 }).catch((error) => error.code)), "not-found");
+  await ask({ do: "coinCreate", ...NEW });
+});
+
+test("a closed coin can be deleted too, and the coins of players are out of reach", async () => {
+  const { ask, db, board } = setup();
+  await ask({ do: "coinCreate", ...NEW });
+  const { id } = only(board());
+  await ask({ do: "coinForceClose", id, confirm: true });
+  await ask({ do: "coinDelete", id, confirm: true });
+  const mine = board();
+  const coin = coins.create(mine, "u1", { drawn: "c1", name: "Своя", tick: "OWN" });
+  db.put("labCoins/main", coins.pack(mine));
+  for (const action of ["coinForceClose", "coinDelete"]) await rejects(ask({ do: action, id: coin.id, confirm: true }), "not-found", /бота немає/);
+  only(board());
+});
+
 test("the bot leaves the minimum in the vault", async () => {
   const { ask, db } = setup({ bot: { on: true, minVault: 4990000 } });
   const { result } = await ask({ do: "coinTick" });
