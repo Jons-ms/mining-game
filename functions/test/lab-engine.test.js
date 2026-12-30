@@ -220,20 +220,21 @@ test("buying the laboratory: third field, 500 000 UAH, once; what comes with it"
   assert.ok(R.MACHINES.every((id) => lab.machines[id].level === 1 && lab.machines[id].job === null));
 });
 
-test("raw material: whole kilograms from 1 to 100, for the player's own money", () => {
-  const world = { lab: labWith(), state: player({ cash: 100000 }) };
+test("raw material: whole kilograms from 1 to 100, for the hryvnias of the vault", () => {
+  const world = { lab: labWith([], { vault: { uah: 100000 } }), state: player({ cash: 7 }) };
   const { lab, state } = act(world, "buyRaw", { item: "si", kg: 1 });
-  assert.deepEqual([lab.raw.si, state.cash], [1000, 40000]);
+  assert.deepEqual([lab.raw.si, lab.vault.uah, state.cash], [1000, 40000, 7]);
   for (const kg of [0, -1, 1.5, 101, "2", null]) refuses(() => act(world, "buyRaw", { item: "pl", kg }), /цілими кілограмами/);
   refuses(() => act(world, "buyRaw", { item: "gold", kg: 1 }), /Невідома/);
   refuses(() => act(world, "buyRaw", { item: "constructor", kg: 1 }), /Невідома/);
-  refuses(() => act(world, "buyRaw", { item: "si", kg: 2 }), /Недостатньо/);
+  refuses(() => act(world, "buyRaw", { item: "si", kg: 2 }), /У Сховищі недостатньо/);
 });
 
 test("chips", () => {
-  const { lab, state } = act({ lab: labWith(), state: player({ cash: 100000 }) }, "buyChip", { chip: "bitc" });
-  assert.deepEqual([lab.chips.bitc, state.cash], [1, 0]);
-  refuses(() => act({ lab: labWith(), state: player({ cash: 1999 }) }, "buyChip", { chip: "cryp" }), /Недостатньо/);
+  const { lab, state } = act({ lab: labWith([], { vault: { uah: 100000 } }), state: player({ cash: 7 }) }, "buyChip", { chip: "bitc" });
+  assert.deepEqual([lab.chips.bitc, lab.vault.uah, state.cash], [1, 0, 7]);
+  // The ordinary bank never helps out, however full it is.
+  refuses(() => act({ lab: labWith([], { vault: { uah: 1999 } }), state: player() }, "buyChip", { chip: "cryp" }), /У Сховищі недостатньо гривень/);
 });
 
 test("make: takes the recipe, works the full time, waits for \"take\"", () => {
@@ -300,11 +301,11 @@ test("improve: whole sliders inside their limits", () => {
 });
 
 test("levels: one by one, 40 / 90 / 180 / 350 thousand, a running job keeps its time", () => {
-  let world = { lab: labWith([], { raw: { cu: 60, pl: 40, si: 150 } }), state: player({ cash: 660000 }) };
+  let world = { lab: labWith([], { raw: { cu: 60, pl: 40, si: 150 }, vault: { uah: 660000 } }), state: player() };
   world = act(world, "make", { machine: "mem" });
-  for (const cash of [620000, 530000, 350000, 0]) {
+  for (const left of [620000, 530000, 350000, 0]) {
     world = act(world, "upgrade", { machine: "mem" });
-    assert.equal(world.state.cash, cash);
+    assert.equal(world.lab.vault.uah, left);
   }
   assert.equal(world.lab.machines.mem.level, 5);
   assert.equal(world.lab.machines.cool.level, 1);
@@ -359,15 +360,15 @@ test("taking a card off and putting it back resets neither its wear nor the time
 });
 
 test("servers 2 and 3 and the second columns", () => {
-  let world = { lab: labWith(), state: player({ cash: 3100000 }) };
+  let world = { lab: labWith([], { vault: { uah: 3100000 } }), state: player() };
   refuses(() => act(world, "buyColumn", { server: 2 }), /не куплено/);
   refuses(() => act(world, "buyServer", { server: 0 }), /уже куплено/);
   refuses(() => act(world, "buyServer", { server: 3 }), /Невідомий/);
   const steps = [["buyServer", 1, 600000], ["buyServer", 2, 900000], ["buyColumn", 0, 300000], ["buyColumn", 1, 500000], ["buyColumn", 2, 800000]];
   for (const [type, server, price] of steps) {
-    const before = world.state.cash;
+    const before = world.lab.vault.uah;
     world = act(world, type, { server });
-    assert.equal(before - world.state.cash, price, type + server);
+    assert.equal(before - world.lab.vault.uah, price, type + server);
   }
   assert.ok(world.lab.servers.every((server) => server.columns === 2));
   refuses(() => act(world, "buyColumn", { server: 0 }), /уже куплено/);
@@ -377,10 +378,10 @@ test("servers 2 and 3 and the second columns", () => {
 
 test("multi-machine: repairs only a worn card from the storage and starts its time anew", () => {
   const card = cardOf({ worn: true, limitMs: 4 * H, workedMs: 4 * H, parts: [0, 0, 0, 400, 0] });
-  let world = { lab: labWith([], { raw: { cu: 36, pl: 75, si: 9 } }), state: player({ cash: 150000 }) };
+  let world = { lab: labWith([], { raw: { cu: 36, pl: 75, si: 9 }, vault: { uah: 150000 } }), state: player() };
   refuses(() => act(world, "repair", { cardId: card.id }, { card }), /Мультистанок ще не куплено/);
   world = act(world, "buyMulti");
-  assert.equal(world.state.cash, 0);
+  assert.equal(world.lab.vault.uah, 0);
   refuses(() => act(world, "buyMulti"), /уже куплено/);
   refuses(() => act(world, "repair", { cardId: card.id }, { card: { ...card, worn: false } }), /ще працює/);
   refuses(() => act(world, "repair", { cardId: card.id }), /немає на складі/);
@@ -515,7 +516,7 @@ test("auto-pay switch and the book", () => {
 });
 
 test("the same operation twice changes nothing the second time; bad requests are refused", () => {
-  const world = { lab: labWith(), state: player({ cash: 10000 }) };
+  const world = { lab: labWith([], { vault: { uah: 10000 } }), state: player() };
   const first = act(world, "buyRaw", { item: "pl", kg: 1 }, { opId: "same-operation" });
   const second = act(first, "buyRaw", { item: "pl", kg: 1 }, { opId: "same-operation" });
   assert.deepEqual([second.duplicate, second.lab, second.state], [true, first.lab, first.state]);
@@ -559,6 +560,7 @@ test("the browser never gets a secret, neither in the laboratory nor in a result
 
 test("a stored document survives normalizing unchanged", () => {
   let world = act({ lab: null, state: player({ hasLab: false }) }, "buy", {}, { randomInt: () => 50 });
+  world.lab.vault.uah = 100000;
   world = act(world, "buyRaw", { item: "cu", kg: 3 });
   world.lab.field.a = cardOf({ id: "a" });
   world.lab.servers[0].slots[1] = "a";

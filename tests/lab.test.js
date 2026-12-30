@@ -247,11 +247,11 @@ test('a machine that works, that is ready, and the result', () => {
 });
 
 test('levels: the price, too little money, the last level', () => {
-  const level = (n, cash = 1000000, step = null) => words(lab.panel(context(publicLab((value) => { value.machines.mem.level = n; }), { sel: 'mem', tab: 'level', step }, { player: { cash } })));
+  const level = (n, cash = 1000000, step = null) => words(lab.panel(context(publicLab((value) => { value.machines.mem.level = n; value.vault.uah = cash; }), { sel: 'mem', tab: 'level', step }, { player: { cash: 0 } })));
   assert.match(level(1), /60 хв → 45 хв .*Покращити станок · 40\s000 ₴/);
-  assert.match(level(4, 100000), /На рахунку 100\s000 ₴, бракує 250\s000 ₴/);
+  assert.match(level(4, 100000), /У Сховищі 100\s000 ₴\. Бракує 250\s000 ₴\. Перекажи ₴ зі звичайного Банку на картку Сховища\. Відкрити Банк/);
   assert.match(level(5), /Повний час роботи 10 хв .*Найвищий рівень$/);
-  assert.match(level(2, 100000, 'level'), /до рівня 3\? Спишеться з твого банку 90\s000 ₴ Залишиться 10\s000 ₴ Назад Покращити/);
+  assert.match(level(2, 100000, 'level'), /до рівня 3\? Спишеться зі Сховища 90\s000 ₴ Залишиться у Сховищі 10\s000 ₴ Назад Покращити/);
 });
 
 const strong = card('b', { chip: 'bitc', parts: [352, 296, 248, 204, 360] });
@@ -281,7 +281,7 @@ test('a server: cards, free and closed places, a card in hand', () => {
   assert.match(server({ step: 'choose', slot: 2 }, { cards: stored }), /Обери карту Стане у слот 3 CRYP 0,02 CRYP\/с 30 кВт 20 %/);
   assert.match(server({ step: 'choose', slot: 2 }), /На складі немає вільних карт.*До столу збирання/);
   assert.match(server({ step: 'card', view: 'b' }), /Карта Bitc Стоїть на сервері 1 Рейтинг 73 % .*До ремонту 8–15 год Пам’ять 88 % .*Зняти на склад/);
-  assert.match(words(lab.panel(context(value, { sel: 's3' }, { player: { cash: 1000 } }))), /Сервер 3 Ще не куплено Слоти одразу 3 .*бракує 899\s000 ₴\. Купити сервер · 900\s000 ₴/);
+  assert.match(words(lab.panel(context({ ...value, vault: { ...value.vault, uah: 1000 } }, { sel: 's3' }))), /Сервер 3 Ще не куплено Слоти одразу 3 .*Бракує 899\s000 ₴\. .*Купити сервер · 900\s000 ₴/);
 });
 
 // The vault: four cards with numbers, as after the first visit; `change` the stored laboratory.
@@ -513,7 +513,7 @@ test('worn cards: the note on the entry, the card, the way to the multi-machine'
   assert.match(words(lab.panel(context(value, { sel: 's1', step: 'card', view: 'a' }))), /До ремонту 0 год .*Карта зупинилась: плата зношена\. Після ремонту рейтинг не зміниться\. Відремонтувати Зняти на склад$/);
 
   const multi = (ui, change = () => {}, more = { cards: [] }) => words(lab.panel(context(publicLab((stored) => { machine(stored); stored.raw = { cu: 36, al: 0, pl: 75, si: 9 }; change(stored); }, [strong]), { sel: 'multi', tab: 'repair', ...ui }, more)));
-  assert.match(words(lab.panel(context(value, { sel: 'multi', tab: 'repair' }))), /Мультистанок Ще не куплено .*повертає 30 % матеріалів\. Одночасно одна робота Ремонт карти 30 хв Купити · 150\s000 ₴$/);
+  assert.match(words(lab.panel(context(value, { sel: 'multi', tab: 'repair' }))), /Мультистанок Ще не куплено .*повертає 30 % матеріалів\. Одночасно одна робота Ремонт карти 30 хв У Сховищі 0 ₴\. Бракує 150\s000 ₴\. .*Купити · 150\s000 ₴$/);
   assert.match(multi({}), /Сировина 36 г міді · 75 г пластику · 9 г кремнію Час 30 хв Обрати карту$/);
   assert.match(multi({}, (stored) => { stored.raw.cu = 35; }), /Купити сировину в Магазині Обрати карту$/);
   const cards = [engine.publicCard(worn), engine.publicCard(card('z'))];
