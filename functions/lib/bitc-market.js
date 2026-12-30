@@ -215,10 +215,10 @@ function sell(market, q) {
   return { gross, market: { ...market, n: market.n + amount, s: Math.max(0, market.s - amount), stock: coin((market.stock || 0) + amount) } };
 }
 
-// What a buyer sees: { rate, ask (UAH for one), stock, most (in one purchase) }. The market is already moved to now.
+// What a player sees: { rate, ask (UAH for one), stock, most (in one purchase), sell (the most in one sale) }. The market is already moved to now.
 function offerOf(market) {
   const rate = cents(priceOf(market));
-  return { rate, ask: cents(rate * (1 + MARKUP)), stock: market.stock, most: MAX_BUY };
+  return { rate, ask: cents(rate * (1 + MARKUP)), stock: market.stock, most: MAX_BUY, sell: MAX_SELL };
 }
 
 // Takes q Bitc out of the stock. The caller has checked that they are there. Returns { sum (UAH), market }.

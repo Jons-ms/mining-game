@@ -32,6 +32,7 @@ const designs = require("./lab-design.js");
 const auction = require("./lab-market.js");
 const coins = require("./lab-coins.js");
 const treasury = require("./treasury.js");
+const marketStore = require("./market-store.js");
 const treasuryStore = require("./treasury-store.js");
 const { errorCode } = require("./errors.js");
 
@@ -282,7 +283,7 @@ function createService(db, FieldValue) {
     });
   }
 
-  // The Bitc on sale: { rate, ask, stock, most }.
+  // The Bitc on sale: { rate, ask, stock, most, sell }.
   async function bitcOffer() {
     const secret = await bitc().key();
     return bitcMarket.offerOf(await bitc().read((ref) => ref.get(), Date.now(), secret));
@@ -306,6 +307,28 @@ function createService(db, FieldValue) {
       vault().add(transaction, sink, nowMs);
       transaction.set(playerRef(uid), { seenAt: nowMs }, { merge: true });
       return { ...seen(done.lab, moved), result: { n: request.n, sum: done.sum } };
+    });
+  }
+
+  // Selling CRYP, Blue or Bitc of the vault for the common rate: the laboratory, and for Bitc the shared market, in one transaction.
+  async function sellMoney(uid, data) {
+    await checkAccess(uid);
+    const request = coins.checkSaleRequest(data.payload), opId = opOf(data), loaded = await ready(), isBitc = request.currency === "bitc";
+    if (loaded.error) fail("unavailable", "Лабораторія ще не завантажилась. Спробуй ще раз.");
+    return db.runTransaction(async (transaction) => {
+      const nowMs = Date.now(), sink = treasury.newSink();
+      const [{ settled }, market, rates] = await Promise.all([readTrader(transaction, uid, nowMs, sink),
+        isBitc ? bitc().read((ref) => transaction.get(ref), nowMs, loaded.secret) : null, isBitc ? {} : marketStore.readRates(db, transaction)]);
+      const seen = (value, moved) => { const offer = moved && bitcMarket.offerOf(moved); return { lab: { ...lab.publicLab(value), ...(offer ? { bitcMarket: offer } : {}) }, ...(offer ? { bitcRate: { price: offer.rate, at: nowMs } } : {}) }; };
+      if (settled.ops.includes(opId)) return seen(settled, market);
+      const done = coins.sellMoney(settled, { rates, market }, request, sink);
+      done.lab.ops = done.lab.ops.concat(opId).slice(-lab.MAX_OPS);
+      const moved = await moveRate(transaction, uid, done.lab, nowMs, loaded, done.market);
+      store(transaction, uid, done.lab);
+      if (moved) bitc().write(transaction, moved);
+      vault().add(transaction, sink, nowMs);
+      transaction.set(playerRef(uid), { seenAt: nowMs }, { merge: true });
+      return { ...seen(done.lab, moved), result: { n: done.n, sum: done.sum, fee: done.fee } };
     });
   }
 
@@ -400,6 +423,7 @@ function createService(db, FieldValue) {
     if (data.type === "market") return trade(uid, data, as);
     if (data.type === "marketLook") return look(uid, data.payload);
     if (data.type === "coins" && data.payload && data.payload.do === "buyBitc") return buyBitc(uid, data);
+    if (data.type === "coins" && data.payload && data.payload.do === "sellMoney") return sellMoney(uid, data);
     if (data.type === "coins") return exchange(uid, data, as);
     if (data.type === "coinsLook") return lookAtCoins(uid, data.payload);
     if (data.type !== "state" && data.type !== "buy") return act(uid, data);

@@ -1088,6 +1088,15 @@
 .lab-panel .up, .lab-lot small.up { color: #7BEFA6; font-style: normal; }
 .lab-panel .lost { color: #FF9CAB; font-style: normal; }
 .lab-panel img.coin { width: 48px; height: 48px; image-rendering: pixelated; }
+/* The four tabs of the market of coins. */
+.lab-root .lab-halls.four button { padding: 0 2px; font-size: 15px; }
+/* CRYP, Blue and Bitc on the exchange: the sign of the coin in its colour. */
+.lab-coinsign { display: block; width: 48px; height: 48px; background: var(--c); -webkit-mask: var(--sign) center/36px no-repeat; mask: var(--sign) center/36px no-repeat; }
+.lab-coinsign.cryp { --sign: url("assets/coins/cryp.svg?v=20261228-1"); }
+.lab-coinsign.blue { --sign: url("assets/coins/blue.svg?v=20261228-1"); }
+.lab-coinsign.bitc { --sign: url("assets/coins/bitc.svg?v=20261228-1"); }
+.lab-two .up b { color: #7BEFA6; }
+.lab-two .lost b { color: #FF8FA3; }
 /* Bitc from the exchange: its sign on a gold plate. */
 .lab-bitc { position: relative; display: block; width: 44px; height: 44px; margin: 2px; background: #FFAD3D; box-shadow: inset 0 0 0 4px #FFD79A, inset 0 0 0 6px #A86400; clip-path: polygon(12px 0, 32px 0, 32px 4px, 40px 4px, 40px 12px, 44px 12px, 44px 32px, 40px 32px, 40px 40px, 32px 40px, 32px 44px, 12px 44px, 12px 40px, 4px 40px, 4px 32px, 0 32px, 0 12px, 4px 12px, 4px 4px, 12px 4px); }
 .lab-bitc::before { content: ""; position: absolute; inset: 11px; background: #3A1D00; -webkit-mask: url("assets/coins/bitc.svg?v=20261228-1") center/contain no-repeat; mask: url("assets/coins/bitc.svg?v=20261228-1") center/contain no-repeat; }

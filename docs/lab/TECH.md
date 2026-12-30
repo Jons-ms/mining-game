@@ -8,6 +8,7 @@
 |---|---|
 | `functions/lib/lab-rules.js` | числа, рецепти, рівні, формули карти. Без Firebase |
 | `functions/lib/lab-engine.js` | увесь стан лабораторії: дорахунок часу, роботи станків, дії гравця, рахунки. Чисті функції, без Firebase |
+| `functions/lib/market-store.js` | читання спільних курсів CRYP і Blue (`market/rates`) |
 | `functions/lib/lab-service.js` | читання й запис Firestore у транзакціях |
 | `functions/index.js` | одна нова функція `labAction` і зміни з розділу 7 |
 | `functions/test/lab-*.test.js` | тести |
@@ -228,7 +229,8 @@ Card = { id, chip, parts: [q mem, cool, power, board, firm], limitMs, workedMs, 
 | `bind` | `{ q, coin }` | мультистанок куплено й вільний, чип покращено, монета має назву й вільне коротке ім'я |
 | `coins` | `{ do: "issue", id, n, price, share }`, `"reprice"` з `{ id, price }`, `"promise"` з `{ id, share }`, `"offer"` з `{ id, n, price }`, `"take"` з `{ offer }`, `"buy"` з `{ id, n, most }`, `"giveBack"` з `{ id, n }`, `"close"` з `{ id }`, `"takeRest"` з `{ id, to: "fund" | "vault" }` (залишок резерву між партіями; у Сховище −15 %) | Ринок монет (RULES.md, розділ 14). `most` — скільки гравець погодився заплатити: якщо ціна зросла, дія відхиляється |
 | `coins` | `{ do: "buyBitc", n, most }` | Bitc, продані на Біржі (`docs/BITC.md`): окрема транзакція `buyBitc()`, `labCoins/main` не чіпає. `result: { n, sum }` |
-| `coinsLook` | `{ rev }` | як `marketLook`, для Ринку монет. У відповіді завжди є `lab.bitcMarket: { rate, ask, stock, most }`, навіть коли `rev` той самий |
+| `coins` | `{ do: "sellMoney", currency, n або all: true, least }` | продаж CRYP, Blue, Bitc зі Сховища за спільним курсом: окрема транзакція `sellMoney()`, `labCoins/main` не чіпає. `result: { n, sum, fee }` |
+| `coinsLook` | `{ rev }` | як `marketLook`, для Ринку монет. У відповіді завжди є `lab.bitcMarket: { rate, ask, stock, most, sell }`, навіть коли `rev` той самий |
 | `bookOpened` | | |
 | `bringTries` | `{ tries: { mem: [[q, час, a, b, c], ...] } }` | спроби, які пристрій зберігав до 24.12.2026, стають у кінець списку. Їх лише показують, тому не перевіряємо |
 
